@@ -169,6 +169,14 @@ func run(scene):
 	await step(0)
 	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
 	m.rng.seed=123
+	for guard in m.guards:
+		for t in 1800:
+			m.tick(.05)
+			if not guard.alive or m.finished: break
+		check(not guard.alive,"clear "+guard.title)
+		key(KEY_F)
+		await step(0)
+		click(app.project(m.target),MOUSE_BUTTON_RIGHT)
 	for second in 110:
 		for frame in 20: m.tick(0.05)
 		if m.blockade and m.blockade.hp[0]<50 and not m.battle.shots.is_empty():
@@ -176,12 +184,17 @@ func run(scene):
 			await snap("basic-combat")
 			break
 	check(m.blockade!=null and m.blockade.hp[0]<50,"BASIC station takes damage")
-	await step(75)
+	for second in 75:
+		if not m.blockade or m.finished: break
+		m.tick(1.0)
 	check(m.blockade==null,"scouts open final passage")
 	key(KEY_F)
 	await step(0)
 	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
-	await step(180)
+	await step(42)
+	key(KEY_2)
+	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
+	await step(138)
 	check(m.stage==6,"finish")
 	await snap("finish")
 	app.quit_game(1 if failed else 0)

@@ -43,7 +43,7 @@ func _ready():
 	hud.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
@@ -61,8 +61,12 @@ func _ready():
 	hud.left=6
 	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
 
+var last_sound_frame:Dictionary={}
+
 func play_sound(n:int):
-	if muted: return
+	var frame:=Engine.get_process_frames()
+	if muted or last_sound_frame.get(n,-1)==frame: return
+	last_sound_frame[n]=frame
 	if (n in [Sim.LEARN_SOUND,Sim.LEVEL_SOUND] or n>=11) and sounds[n].playing: return
 	sounds[n].play()
 
@@ -102,7 +106,7 @@ func advance():
 	if sim.stage==5:
 		focus=sim.mother.pos
 		update_camera()
-		hud.toast("Переход завершён. Нажми F и атакуй станцию правой кнопкой мыши.")
+		hud.toast("Переход завершён. Нажми F и атакуй отмеченную цель правой кнопкой мыши.")
 	elif sim.stage<6:
 		hud.toast("Этап пройден   /   "+Hud.TITLES[sim.stage]+"   ·   F — показать цель")
 

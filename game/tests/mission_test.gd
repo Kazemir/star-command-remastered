@@ -231,6 +231,57 @@ func test_blockade():
 		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0]))
 	check(sim.fleet_lost and sim.finished and station.alive,"loss with no scouts before passage opens")
 
+func test_defenders():
+	var sim:=Mission.new()
+	sim.stage=4
+	sim.mother.pos=sim.target
+	sim.activate()
+	var battle=sim.battle
+	var scout:=sim.explorers[0]
+	var laser:=sim.find_type(16)
+	var evaser:=sim.find_type(32)
+	check(not battle.can_target(scout,evaser) and not sim.order(evaser.pos),"Evaser rejects scout focus")
+	scout.pos=laser.pos+Vector2(180,0)
+	laser.readiness=10
+	scout.readiness=10
+	battle.launch(scout,laser)
+	var first=battle.shots[0]
+	first.pos=scout.pos
+	battle.intercept(laser)
+	check(first.durability==10,"laser radius excludes the boundary")
+	first.pos.x-=1
+	for tick in 4: battle.intercept(laser)
+	check(first.durability==2 and laser.readiness==10 and laser.xp==0,"partial interception keeps charge")
+	battle.intercept(laser)
+	battle.fly()
+	check(battle.shots.is_empty() and laser.readiness==-30 and laser.xp==1,"interception consumes charge and awards credit")
+	var station:=sim.find_type(52)
+	station.readiness=10
+	battle.fire_driver(station,scout)
+	check(battle.shots.size()==3 and station.readiness==-30,"Obliteratoid uses one charge for three shots")
+	battle.shots.clear()
+	laser.owner=0
+	for kind in [18,56]:
+		var parent:=sim.find_type(kind)
+		scout.pos=parent.pos+Vector2(80,0)
+		for tick in 149: battle.sortie(parent,scout)
+		check(battle.fighters.is_empty(),"hangar waits 150 ticks")
+		battle.sortie(parent,scout)
+		var fighter=battle.fighters[0]
+		laser.pos=parent.pos
+		laser.readiness=10
+		fighter.pos.x+=32
+		for tick in 5: battle.intercept(laser)
+		if kind==18:
+			check(fighter.ammo==0 and laser.readiness==-30,"Nom fighter recalled by Point Laser")
+		else:
+			check(fighter.ammo==10 and laser.readiness==10,"Omni immune to Point Laser")
+			battle.fly_fighters()
+			check(fighter.ammo==9 and battle.shots[0].speed==12,"Omni uses its own ammunition")
+			scout.hp[0]=0
+		for tick in 10: battle.fly_fighters()
+		check(battle.fighters.is_empty(),"fighter docks after recall or target loss")
+
 func test_clock():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
@@ -257,6 +308,7 @@ func test_clock():
 		check(scout.course.is_empty() and scout.pos==origin+Vector2(48,48),"two diagonal cells in 24 ticks")
 
 func _initialize():
+	test_defenders()
 	test_blockade()
 	test_clock()
 	test_systems()
@@ -316,6 +368,12 @@ func _initialize():
 	check(not m.order(Mission.FINISH),"station blocks final passage")
 	m.rng.seed=123
 	var station_target:Mission.Unit=m.blockade
+	for guard in m.guards:
+		check(m.objective==guard and m.order(m.target),"focus "+guard.title)
+		for t in 1800:
+			run_for(.05)
+			if not guard.alive or m.finished: break
+		check(not guard.alive and m.blockade==station_target,"clear "+guard.title)
 	check(m.order(m.target),"approach blockade")
 	check(m.battle.pursuit.size()==m.explorers.size(),"explicit group attack on Mass Driver")
 	var exchanged:=false
@@ -328,7 +386,10 @@ func _initialize():
 	check(not station_target.alive and station_target not in m.units,"passage requires destruction")
 	check(not m.blockade and m.selected==[m.mother],"scouts clear station")
 	check(m.order(m.target),"course to exit")
-	run_for(165)
+	run_for(42)
+	m.group(true)
+	check(m.order(m.target),"send escort as flagship approaches the breach")
+	run_for(123)
 	check(m.stage==6,"6 / complete")
 	check(not clipped,"no moving hull crosses rocks or stations during BASIC")
 	print("Mission test failures: ", failures)

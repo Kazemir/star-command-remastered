@@ -104,7 +104,11 @@ func objective_text() -> String:
 			return "Выбери флагман (1), отправь его\nк метке и нажми E для постройки."
 		4: return "Подведи флагман к метке у пояса.\nНажми E для переноса флота."
 		_:
+			if sim.blockade and sim.objective!=sim.blockade:
+				return "Выбери разведчиков (2). F и ПКМ\nпо цели в кольце — %s."%("Bomb Droid" if sim.objective.kind==21 else "Spreadfire")
 			if sim.blockade: return "Выбери разведчиков (2). Нажми ПКМ\nпо отмеченной станции Mass Driver."
+			if not sim.mother.course.is_empty() and not sim.explorers.is_empty():
+				return "Когда флагман подлетит к проходу,\nотправь разведчиков (2) к финишу."
 			return "Отправь флагман к финишной метке\nна юго-западе карты."
 
 func action_available() -> bool:
@@ -131,11 +135,11 @@ func objective():
 		3: s="Компьютроны   %d / 9      Волны   %d / 5"%[sim.computron.completed(),sim.computron.waves]
 		4: s="E   Телепортировать флот"
 		5:
-			if sim.blockade: s="Щит станции   %d / %d"%[sim.blockade.hp[0],sim.blockade.maximum[0]]
+			if sim.blockade: s="Щит цели   %d / %d"%[sim.objective.hp[0],sim.objective.maximum[0]]
 	var k:float=0
 	if sim.stage==0: k=(sim.terran.progress()+minf(1,sim.crystals/3.0)+(mini(4,sim.best_level())-1)/3.0)/3
 	elif sim.stage==3: k=sim.computron.progress()
-	elif sim.stage==5 and sim.blockade: k=float(sim.blockade.hp[0])/maxi(1,sim.blockade.maximum[0])
+	elif sim.stage==5 and sim.blockade: k=float(sim.objective.hp[0])/maxi(1,sim.objective.maximum[0])
 	else: k= 1-clampf(sim.mother.pos.distance_to(sim.target)/2000,0,1) if sim.stage>=4 else 0
 	text(s,p+Vector2(0,131),14,CYAN,true)
 	if sim.stage in [0,3,4,5]: meter(p+Vector2(0,141),320,k,CYAN)

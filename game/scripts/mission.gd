@@ -62,6 +62,13 @@ signal advanced
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
 var regions := {}
+var guards:Array[Unit]=[]
+var objective:Unit:
+	get:
+		if not blockade: return null
+		for u in guards:
+			if u.alive and u.owner!=0: return u
+		return blockade
 var blockade: Unit
 var battle
 var fleet_lost:bool:
@@ -115,7 +122,7 @@ var target: Vector2:
 			2: return Vector2(1571,528)
 			3: return BEACON
 			4: return GATE
-			_: return BLOCKADE if blockade else FINISH
+			_: return objective.pos if blockade else FINISH
 
 func _init():
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
@@ -141,6 +148,8 @@ func _init():
 		if u.kind == 61: academy = u
 		if u.kind == 33 and u.owner==0: explorers.append(u)
 		if u.kind == 51 and u.pos==BLOCKADE: blockade=u
+	# Optional approach markers. Only the station blocks the exit.
+	guards.assign([find_type(21),find_type(14)])
 	rebuild_paths()
 	selected.assign([mother])
 
@@ -264,6 +273,9 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 		return false
 	var enemy:=point_unit(point,0) if battle else null
 	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and selected[0].kind==33
+	if attack and not battle.can_target(selected[0],enemy):
+		notice.emit("Разведчики не могут атаковать эту цель")
+		return false
 	if attack: point=enemy.pos
 	if not route(selected,point,convoy,destinations,true): return false
 	if battle:

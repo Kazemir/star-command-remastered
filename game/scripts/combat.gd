@@ -4,8 +4,13 @@ const Sim=preload("mission.gd")
 const EXPLORER:=33
 const BASE:=53
 const DRIVER:=51
-const DRIVER_SOUND:=17
-const SHOT_SOUND:=11
+const LASER:=16
+const CARRIER:=18
+const OMNI:=56
+const FIXED:={14:3,15:18,21:21,32:23,DRIVER:17,52:24}
+const GUIDED:={EXPLORER:11,BASE:12,20:20,31:22}
+const INTERCEPT_SOUND:=19
+const HANGAR_SOUND:=26
 const HIT_SOUND:=13
 const LOSS_SOUND:=16
 
@@ -21,6 +26,13 @@ class Shot:
 	var endpoint:Vector2
 	var remaining:=0
 	var age:=0.0
+	var fixed:=false
+	var durability:=10
+	var row:=0
+
+class Fighter extends Shot:
+	var ammo:int
+	var cooldown:=0
 
 class Flash:
 	var pos:Vector2
@@ -33,6 +45,9 @@ var sim:Sim:
 var heat:Dictionary={}
 var cooling:Dictionary={}
 var shots:Array[Shot]=[]
+var fighters:Array[Fighter]=[]
+var hangars:Dictionary={}
+var beams:Dictionary={}
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
 # Separate pointers in DOS: current firing target and destination (+4).
@@ -51,12 +66,14 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
+	if v.kind==32 and u.kind<44: return false
 	return v.alive and v.kind!=54 and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
 
 func forget(u:Sim.Unit):
+	hangars.erase(u)
 	heat.erase(u)
 	cooling.erase(u)
 	targets.erase(u)
@@ -136,24 +153,98 @@ func respond(u:Sim.Unit):
 # BASIC Mass Driver, CD 0x108FD: mode 0, fixed destination and burst pauses.
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if cooling.has(u) or not u.spend_charge(): return
+	var origin:=u.pos
+	if u.kind>=44: origin.y-=8
+	for i in (3 if u.kind==52 else 1):
+		fixed_shot(u,v,origin,u.stats[6],161 if u.kind==DRIVER else 184)
+	if u.kind in [DRIVER,14]:
+		heat[u]=heat.get(u,0)+5
+		if heat[u]>50: cooling[u]=true
+	sim.sound.emit(FIXED[u.kind])
+
+func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,row:int):
 	var s:=Shot.new()
 	s.source=u
 	s.target=v
-	s.speed=u.stats[6]
-	s.pos=u.pos+Vector2.UP*8
-	var width:=u.stats[4]
-	var dy:=int(sim.rng.randi()%width)-(width>>1)
-	var dx:=int(sim.rng.randi()%width)-(width>>1)
+	s.fixed=true
+	s.row=row
+	s.speed=speed
+	s.pos=origin
+	var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
+	var dx:=int(sim.rng.randi()%u.stats[4])-(u.stats[4]>>1)
 	s.endpoint=v.pos+Vector2(dx,dy)
 	var delta:=s.endpoint-s.pos
 	var distance:=maxf(absf(delta.x),absf(delta.y))
 	s.direction=delta/maxf(distance,1.0)
 	s.remaining=floori(distance/s.speed)
-	u.heading=sector(delta)*PI/8
+	if u.kind in [DRIVER,52]: u.heading=sector(delta)*PI/8
 	shots.append(s)
-	heat[u]=heat.get(u,0)+5
-	if heat[u]>50: cooling[u]=true
-	sim.sound.emit(DRIVER_SOUND)
+
+# CD 0xE6E8. Each tick affects only the first eligible object.
+func intercept(u:Sim.Unit):
+	if u.readiness<Sim.State.READY: return
+	for pool in [shots,fighters]:
+		for s:Shot in pool:
+			if not s.source.alive or (u.owner==0)==(s.source.owner==0) or s.durability<=0: continue
+			if s is Fighter and (s.source.kind==OMNI or s.ammo==0): continue
+			var d:=(s.pos-u.pos).abs()
+			if maxf(d.x,d.y)>=u.stats[10]: continue
+			beams[u]=s.pos
+			if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND)
+			s.durability-=2+int(u.level>=4)+int(u.level>=7)
+			if s.durability<=0:
+				if s is Fighter: s.ammo=0
+				u.spend_charge()
+				if u.gain_credit():
+					u.promoted_at=sim.time
+					sim.sound.emit(Sim.LEVEL_SOUND)
+			return
+
+# One active sortie per carrier in BASIC. The timer is separate from readiness.
+func sortie(u:Sim.Unit,v:Sim.Unit):
+	if u.hp[Sim.State.System.TECH]==0: return
+	for f in fighters:
+		if f.source==u: return
+	hangars[u]=mini(u.stats[8],hangars.get(u,0)+1)
+	if not v or hangars[u]<u.stats[8]: return
+	hangars.erase(u)
+	var f:=Fighter.new()
+	f.source=u
+	f.target=v
+	f.pos=u.pos
+	f.speed=2
+	f.primary=4
+	f.secondary=4 if u.kind==OMNI else 13
+	f.ammo=10 if u.kind==OMNI else 5
+	f.row=230 if u.kind==OMNI else 253
+	fighters.append(f)
+	sim.sound.emit(HANGAR_SOUND)
+
+func fly_fighters():
+	var active:Array[Fighter]=[]
+	for f in fighters:
+		if not f.source.alive: continue
+		if not hostile(f.source,f.target): f.ammo=0
+		if f.ammo==0:
+			f.direction=f.source.pos-f.pos
+			f.pos=f.pos.move_toward(f.source.pos,4*f.speed)
+			if f.pos!=f.source.pos: active.append(f)
+			continue
+		var omni:=f.source.kind==OMNI
+		var goal:=sector(f.target.pos-f.pos)
+		f.primary=steer(f.primary,goal,4 if omni else 6)
+		f.secondary=steer(f.secondary,f.primary,11 if omni else 14)
+		f.direction=step_vector(f.primary)
+		f.pos+=(f.direction+step_vector(f.secondary))*f.speed
+		f.cooldown=maxi(0,f.cooldown-1)
+		var d:=(f.pos-f.target.pos).abs()
+		if maxf(d.x,d.y)<100 and f.primary==goal and f.cooldown==0:
+			fixed_shot(f.source,f.target,f.pos,12,207)
+			f.ammo-=1
+			f.cooldown=10 if omni else 3
+			sim.sound.emit(25 if omni else 20)
+		active.append(f)
+	fighters=active
 
 func launch(u:Sim.Unit,v:Sim.Unit):
 	if not u.spend_charge(): return
@@ -163,6 +254,7 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		s.source=u
 		s.target=v
 		s.speed=u.stats[6]
+		s.row=0 if u.kind==EXPLORER else 23
 		s.primary=sector(v.pos-u.pos)
 		var offset:=4
 		if count==2:
@@ -173,7 +265,7 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		if u.kind==BASE: s.pos.y-=8
 		if u.kind==BASE or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
-	sim.sound.emit(SHOT_SOUND+int(u.kind==BASE))
+	sim.sound.emit(GUIDED[u.kind])
 
 func impact(s:Shot):
 	var u:=s.source
@@ -196,11 +288,16 @@ func impact(s:Shot):
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 
 func update():
+	beams.clear()
 	for f in flashes:
 		f.age+=Sim.STEP_DT
 	flashes=flashes.filter(func(f): return f.age<(0.48 if f.destroyed else 0.2))
 	for u in sim.units:
-		if u.kind not in [EXPLORER,BASE,DRIVER] or not u.alive: continue
+		if not u.alive: continue
+		if u.kind==LASER:
+			intercept(u)
+			continue
+		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER]: continue
 		if cooling.has(u):
 			heat[u]-=1
 			if heat[u]<=0: cooling.erase(u)
@@ -211,14 +308,19 @@ func update():
 		var scan:=forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
+		if u.kind in [CARRIER,OMNI]:
+			sortie(u,v)
+			continue
 		if not v: continue
-		if u.kind==DRIVER:
+		if u.kind in [DRIVER,52]:
 			fire_driver(u,v)
 			continue
 		var goal:=sector(v.pos-u.pos)
 		if u.course.is_empty(): u.turn_to(goal)
 		if posmod(roundi(u.heading*8/PI),16)==goal:
-			launch(u,v)
+			if u.kind in FIXED: fire_driver(u,v)
+			else: launch(u,v)
+	fly_fighters()
 	fly()
 
 # CD 0x1EC45 and 0x1EBA4. The diagonal steps deliberately aren't normalized.
@@ -259,7 +361,8 @@ func fly():
 	for s in shots:
 		s.age+=Sim.STEP_DT
 		if s.age>6 or not s.source.alive or not s.target.alive or s.source.owner==s.target.owner: continue
-		if s.source.kind==DRIVER:
+		if s.durability<=0: continue
+		if s.fixed:
 			if s.remaining>0:
 				s.remaining-=1
 				s.pos=s.endpoint if s.remaining==0 else s.pos+s.direction*s.speed
@@ -274,13 +377,16 @@ func fly():
 	shots=active
 
 func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
-	for shot in shots:
-		var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
-		var index:=roundi(absf(angle)*8/PI)
-		canvas.draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
-		var row:=161 if shot.source.kind==DRIVER else (0 if shot.source.kind==EXPLORER else 23)
-		canvas.draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,row,23,23))
+	for pool in [shots,fighters]:
+		for shot:Shot in pool:
+			var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
+			var index:=roundi(absf(angle)*8/PI)
+			canvas.draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
+			var row:=shot.row
+			canvas.draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,row,23,23))
 	canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
+	for u in beams:
+		canvas.draw_line(u.pos,beams[u],Color("ff5845"),1.0)
 	for fx in flashes:
 		var w:=46 if fx.destroyed else 23
 		var idx:=mini(5 if fx.destroyed else 3,int(fx.age/(0.08 if fx.destroyed else 0.05)))
