@@ -300,3 +300,59 @@ for draw, delta, expected in [(1,2,0),(0,1,0),(30,2,2)]:
     run(0xae6d,0xaf2e,esi=ship,edi=world)
     assert get(ship+0x3c)==expected
 print("Damage response and pursuit refresh OK")
+
+# BASIC loader 0x28B75 stores column 39 as the per-unit order at +0xE8.
+# 0x1AE91 dispatches only orders 0..4, including the rally order 1.
+basic = [list(map(int, line.split())) for line in (CD/'DATA/BASIC.TXT').read_text().splitlines()]
+units = [line for line in basic if len(line)==42 and line[0]!=0]
+assert units and all(line[38]==-1 for line in units)
+begins = [i+1 for i,line in enumerate(basic) if line==[-100000]][:4]
+assert len(begins)==4
+for slot, start in enumerate(begins):
+    program = world+0x5c467+slot*10000
+    put(program,*basic[start])
+    put(world+0x7b2c,slot)
+    pc = world+0x660a7+4*slot
+    put(pc,0)
+    put(stack+0x2c,0)
+    # No units in the list. Read a command and execute one dispatch.
+    put(world,0)
+    run(0x1b8f7,0x1b8c4,edi=world,edx=0)
+    assert get(pc)==0 and get(stack+8)==-1
+assert all(get(0xca6c+k*4)==0xceed for k in (63,64))
+print("BASIC: no initial patrol orders, all four scripts jump to row zero")
+
+put(world,ship)
+for kind, category in [(14,0),(15,0),(18,2),(20,3),(21,3),(31,3),(32,3)]:
+    opponents(False,kind)
+    put(ship+0x10,category)
+    put(ship+0x7c,10)
+    radius = next(line[18] for line in units if line[1]==kind)
+    put(ship+0x198,radius)
+    # Carrier centre is 23 pixels farther right. Droids are 11 pixels left.
+    offset = {0:0,2:23,3:-11}[category]
+    limit = radius+421+offset
+    assert scan(limit-1,limit+50)==(0,target),kind
+    assert scan(limit,limit+50)==(0,0),kind
+    put(ship,second,second)
+    run(0x16076,0x16186,edi=world,esi=ship,ebp=impact)
+    assert get(ship)==get(ship+4)==0 and get(ship+0x168)==10
+print("Nomad and Trium mobile scan boundaries and hit response OK")
+
+# Stub only the map occupancy query. Record the full clockwise search on failure.
+cells=[]
+def probe_cell(machine,addr,size,_):
+    cells.append((cpu.reg_read(x.UC_X86_REG_EBX),cpu.reg_read(x.UC_X86_REG_ECX)))
+    sp=cpu.reg_read(x.UC_X86_REG_ESP)
+    cpu.reg_write(x.UC_X86_REG_EAX,0)
+    cpu.reg_write(x.UC_X86_REG_EIP,get(sp))
+    cpu.reg_write(x.UC_X86_REG_ESP,sp+4)
+cpu.hook_add(UC_HOOK_CODE,probe_cell,begin=0xc278,end=0xc278)
+put(ship+0x2c,50,50)
+put(stack,0x320000,second+4)
+run(0x12d62,0x320000,eax=world,edx=ship,ebx=20,ecx=second)
+assert [(a-50,b-50) for a,b in cells]==[
+    (0,-4),(1,-4),(2,-4),(2,-3),(2,-2),(2,-1),(2,0),(2,1),
+    (1,1),(0,1),(-1,1),(-1,0),(-1,-1),(-1,-2),(-1,-3),(-1,-4)]
+assert cpu.reg_read(x.UC_X86_REG_EAX)==0
+print("Droid release: all 16 adjacent cells checked in CD order")

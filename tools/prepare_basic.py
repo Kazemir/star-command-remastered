@@ -69,15 +69,33 @@ def combat_sheet():
             start = 1402*529+(frame*23+22-row%23)*46
             pixels[115+row][46*i:46*(i+1)] = station[start:start+46]
 
+    write_atlas("combat.png",pixels,palette)
+
+def write_atlas(name,pixels,palette):
     def chunk(tag, data):
         return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data))
     header = struct.pack('>IIBBBBB',len(pixels[0]),len(pixels),8,3,0,0,0)
     body = zlib.compress(b''.join(b'\0'+line for line in pixels))
     png = (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'PLTE',palette)
            +chunk(b'tRNS',b'\0')+chunk(b'IDAT',body)+chunk(b'IEND',b''))
-    (OUT/'combat.png').write_bytes(png)
+    (OUT/name).write_bytes(png)
+
+def patrol_sheet():
+    # Nine directions, mirrored horizontally by sector.gd.
+    pixels = []
+    for owner, start, size in [(2,310+3*36,46),(2,310+4*36,46),
+                               (2,570,23),(2,579,23),(3,848,23),(3,857,23)]:
+        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
+        for row in reversed(range(size)):
+            line = bytearray(9*46)
+            for i in range(9):
+                src = start*529+(i*size+row)*size
+                line[i*size:(i+1)*size] = raw[src:src+size]
+            pixels.append(line)
+    write_atlas("patrol.png", pixels, (CD/'palette.rgb').read_bytes())
 
 combat_sheet()
+patrol_sheet()
 for n in [16,17,18,19,20,21,30,31,32,33,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'

@@ -6,6 +6,8 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
+const PATROL_ROWS:={14:0,15:46,20:92,21:115,31:138,32:161}
+var patrol:=preload("res://assets/patrol.png")
 var minerals: Texture2D
 var solinite: Texture2D
 var shuttle_sprite: Texture2D
@@ -94,9 +96,13 @@ func draw_unit(u:Sim.Unit):
 	if u.kind==54: halo(p,28,Color("72ff87"),.5)
 	var tile := art(u)
 	var dest := Rect2(-size*.5,size)
-	var flip := u.kind==33 and wrapf(u.heading,-PI,PI)<0
+	var sheet:=atlas
+	if u.kind in PATROL_ROWS:
+		sheet=patrol
+		tile.position=Vector2(size.x*roundi(absf(wrapf(u.heading,-PI,PI))*8/PI),PATROL_ROWS[u.kind])
+	var flip := (u.kind==33 or u.kind in PATROL_ROWS) and wrapf(u.heading,-PI,PI)<0
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
-	draw_texture_rect_region(atlas,dest,tile)
+	draw_texture_rect_region(sheet,dest,tile)
 	draw_set_transform(Vector2.ZERO)
 	# The original sweep always travels left to right, regardless of heading.
 	var fx:=sim.academy_frame(u)

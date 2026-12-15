@@ -231,6 +231,51 @@ func test_blockade():
 		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0]))
 	check(sim.fleet_lost and sim.finished and station.alive,"loss with no scouts before passage opens")
 
+func test_droids():
+	var sim:=Mission.new()
+	sim.units.clear()
+	sim.resources.clear()
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	for kind in [63,64]:
+		var origin:=Vector2i(12 if kind==63 else 32,30)
+		var factory:=sim.spawn(kind,2 if kind==63 else 3,Vector2(origin*24)+Vector2(23,-23),"factory")
+		sim.rebuild_paths()
+		var exits_ok:=true
+		for i in Mission.DOORS.size():
+			var droid:=sim.release_droid(factory,12+i%2)
+			var pos:=Vector2((origin+Mission.DOORS[i])*24)+Vector2.ONE*11.5
+			exits_ok=exits_ok and droid!=null and droid.pos==pos and droid.owner==factory.owner
+			exits_ok=exits_ok and droid.kind==(20 if kind==63 else 31)+i%2
+		check(exits_ok and not sim.release_droid(factory,12),"factory %d uses 16 exits in CD order and stops when full"%kind)
+	sim=Mission.new()
+	sim.stage=4
+	sim.mother.pos=sim.target
+	sim.activate()
+	var droid:=sim.find_type(20)
+	var scout:=sim.explorers[0]
+	sim.units.assign([droid,scout])
+	sim.terrain_solid.clear()
+	sim.resources.clear()
+	for y in range(Mission.GRID.y):
+		if y!=30: sim.terrain_solid[Vector2i(20,y)]=true
+	sim.rebuild_paths()
+	droid.pos=Vector2(15,30)*24+Vector2.ONE*11.5
+	scout.pos=Vector2(25,30)*24+Vector2(23,0)
+	droid.readiness=10
+	sim.battle.rescan[droid]=true
+	sim.tick(.05)
+	check(sim.battle.pursuit.get(droid)==scout and not droid.course.is_empty(),"droid chases beyond firing range")
+	var crossed:=false
+	for i in 110:
+		sim.tick(.05)
+		if droid.pos.x>21*24: crossed=true
+	check(crossed and droid.course.is_empty() and not droid.bounds.intersects(scout.bounds),"droid crosses single-cell gap and stops in range")
+	scout.pos=Vector2(45,30)*24+Vector2(23,0)
+	droid.readiness=10
+	sim.battle.acquire(droid)
+	check(not sim.battle.pursuit.has(droid),"pursuit ends outside scan radius")
+
 func test_defenders():
 	var sim:=Mission.new()
 	sim.stage=4
@@ -308,6 +353,7 @@ func test_clock():
 		check(scout.course.is_empty() and scout.pos==origin+Vector2(48,48),"two diagonal cells in 24 ticks")
 
 func _initialize():
+	test_droids()
 	test_defenders()
 	test_blockade()
 	test_clock()
@@ -368,14 +414,12 @@ func _initialize():
 	check(not m.order(Mission.FINISH),"station blocks final passage")
 	m.rng.seed=123
 	var station_target:Mission.Unit=m.blockade
-	for guard in m.guards:
-		check(m.objective==guard and m.order(m.target),"focus "+guard.title)
-		for t in 1800:
-			run_for(.05)
-			if not guard.alive or m.finished: break
-		check(not guard.alive and m.blockade==station_target,"clear "+guard.title)
+	for i in Mission.RALLY.size():
+		check(m.rally==i and m.order(m.target),"take position %d"%(i+1))
+		run_for(75)
+		check(m.rally>i and m.blockade==station_target,"repel defenders %d"%(i+1))
 	check(m.order(m.target),"approach blockade")
-	check(m.battle.pursuit.size()==m.explorers.size(),"explicit group attack on Mass Driver")
+	check(m.explorers.all(func(u):return m.battle.pursuit.get(u)==station_target),"explicit group attack on Mass Driver")
 	var exchanged:=false
 	for second in 110:
 		run_for(1)
@@ -386,8 +430,13 @@ func _initialize():
 	check(not station_target.alive and station_target not in m.units,"passage requires destruction")
 	check(not m.blockade and m.selected==[m.mother],"scouts clear station")
 	check(m.order(m.target),"course to exit")
-	run_for(42)
 	m.group(true)
+	for u in m.rear_guard:
+		check(m.objective==u and m.order(m.target),"attack "+u.title)
+		for second in 30:
+			run_for(1)
+			if not u.alive: break
+		check(not u.alive,"clear "+u.title)
 	check(m.order(m.target),"send escort as flagship approaches the breach")
 	run_for(123)
 	check(m.stage==6,"6 / complete")

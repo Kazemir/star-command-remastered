@@ -2,6 +2,7 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const EXPLORER:=33
+const PURSUERS:=[14,15,18,20,21,31,32,EXPLORER]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
@@ -62,7 +63,8 @@ func _init(model:Sim):
 func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	var diff:=(u.pos-v.pos).abs()
 	# DOS compares the greater coordinate difference with range plus target size.
-	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+21
+	var radius:=9 if v.frame.size.x==23 else (37 if v.kind==CARRIER else 21)
+	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+radius
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
@@ -104,14 +106,14 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		if in_range(u,v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
-		elif u.owner!=0 and u.kind==EXPLORER:
+		elif u.owner!=0 and u.kind in PURSUERS:
 			var diff:=(u.pos-v.pos).abs()
 			var d:=maxf(diff.x,diff.y)
 			if d<u.stats[10]+21+400 and d<distance:
 				distance=d
 				chase=v
 	if best: targets[u]=best
-	if u.owner!=0 and u.kind==EXPLORER:
+	if u.owner!=0 and u.kind in PURSUERS:
 		var next:=best if best else chase
 		if next!=preferred:
 			goal_cells.erase(u)
@@ -124,13 +126,13 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
-	if not v or u.kind!=EXPLORER: return
+	if not v or u.kind not in PURSUERS: return
 	if not hostile(u,v):
 		forget(u)
 		u.course.clear()
 		u.moving=false
 		return
-	if in_range(u,v):
+	if in_range(u,v) and u.kind!=21:
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 		goal_cells.erase(u)
@@ -139,16 +141,22 @@ func follow(u:Sim.Unit):
 	if goal_cells.has(u):
 		var delta:Vector2i=(cell-goal_cells[u]).abs()
 		if not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
-	if sim.route([u],v.pos): goal_cells[u]=cell
+	if u.kind!=EXPLORER:
+		if u.moving or u.repath_delay>0: return
+		if u.course.is_empty() and goal_cells.has(u) and sim.rng.randi()%30!=0: return
+		sim.pursue(u,v.pos)
+		goal_cells[u]=cell
+	elif sim.route([u],v.pos): goal_cells[u]=cell
 
 func respond(u:Sim.Unit):
-	# 0x16076: computer scouts request a fresh scan, not a forced attacker.
-	if u.owner==0 or u.kind!=EXPLORER or not u.alive: return
-	if targets.has(u):
-		u.course.clear()
-		u.moving=false
-	forget(u)
+	# 0x16102: request a fresh scan without resetting a burst or hangar.
+	if u.owner==0 or u.kind not in PURSUERS or not u.alive: return
+	if targets.erase(u):
+		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+	pursuit.erase(u)
+	goal_cells.erase(u)
 	rescan[u]=true
+	u.repath_delay=10
 
 # BASIC Mass Driver, CD 0x108FD: mode 0, fixed destination and burst pauses.
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
@@ -301,7 +309,9 @@ func update():
 		if cooling.has(u):
 			heat[u]-=1
 			if heat[u]<=0: cooling.erase(u)
-		if u.owner!=0 and u.kind==EXPLORER: u.computer_pilot=true
+		if u.owner!=0 and u.kind in PURSUERS:
+			u.computer_pilot=true
+			if u.repath_delay>0: u.repath_delay-=1
 		var forced:=rescan.erase(u)
 		var preferred:Sim.Unit=pursuit.get(u)
 		var explicit_target:=u.owner==0 and hostile(u,preferred) and in_range(u,preferred)

@@ -44,8 +44,9 @@ class Unit extends "res://scripts/ship_state.gd":
 	var learning_at := -1.0
 	var promoted_at := -1.0
 	var computer_pilot:=false
+	var repath_delay:=0
 	var navigating: bool:
-		get: return mobile or (computer_pilot and alive and kind==33)
+		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
 		get: return alive and owner == 0 and kind in [6,33]
 	var speed: float:
@@ -62,13 +63,29 @@ signal advanced
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
 var regions := {}
-var guards:Array[Unit]=[]
+var pursuit_grids:Dictionary={}
+const DOORS:=[Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
+	Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
+	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),
+	Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3),Vector2i(-1,-4)]
+# Optional stops on the approach. Only the station blocks the exit.
+const RALLY:=[Vector2(2330,2064),Vector2(2120,2064),Vector2(1780,2064)]
+var rally_guards:Array=[]
+var rally:int:
+	get:
+		if not blockade: return RALLY.size()
+		for i in rally_guards.size():
+			for u in rally_guards[i]:
+				if u.alive and u.owner!=0: return i
+		return RALLY.size()
 var objective:Unit:
 	get:
-		if not blockade: return null
-		for u in guards:
-			if u.alive and u.owner!=0: return u
-		return blockade
+		if blockade: return blockade if rally==RALLY.size() else null
+		if not selected.is_empty() and selected[0].kind==33:
+			for u in rear_guard:
+				if u.alive and u.owner!=0: return u
+		return null
+var rear_guard:Array[Unit]=[]
 var blockade: Unit
 var battle
 var fleet_lost:bool:
@@ -122,7 +139,9 @@ var target: Vector2:
 			2: return Vector2(1571,528)
 			3: return BEACON
 			4: return GATE
-			_: return objective.pos if blockade else FINISH
+			_:
+				if blockade and rally<RALLY.size(): return RALLY[rally]
+				return objective.pos if objective else FINISH
 
 func _init():
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
@@ -148,8 +167,12 @@ func _init():
 		if u.kind == 61: academy = u
 		if u.kind == 33 and u.owner==0: explorers.append(u)
 		if u.kind == 51 and u.pos==BLOCKADE: blockade=u
-	# Optional approach markers. Only the station blocks the exit.
-	guards.assign([find_type(21),find_type(14)])
+	rally_guards=[[],[],[]]
+	for u in units:
+		if u.kind==20 or (u.kind==14 and cell_at(u.pos).x==72): rally_guards[0].append(u)
+		elif u.kind in [14,21]: rally_guards[1].append(u)
+		elif u.kind==16 and cell_at(u.pos).x==75: rally_guards[2].append(u)
+	rear_guard.assign([find_type(15),find_type(18)])
 	rebuild_paths()
 	selected.assign([mother])
 
@@ -180,6 +203,65 @@ func rebuild_paths():
 	for p:Vector2 in resources:
 		if resources[p]==107: block_rect(Rect2(p-SHIP/2,SHIP))
 	regions.clear()
+	pursuit_grids.clear()
+
+# Enemy hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
+func pursuit_grid(size:Vector2) -> AStarGrid2D:
+	if pursuit_grids.has(size): return pursuit_grids[size]
+	var span:=Vector2i(size/23)
+	var grid:=AStarGrid2D.new()
+	grid.region=Rect2i(Vector2i.ZERO,GRID-span+Vector2i.ONE)
+	grid.offset=Vector2(size.x/2,(span.y-1)*CELL+23-size.y/2)
+	grid.cell_size=nav.cell_size
+	grid.diagonal_mode=nav.diagonal_mode
+	grid.default_estimate_heuristic=nav.default_estimate_heuristic
+	grid.update()
+	for c:Vector2i in terrain_solid:
+		grid.fill_solid_region(Rect2i(c-span+Vector2i.ONE,span).intersection(grid.region))
+	for u in units:
+		if u.kind>=50: mask_hull(grid,size,u.bounds)
+	for p:Vector2 in resources:
+		if resources[p]==107: mask_hull(grid,size,Rect2(p-SHIP/2,SHIP))
+	pursuit_grids[size]=grid
+	return grid
+
+func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
+	var lo:=Vector2i(((rect.position-size/2-grid.offset)/CELL).floor())+Vector2i.ONE
+	var hi:=Vector2i(((rect.end+size/2-grid.offset)/CELL).ceil())
+	for c_y in range(lo.y,hi.y):
+		for c_x in range(lo.x,hi.x):
+			var c:=Vector2i(c_x,c_y)
+			if grid.is_in_boundsv(c) and not grid.is_point_solid(c):
+				grid.set_point_solid(c)
+				if marked!=null: marked.append(c)
+
+func pursue(u:Unit,point:Vector2):
+	if u.moving: return
+	var grid:=pursuit_grid(u.frame.size)
+	var start:=Vector2i(((u.pos-grid.offset)/CELL).round())
+	var goal:=Vector2i(((point-grid.offset)/CELL).round()).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
+	var marked:Array[Vector2i]=[]
+	for other in units:
+		if other!=u and other.kind<50: mask_hull(grid,u.frame.size,other.reserved,marked)
+	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
+		u.course=grid.get_point_path(start,goal,true)
+		if u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
+	for cell in marked: grid.set_point_solid(cell,false)
+
+# CD 0x12D62, after the production order has been paid for.
+func release_droid(factory:Unit,command:int) -> Unit:
+	if factory not in units or factory.kind not in [63,64] or command not in [12,13]: return null
+	var kind:=(factory.kind-62)*11+(9 if command==12 else 10)
+	var grid:=pursuit_grid(Vector2(23,23))
+	var anchor:=Vector2i((factory.bounds.position/CELL).floor())+Vector2i(0,3)
+	for delta in DOORS:
+		var c:Vector2i=anchor+delta
+		if not grid.is_in_boundsv(c) or grid.is_point_solid(c): continue
+		var point:=grid.get_point_position(c)
+		var hull:=Rect2(point-Vector2.ONE*11.5,Vector2(23,23))
+		if units.any(func(v): return v.reserved.intersects(hull)): continue
+		return spawn(kind,factory.owner,point,{20:"BattleMech",21:"Bomb Droid",31:"Oculoid",32:"Evaser"}[kind])
+	return null
 
 func region_for(start:Vector2i) -> int:
 	# Strict diagonals cannot connect two separate four-neighbour regions.
@@ -340,7 +422,7 @@ func detour(u:Unit, blocker:Unit):
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
 		path=nav.get_point_path(start,goal)
 	var yield_path:=PackedVector2Array()
-	if path.is_empty() and blocker.kind==33 and blocker.course.is_empty():
+	if path.is_empty() and blocker.owner==u.owner and blocker.kind==33 and blocker.course.is_empty():
 		# A parked scout may seal the entire channel. Give it a reachable
 		# berth outside the incoming ship's route, without pushing it through walls.
 		var candidates:Array[Unit]=[blocker]
@@ -394,7 +476,7 @@ func side_path(scout:Unit,leader:Unit) -> PackedVector2Array:
 func move_ship(u:Unit):
 	if u.course.is_empty(): return
 	if not u.moving:
-		var sweep:=u.bounds.merge(Rect2(u.course[0]-SHIP/2,SHIP))
+		var sweep:=u.bounds.merge(Rect2(u.course[0]-u.frame.size/2,u.frame.size))
 		for other in units:
 			if other==u or not other.navigating or not sweep.intersects(other.reserved): continue
 			u.waiting+=1
@@ -402,7 +484,10 @@ func move_ship(u:Unit):
 			var delay:=14 if other.moving else 3
 			if u.convoy and not other.course.is_empty(): delay=48
 			if u.waiting>=delay:
-				detour(u,other)
+				if u.owner==0 and battle and battle.pursuit.has(u) and battle.pursuit[u].alive:
+					pursue(u,battle.pursuit[u].pos)
+				elif u.computer_pilot and u.kind!=33: u.course.clear()
+				else: detour(u,other)
 				u.waiting=-10
 			return
 		u.moving=true

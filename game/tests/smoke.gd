@@ -169,11 +169,9 @@ func run(scene):
 	await step(0)
 	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
 	m.rng.seed=123
-	for guard in m.guards:
-		for t in 1800:
-			m.tick(.05)
-			if not guard.alive or m.finished: break
-		check(not guard.alive,"clear "+guard.title)
+	for i in m.RALLY.size():
+		await step(75)
+		check(m.rally>i,"clear approach %d"%(i+1))
 		key(KEY_F)
 		await step(0)
 		click(app.project(m.target),MOUSE_BUTTON_RIGHT)
@@ -191,8 +189,17 @@ func run(scene):
 	key(KEY_F)
 	await step(0)
 	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
-	await step(42)
 	key(KEY_2)
+	for u in m.rear_guard:
+		key(KEY_F)
+		await step(0)
+		click(app.project(m.target),MOUSE_BUTTON_RIGHT)
+		for second in 30:
+			m.tick(1.0)
+			if not u.alive: break
+		check(not u.alive,"clear "+u.title)
+	key(KEY_F)
+	await step(0)
 	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
 	await step(138)
 	check(m.stage==6,"finish")

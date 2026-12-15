@@ -106,7 +106,7 @@ func advance():
 	if sim.stage==5:
 		focus=sim.mother.pos
 		update_camera()
-		hud.toast("Переход завершён. Нажми F и атакуй отмеченную цель правой кнопкой мыши.")
+		hud.toast("Переход завершён. Нажми F и отправь разведчиков к метке.")
 	elif sim.stage<6:
 		hud.toast("Этап пройден   /   "+Hud.TITLES[sim.stage]+"   ·   F — показать цель")
 
