@@ -1,0 +1,112 @@
+extends RefCounted
+
+enum System { SHIELD, ENGINE, TECH, CONTROL }
+const MAX_LEVEL := 7
+const SCHOOL_CAP := 4
+const SCHOOL_XP := 5
+const READY := 10
+# STARCOM.EXE 1.0, dispatch at 0x13DE8. Zero excludes flagships and placeholders.
+const THRESHOLDS := [
+	5,10,10,5,8,5,0,35,0,5,5,
+	5,10,5,25,25,15,0,50,0,5,5,
+	5,10,5,5,15,25,0,35,0,5,5,
+	5,10,5,5,10,7,0,35,0,5,5
+]
+
+var kind:int
+var owner:int
+var level:=1
+var xp:=0
+var threshold:int:
+	get: return THRESHOLDS[kind] if kind>=0 and kind<THRESHOLDS.size() else 0
+var hp:=PackedInt32Array([0,0,0,0])
+var maximum:=PackedInt32Array([0,0,0,0])
+var alive:bool:
+	get: return hp[System.SHIELD]>0
+var rows:Array
+var stats:PackedInt32Array
+var step_size:int:
+	get: return stats[9]
+var readiness:=0
+var is_flagship:bool:
+	get: return kind in [6,17,28,39]
+var volley_size:int:
+	get:
+		if is_flagship or not alive: return 0
+		return 2 if kind==33 and level==MAX_LEVEL else 1
+
+func configure(model:int, player:int, levels:Array, record:Array=[]):
+	kind=model
+	owner=player
+	rows=levels
+	stats=PackedInt32Array(rows[0])
+	if not record.is_empty():
+		# BASIC stores four current/max pairs followed by the remaining 25 fields.
+		for i in range(4,29): stats[i]=int(record[i+8])
+	for i in 4:
+		hp[i]=stats[i] if record.is_empty() else int(record[4+i*2])
+		maximum[i]=stats[i] if record.is_empty() else int(record[5+i*2])
+
+func can_study(university:int) -> bool:
+	return alive and threshold>0 and level<SCHOOL_CAP and university==58+floori(kind/11.0)
+
+func gain_credit(academy:=false) -> bool:
+	if not alive or threshold==0 or level>=(SCHOOL_CAP if academy else MAX_LEVEL): return false
+	xp+=1
+	if xp<(SCHOOL_XP if academy else threshold): return false
+	xp=0
+	var old:Array=rows[level-1]
+	var next:Array=rows[level]
+	level+=1
+	for i in 4:
+		var growth:=int(next[i])-int(old[i])
+		maximum[i]=maxi(0,maximum[i]+growth)
+		hp[i]=clampi(hp[i]+growth,0,maximum[i])
+	# Normal promotion leaves the original readiness reset value untouched.
+	var reset:=stats[8]
+	stats=PackedInt32Array(next)
+	stats[8]=reset
+	return true
+
+func divisor(system:int) -> int:
+	if hp[system]==0: return 5 if system==System.ENGINE else 14
+	if 2*hp[system]<=maximum[system]: return 2 if system==System.ENGINE else 4
+	return 1
+
+func can_step(draw:int) -> bool:
+	var d:=divisor(System.ENGINE)
+	return alive and (draw%2==1 if d==2 else draw%d==0)
+
+func recharge(draw:int):
+	if alive and readiness<READY and (kind in [58,59,60,61] or draw%divisor(System.TECH)==0):
+		readiness+=1
+
+func spend_charge() -> bool:
+	if not alive or readiness<READY: return false
+	readiness=mini(READY,stats[8])
+	return true
+
+# Alternating current and maximum damage, negative values repair.
+func roll_effect(rng:RandomNumberGenerator) -> PackedInt32Array:
+	var effect:=PackedInt32Array()
+	if is_flagship or not alive: return effect
+	for i in range(12,28,2):
+		effect.append(stats[i+1]+int(rng.randi()%maxi(1,stats[i])))
+	return effect
+
+func apply_effect(effect:PackedInt32Array, source_owner:int):
+	assert(effect.size()==8)
+	if not alive: return
+	var spill:=0
+	if hp[System.ENGINE]==0: spill+=effect[2]
+	if hp[System.TECH]==0: spill+=effect[4]
+	for i in 4:
+		maximum[i]=clampi(maximum[i]-effect[2*i+1],0,100)
+		hp[i]=clampi(hp[i]-effect[2*i]-(spill if i==System.SHIELD else 0),0,maximum[i])
+	if hp[System.CONTROL]==0 and source_owner>=0:
+		if threshold>0 or kind==54:
+			owner=source_owner
+			hp[System.CONTROL]=maximum[System.CONTROL]
+		else:
+			hp[System.SHIELD]=0
+			maximum[System.SHIELD]=0

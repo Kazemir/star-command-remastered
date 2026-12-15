@@ -1,0 +1,270 @@
+extends Node
+
+const Sim = preload("mission.gd")
+const Sector = preload("sector.gd")
+const Hud = preload("hud.gd")
+var sim := Sim.new()
+var sector := Sector.new()
+var hud := Hud.new()
+var camera := Camera2D.new()
+var sky := ColorRect.new()
+var pointer := Vector2.ZERO
+var press := Vector2.ZERO
+var holding := false
+var dragging := false
+var panning := false
+var map_drag := false
+var paused := false
+var muted := false
+var zoom := 1.8
+var focus := Vector2(504,364)
+var sounds:Array[AudioStreamPlayer] = []
+var score := AudioStreamPlayer.new()
+var follow: Sim.Unit
+
+func _ready():
+	DisplayServer.window_set_min_size(Vector2i(960,600))
+	var backdrop := CanvasLayer.new()
+	backdrop.layer = -2
+	add_child(backdrop)
+	backdrop.add_child(sky)
+	sky.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sky.material=ShaderMaterial.new()
+	sky.material.shader=preload("space.gdshader")
+	add_child(sector)
+	sector.setup(sim)
+	add_child(camera)
+	var ui:=CanvasLayer.new()
+	add_child(ui)
+	ui.add_child(hud)
+	hud.setup(self)
+	get_viewport().size_changed.connect(update_camera)
+	update_camera()
+	for key in ["061","062","117","016","064","067","059","101","068","079","090"]:
+		var player:=AudioStreamPlayer.new()
+		player.stream=load("res://assets/fx-"+key+".wav")
+		player.volume_db=-13
+		add_child(player)
+		sounds.append(player)
+	score.stream=load("res://assets/score.ogg")
+	score.volume_db=-19
+	score.finished.connect(score.play)
+	add_child(score)
+	if DisplayServer.get_name()!="headless": score.play()
+	sim.notice.connect(hud.toast)
+	sim.sound.connect(func(n):
+		if muted: return
+		if n in [sim.LEARN_SOUND,sim.LEVEL_SOUND] and sounds[n].playing: return
+		sounds[n].play())
+	sim.advanced.connect(advance)
+	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — помощь")
+	hud.left=6
+	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
+
+func _exit_tree():
+	score.stop()
+	for player in sounds: player.stop()
+
+func advance():
+	follow=null
+	if sim.stage==5:
+		focus=sim.mother.pos
+		update_camera()
+		hud.toast("Переход завершён. Нажми F и отправь разведчиков к станции.")
+	elif sim.stage<6:
+		hud.toast("Этап пройден   /   "+Hud.TITLES[sim.stage]+"   ·   F — показать цель")
+
+func view_center() -> Vector2:
+	return (get_viewport().get_visible_rect().size+Vector2(0,Hud.TOP-Hud.BASE))*.5
+
+func world_rect() -> Rect2:
+	var s:Vector2=(get_viewport().get_visible_rect().size-Vector2(0,Hud.TOP+Hud.BASE))/zoom
+	return Rect2(focus-s*.5,s)
+
+func update_camera():
+	var edge:=world_rect().size*.5
+	focus=focus.clamp(edge,Sim.WORLD-edge)
+	camera.zoom=Vector2.ONE*zoom
+	camera.position=focus+Vector2(0,(Hud.BASE-Hud.TOP)*.5/zoom)
+	camera.force_update_scroll()
+	sector.zoom=zoom
+	sky.material.set_shader_parameter("camera",focus)
+
+func project(point:Vector2) -> Vector2:
+	return view_center()+(point-focus)*zoom
+
+func unproject(point:Vector2) -> Vector2:
+	return focus+(point-view_center())/zoom
+
+func box() -> Rect2:
+	return Rect2(press,pointer-press).abs()
+
+func pan_map():
+	follow=null
+	focus=(pointer-hud.mini.position)/hud.mini.size*Sim.WORLD
+	update_camera()
+
+func change_zoom(amount:float):
+	var old := unproject(pointer)
+	var size:=get_viewport().get_visible_rect().size
+	var minimum:=maxf(size.x/Sim.WORLD.x,(size.y-Hud.BASE-Hud.TOP)/Sim.WORLD.y)
+	zoom=clampf(zoom*amount,maxf(.53,minimum),3.7)
+	focus+=old-unproject(pointer)
+	follow=null
+	update_camera()
+
+func pause_game():
+	paused=not paused
+	for player in sounds: player.stream_paused=paused
+	holding=false
+	dragging=false
+	map_drag=false
+	panning=false
+	score.stream_paused=paused or muted
+	hud.queue_redraw()
+
+func button(action:String):
+	match action:
+		"pause","resume": pause_game()
+		"restart": get_tree().reload_current_scene()
+		"quit": get_tree().quit()
+		"audio":
+			muted=not muted
+			if muted:
+				for player in sounds: player.stop()
+			score.stream_paused=paused or muted
+		"0","1":
+			var scouts:=action=="1"
+			var same:=sim.selected==sim.explorers if scouts else sim.selected==[sim.mother]
+			sim.group(scouts)
+			if same: center_selected()
+		"2": sim.halt()
+		"3","mission","marker":
+			follow=null
+			focus=sim.target
+			update_camera()
+		"4":
+			if sim.stage==1 and not hud.action_available(): hud.toast("Сначала выбери ракетную базу")
+			elif sim.stage in [1,3,4]: sim.activate()
+			elif sim.selected.is_empty(): hud.toast("Сначала выбери корабль")
+			else: center_selected()
+
+func center_selected():
+	if not sim.selected.is_empty():
+		follow=sim.selected[0]
+		focus=follow.pos
+		update_camera()
+
+func _input(e:InputEvent):
+	if not is_node_ready(): return
+	var complete:=sim.finished
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_ESCAPE and not complete:
+			pause_game()
+			return
+		if paused or complete: return
+		match e.physical_keycode:
+			KEY_1: button("0")
+			KEY_2: button("1")
+			KEY_X: button("2")
+			KEY_F: button("3")
+			KEY_E: button("4")
+			KEY_M: button("audio")
+			KEY_SPACE: center_selected()
+			KEY_EQUAL,KEY_KP_ADD: change_zoom(1.2)
+			KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
+	if e is InputEventMouse:
+		pointer=e.position
+	if paused or complete:
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			var action:=hud.button_at(pointer)
+			if action in ["resume","restart","quit"]: button(action)
+		return
+	if e is InputEventPanGesture:
+		follow=null
+		focus+=e.delta*24/zoom
+		update_camera()
+	if e is InputEventMagnifyGesture:
+		pointer=e.position
+		change_zoom(e.factor)
+	if e is InputEventMouseMotion:
+		if map_drag: pan_map()
+		elif panning:
+			focus-=e.relative/zoom
+			follow=null
+			update_camera()
+		elif holding and pointer.distance_to(press)>6: dragging=true
+	if not e is InputEventMouseButton: return
+	var id:int=e.button_index
+	if not e.pressed:
+		if id==MOUSE_BUTTON_MIDDLE: panning=false
+		if id==MOUSE_BUTTON_LEFT:
+			if holding:
+				if dragging:
+					sim.select_box(Rect2(unproject(box().position),box().size/zoom),e.shift_pressed)
+				else:
+					sim.select_unit(sim.point_unit(unproject(pointer),12/zoom),e.shift_pressed)
+			holding=false
+			dragging=false
+			map_drag=false
+		return
+	if id==MOUSE_BUTTON_LEFT:
+		var action:=hud.button_at(pointer)
+		if not action.is_empty():
+			button(action)
+			return
+	if hud.mini.has_point(pointer):
+		if id==MOUSE_BUTTON_LEFT:
+			map_drag=true
+			pan_map()
+		elif id==MOUSE_BUTTON_RIGHT:
+			sim.order((pointer-hud.mini.position)/hud.mini.size*Sim.WORLD,e.shift_pressed)
+		return
+	if over_hud(): return
+	var point:=unproject(pointer)
+	match id:
+		MOUSE_BUTTON_WHEEL_UP: change_zoom(1.14)
+		MOUSE_BUTTON_WHEEL_DOWN: change_zoom(1/1.14)
+		MOUSE_BUTTON_MIDDLE: panning=true
+		MOUSE_BUTTON_LEFT:
+			if e.ctrl_pressed or e.meta_pressed:
+				sim.destroy(sim.point_unit(point,14/zoom))
+			elif e.double_click and sim.point_unit(point,12/zoom) in sim.explorers:
+				sim.group(true)
+			else:
+				press=pointer
+				holding=true
+		MOUSE_BUTTON_RIGHT:
+			if sim.stage==1 and e.ctrl_pressed: sim.destroy(sim.point_unit(point,14/zoom))
+			else: sim.order(point,e.shift_pressed)
+
+func over_hud() -> bool:
+	return pointer.y<Hud.TOP or pointer.y>get_viewport().get_visible_rect().size.y-Hud.BASE or hud.card.has_point(pointer)
+
+func axis(a:Key,b:Key) -> int:
+	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
+
+func _physics_process(dt):
+	if paused or sim.finished: return
+	sim.tick(dt)
+
+func _process(dt):
+	if paused or sim.finished: return
+	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
+	if not dir.is_zero_approx():
+		follow=null
+		focus+=dir.normalized()*dt*650/zoom
+		update_camera()
+	elif follow:
+		if follow not in sim.units: follow=null
+		else:
+			focus=follow.pos
+			update_camera()
+	sector.hover=null if over_hud() else sim.point_unit(unproject(pointer),12/zoom)
+	sector.queue_redraw()
+
+func smoke_test():
+	var tester=load("res://tests/smoke.gd").new()
+	add_child(tester)
+	tester.run(self)

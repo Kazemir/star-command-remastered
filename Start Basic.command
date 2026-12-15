@@ -1,0 +1,22 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}"
+godot=/Applications/Godot.app/Contents/MacOS/Godot
+if [[ ! -x "$godot" ]]; then
+    echo "Нужен Godot 4.8 в /Applications/Godot.app"
+    exit 1
+fi
+assets=(ship_stats.json basic.json selection.png fx-{059,067,068,079,090,101}.wav)
+for asset in $assets; do
+    if [[ ! -f game/assets/$asset ]]; then
+        python3 tools/prepare_basic.py
+        break
+    fi
+done
+for asset in score.ogg ${assets[3,-1]}; do
+    if [[ ! -d game/.godot/imported || ! -f game/assets/$asset.import ]]; then
+        "$godot" --headless --path "$PWD/game" --import
+        break
+    fi
+done
+exec "$godot" --path "$PWD/game" "$@"

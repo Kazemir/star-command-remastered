@@ -1,0 +1,270 @@
+extends SceneTree
+const Mission=preload("res://scripts/mission.gd")
+var m=Mission.new()
+var failures:=0
+var clipped:=false
+
+func check(result:bool, case:String):
+	if not result:
+		printerr("FAIL  ",case)
+		failures+=1
+	else: print("OK  ",case)
+
+func run_for(seconds:float):
+	for i in roundi(seconds*60):
+		m.tick(1.0/60)
+		for ship in [m.mother]+m.explorers:
+			if ship.course.is_empty() and i>0: continue
+			var hull:Rect2=ship.bounds
+			var first:=Vector2i((hull.position/Mission.CELL).floor())
+			var last:=Vector2i(((hull.end-Vector2.ONE*0.001)/Mission.CELL).floor())
+			for y in range(first.y,last.y+1):
+				for x in range(first.x,last.x+1):
+					if Vector2i(x,y) in m.terrain_solid: clipped=true
+			for station in m.units:
+				if station.kind>=50 and hull.intersects(station.bounds): clipped=true
+				if station.mobile and station!=ship and hull.intersects(station.bounds): clipped=true
+
+func test_group():
+	var original=m
+	m=Mission.new()
+	m.group(true)
+	var goal:=Vector2(431,240)
+	check(m.order(goal),"group rounds Academy")
+	run_for(9)
+	var arrived:=true
+	for scout in m.explorers:
+		if not scout.course.is_empty() or scout.pos.distance_to(goal)>100: arrived=false
+	check(arrived,"open field regroup")
+	for i in 4:
+		m.explorers[i].pos=Vector2(263+i*48,216)
+		m.explorers[i].course.clear()
+	for i in 15: m.explorers[0].gain_credit(true)
+	check(m.order(Vector2(671,216),true),"Shift convoy order")
+	run_for(8)
+	var line:=true
+	for i in 4:
+		if m.explorers[i].pos!=Vector2(527+i*48,216): line=false
+	check(line,"convoy holds order at 48 px spacing")
+	var a=m.explorers[0]
+	var b=m.explorers[1]
+	a.pos=Vector2(287,216)
+	b.pos=Vector2(527,216)
+	m.select_unit(a)
+	m.order(Vector2(575,216))
+	m.select_unit(b)
+	m.order(Vector2(239,216))
+	run_for(7)
+	check(a.pos.x>b.pos.x and a.course.is_empty() and b.course.is_empty(),"opposing ships pass")
+	m=original
+
+func test_paths():
+	var sim:=Mission.new()
+	var origin:=Vector2i(20,14)
+	var beyond:=Vector2i(61,22)
+	check(sim.nav.get_id_path(origin,beyond).is_empty(),"three stations close the passage")
+	sim.stage=1
+	sim.destroy(sim.find_type(53))
+	check(sim.stage==1 and sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
+	sim.destroy(sim.point_unit(Mission.PASS,1))
+	check(sim.stage==2 and not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
+	check(not sim.order(Mission.BEACON),"packed solinite blocks the next corridor")
+	sim.terrain_solid.clear()
+	sim.units.clear()
+	sim.resources.clear()
+	for y in Mission.GRID.y:
+		if y!=14: sim.terrain_solid[Vector2i(24,y)]=true
+	sim.rebuild_paths()
+	check(sim.nav.get_id_path(origin,Vector2i(28,14)).is_empty(),"24-pixel gap rejects 46-pixel hull")
+	sim.terrain_solid.erase(Vector2i(24,13))
+	sim.rebuild_paths()
+	check(not sim.nav.get_id_path(origin,Vector2i(28,14)).is_empty(),"48-pixel gap admits hull")
+	var corner:=sim.nav.get_id_path(Vector2i(22,13),Vector2i(23,14))
+	check(corner.size()>2,"diagonal cannot cut the corner")
+
+func test_harvest():
+	var sim:=Mission.new()
+	for code in range(102,107):
+		var point:=sim.mother.pos+Vector2(120,0)
+		sim.resources.clear()
+		sim.resources[point]=code
+		for i in 360:
+			sim.tick(1.0/60)
+			if sim.cargo!=0: break
+		check(sim.cargo==code and not sim.resources.has(point) and sim.stock[code]==0,"pickup %d before credit"%code)
+		sim.mother.pos+=Vector2(0,-24)
+		for i in 240: sim.tick(1.0/60)
+		check(sim.cargo==0 and sim.stock[code]==1 and sim.bay_frame==0,"delivery %d follows mothership"%code)
+	sim.resources[sim.mother.pos+Vector2(24,0)]=107
+	for i in 240: sim.tick(1.0/60)
+	check(sim.sample==Vector2.ZERO and sim.resources.size()==1,"shuttle ignores intact packs")
+
+func test_academy():
+	var sim:=Mission.new()
+	var scout=sim.explorers.back()
+	var events:Array[int]=[]
+	sim.sound.connect(func(n): events.append(n))
+	check(sim.can_train(scout),"adjacent scout trains from spawn")
+	var thresholds:=true
+	for wave in range(1,51):
+		sim.tick(sim.next_training-sim.time)
+		thresholds=thresholds and sim.terran.completed()==floori(wave/5.0) and scout.level==mini(4,1+floori(wave/5.0))
+		if wave==1:
+			check(sim.academy_frame(scout)==0 and sim.academy_frame(sim.mother)==0,"shared pulse")
+			check(sim.academy_frame(sim.academy)==-1 and sim.academy_frame(sim.explorers[0])==-1,"building and distant ship")
+		if wave==15: check(sim.academy_frame(scout)==8,"gold on final promotion")
+		if wave==16: check(sim.academy_frame(scout)==-1 and sim.academy_frame(sim.mother)==0,"only mother learning")
+		if wave==45: check(sim.terran.slots.size()==16 and sim.computron.slots.is_empty(),"all Terran buttons before treaty")
+	check(thresholds and sim.terran.treaty and sim.computron.slots==[0],"every fifth wave and treaty at 50")
+	check(events.count(Mission.LEARN_SOUND)==50 and events.count(Mission.LEVEL_SOUND)==3 and events.count(Mission.TECH_SOUND[61])==10,"shared sound and thresholds")
+	events.clear()
+	sim.tick(2.5)
+	check(sim.academy_frame(sim.mother)==-1 and not events.has(Mission.LEARN_SOUND),"silent at cap")
+	var other=Mission.new()
+	other.spawn(58,0,other.mother.pos-Vector2(48,0),"")
+	other.tick(0.25)
+	check(other.terran.waves==1 and other.computron.waves==1,"independent university branches")
+	other.mother.pos+=Vector2(0,200)
+	other.tick(2.5)
+	check(other.terran.waves==1 and other.computron.waves==1,"progress retained away from university")
+	var dual=Mission.new()
+	dual.spawn(61,0,dual.explorers.back().pos+Vector2(48,0),"")
+	dual.tick(0.25)
+	check(dual.explorers.back().xp==2,"two universities double training")
+
+func test_systems():
+	var sim:=Mission.new()
+	var scout:Mission.Unit=sim.explorers.back()
+	var enemy:=sim.find_type(5)
+	var mother:=sim.mother
+	var zero:=PackedInt32Array([0,0,0,0,0,0,0,0])
+	check(mother.hp==PackedInt32Array([100,100,100,100]) and mother.maximum==mother.hp and mother.stats[10]==150,"BASIC flagship overrides")
+	var before:=enemy.hp.duplicate()
+	sim.contact(mother,enemy,PackedInt32Array([10,0,10,0,10,0,10,0]))
+	check(enemy.hp==before and mother.volley_size==0 and mother.xp==0,"flagship cannot attack")
+	sim.contact(enemy,mother,PackedInt32Array([12,2,50,0,100,0,10,0]))
+	check(mother.hp==PackedInt32Array([88,50,0,90]) and mother.maximum[0]==98,"flagship takes independent subsystem damage")
+	check(mother.speed==60 and mother.divisor(2)==14,"engine and Tech penalties")
+	mother.readiness=0
+	sim.mine(0.5)
+	check(sim.flight==Mission.Flight.IDLE,"shuttle waits for Tech readiness")
+	mother.readiness=10
+	sim.mine(0.5)
+	check(sim.flight==Mission.Flight.OPENING and mother.readiness==-150,"launch consumes flagship charge")
+	sim.tick(0.25)
+	check(sim.terran.waves==1,"research still progresses with damaged Tech")
+	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,4,0,0,0]))
+	check(mother.hp[0]==84,"offline Tech spills damage to shield")
+	sim.contact(enemy,mother,PackedInt32Array([-20,0,-10,0,0,0,0,0]))
+	check(mother.hp[0]==98 and mother.hp[1]==60,"repair respects permanent damage")
+	for i in 4: sim.contact(scout,enemy,zero)
+	check(scout.xp==0 and scout.level==2 and sim.academy_frame(scout)==8,"one wave and four contacts promote")
+	scout.apply_effect(PackedInt32Array([0,0,10,0,0,0,0,0]),enemy.owner)
+	for i in 10: sim.contact(scout,enemy,zero)
+	check(scout.level==4 and scout.hp[1]==10 and scout.maximum[1]==20 and scout.step_size==3,"promotion preserves damage")
+	for i in 20: sim.contact(scout,enemy,zero)
+	check(scout.level==7 and scout.xp==0 and scout.step_size==4 and scout.volley_size==2 and scout.stats[8]==-50,"level VII cap, step, volley and reset")
+	scout.course.append(scout.pos+Vector2.RIGHT*24)
+	sim.select_unit(scout)
+	sim.contact(enemy,scout,PackedInt32Array([0,0,0,0,0,0,100,0]))
+	check(scout.owner==enemy.owner and scout.hp[3]==scout.maximum[3] and scout not in sim.explorers and scout.course.is_empty() and sim.selected.is_empty(),"control capture clears orders")
+	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,0,0,100,0]))
+	check(sim.finished and mother.owner==0 and not mother.alive and mother not in sim.units,"flagship lost instead of captured")
+	var fresh:=Mission.new()
+	fresh.contact(fresh.find_type(5),fresh.mother,PackedInt32Array([100,0,0,0,0,0,0,0]))
+	check(fresh.finished and fresh.stage==0,"shield loss ends BASIC")
+	var ship:=fresh.explorers[0]
+	var rates:=true
+	for health in [10,6,5,1,0]:
+		ship.hp[1]=health
+		ship.hp[2]=health
+		var steps:=0
+		var charges:=0
+		for draw in 140:
+			if ship.can_step(draw): steps+=1
+			ship.readiness=0
+			ship.recharge(draw)
+			charges+=ship.readiness
+		var expected:=Vector2i(140,140) if health>5 else (Vector2i(70,35) if health else Vector2i(28,10))
+		rates=rates and expected==Vector2i(steps,charges)
+	check(rates,"movement and Tech match DOS residue probes")
+	check(not ship.can_study(58) and ship.can_study(61),"training requires matching race")
+	var moving:=Mission.new()
+	var explorer:=moving.explorers[0]
+	explorer.pos=Vector2(263,216)
+	explorer.course.append(explorer.pos+Vector2.RIGHT*48)
+	moving.tick(1.0/60)
+	check(explorer.pos==Vector2(265,216),"healthy Explorer moves two pixels per tick")
+	explorer.hp[1]=0
+	moving.rng.seed=1234
+	moving.tick(0.25)
+	check(explorer.pos.x>265 and explorer.pos.x<295,"depleted engine skips movement steps")
+	var carrier:=fresh.find_type(18)
+	for i in 49: carrier.gain_credit()
+	check(carrier.level==1 and carrier.gain_credit() and carrier.level==2,"Nom Carrier needs 50 credits")
+
+func _initialize():
+	test_systems()
+	test_academy()
+	test_paths()
+	test_group()
+	test_harvest()
+	check(m.units.size()==46 and m.resources.size()==140 and m.explorers.size()==4,"load BASIC")
+	# Subtract the DOS camera origin to compare with the 640x480 reference.
+	var camera:=Vector2(129,142)
+	check(m.mother.bounds==Rect2(camera+Vector2(351,171),Vector2(46,46)),"DOS mothership")
+	check(m.find_type(61).bounds==Rect2(camera+Vector2(399,125),Vector2(46,92)),"DOS Academy")
+	check(m.find_type(73).bounds==Rect2(camera+Vector2(351,217),Vector2(144,144)),"DOS base")
+	check(m.explorers.back().bounds==Rect2(camera+Vector2(447,171),Vector2(46,46)),"DOS explorer")
+	check(m.find_type(53).bounds==Rect2(1176,601,46,46),"DOS missile base")
+	check(m.point_unit(m.target+Vector2.UP*40,6)==m.find_type(61),"Academy top")
+	check(m.point_unit(m.target+Vector2(32,-12),6)==null,"empty space beside Academy")
+	check(m.point_unit(m.target+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
+	m.tick(1.0/60)
+	check(m.explorers.back().xp==0,"wait for first wave")
+	check(not m.order(Mission.FINISH),"asteroid belt blocks direct path")
+	check(not m.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
+	m.select_box(Rect2(560,300,190,220),false)
+	check(m.selected.size()==4,"box selection")
+	check(m.order(m.target),"order four explorers to Academy")
+	run_for(125)
+	var clear:=true
+	for scout in m.explorers:
+		for other in m.units:
+			if scout!=other and scout.bounds.intersects(other.bounds): clear=false
+	check(clear,"scouts stop clear of buildings and one another")
+	check(m.best_level()==4 and m.crystals>=3 and m.terran.treaty and m.stage==1,"1 / research, mining and training")
+	var station=m.point_unit(m.target,14)
+	m.destroy(m.mother)
+	check(m.stage==1,"protect mothership")
+	m.destroy(station)
+	check(m.stage==2 and station not in m.units,"2 / remove station")
+	m.group(true)
+	check(m.order(m.target),"scouts navigate pass")
+	run_for(0.73)
+	check(m.order(m.target),"redirect while moving")
+	run_for(14)
+	check(m.stage==3 and m.packs==2,"3 / solinite")
+	check(m.resources.values().count(106)>=40,"loose solinite after opening packs")
+	m.group(false)
+	m.activate()
+	check(m.find_type(58)==null,"build range")
+	check(m.order(m.target),"travel to university site")
+	run_for(30)
+	m.activate()
+	run_for(112)
+	check(m.stage==4,"4 / Teleportal")
+	check(m.order(m.target),"travel to gate")
+	run_for(14)
+	m.activate()
+	check(m.stage==5 and m.mother.pos.distance_to(Mission.EXIT)<80,"5 / teleport")
+	check(not m.order(Mission.FINISH),"station blocks final passage")
+	check(m.order(m.target),"approach blockade")
+	run_for(31)
+	check(not m.blockade and m.selected==[m.mother],"scouts clear station")
+	check(m.order(m.target),"course to exit")
+	run_for(55)
+	check(m.stage==6,"6 / complete")
+	check(not clipped,"no moving hull crosses rocks or stations during BASIC")
+	print("Mission test failures: ", failures)
+	quit(failures)

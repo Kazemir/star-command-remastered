@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+original/
+export/
+game/.godot/
+game/assets/
+build/
+*.zip
+*.rar
+*.pck

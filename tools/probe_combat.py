@@ -1,0 +1,182 @@
+"""Offline probes for Star Command Revolution CD 1.0. Requires unicorn 2.1.4."""
+from pathlib import Path
+import hashlib
+import struct
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
+from unicorn import x86_const as x
+
+ROOT = Path(__file__).resolve().parents[1]
+CD = ROOT / 'original/cd/STARCOM'
+exe = (CD / 'STARCOM.EXE').read_bytes()
+if hashlib.sha256(exe).hexdigest() != '171ca54d7fb2db26fe2d3dfcc9acd498523d2155a3e5573ecdbc15064a37bcfa':
+    raise ValueError('These code offsets only apply to the tested CD 1.0 executable')
+
+# Isolated model of the code object and game records. No DOS or host I/O.
+cpu = Uc(UC_ARCH_X86, UC_MODE_32)
+cpu.mem_map(0, 0x400000)
+cpu.mem_write(0, exe[0x1d000:0x1d000+0x6aba7])
+world, ship, target, impact, stack = 0x100000, 0x200000, 0x210000, 0x220000, 0x300000
+table = world + 0x44bd7
+rows = [list(map(int, line.split())) for line in (CD/'DATA/SHIPSTAT.TXT').read_text().splitlines() if line.strip()]
+
+def put(addr, *values):
+    cpu.mem_write(addr, struct.pack(f'<{len(values)}i', *values))
+
+def get(addr):
+    return struct.unpack('<i', cpu.mem_read(addr, 4))[0]
+
+def run(start, end, **regs):
+    regs['esp'] = stack
+    for name, value in regs.items():
+        cpu.reg_write(getattr(x, 'UC_X86_REG_'+name.upper()), value)
+    cpu.emu_start(start, end, count=5000)
+    assert cpu.reg_read(x.UC_X86_REG_EIP) == end
+
+def stub(machine, addr, size, _):
+    sp = machine.reg_read(x.UC_X86_REG_ESP)
+    if addr == 0x43374:  # file input, leave destination selection to DOS code
+        put(machine.reg_read(x.UC_X86_REG_EDX), next(numbers))
+    else:  # controlled random draw
+        machine.reg_write(x.UC_X86_REG_EAX, draw)
+    machine.reg_write(x.UC_X86_REG_EIP, get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP, sp+4)
+
+for addr in (0x43374, 0xbb):
+    cpu.hook_add(UC_HOOK_CODE, stub, begin=addr, end=addr)
+
+# Run the loader's 29-column loop on each Explorer row.
+for level in range(7):
+    row = rows[33*7+level]
+    numbers = iter(row)
+    run(0x27726, 0x2771d, ebp=33, edi=level)
+    stored = struct.unpack('<29i', cpu.mem_read(0x5896b+(33*7+level)*116,116))
+    assert list(stored) == [row[0], row[2], row[1], *row[3:]]
+    put(table+(33*7+level)*116, *stored)
+
+put(world, target)
+put(world+8, 0x240000)
+put(world+0x10, 0x250000)
+put(world+0x1c, 0x260000)
+put(ship+0xc, 1, 0, 33)
+put(world+4,ship)
+run(0x7c1f,0x7d20,esi=world,edi=33)
+run(0x7d4f,0x7d8e,esi=world,edi=33)
+assert get(ship+0x194)==-50
+put(impact+4, ship)
+put(impact+0x1c, 16)
+put(impact+0x28, 12, -12)
+put(target+0xc, 2, 0, 33)
+fields = (0x4c,0x58,0x64,0x70)
+for off, hp in zip(fields, (30,10,10,25)):
+    put(ship+off,hp-3,hp)
+    put(target+off,hp,hp)
+
+def hit():
+    run(0x15c27,0x163bf,edi=world,ebp=impact)
+
+draw = 0
+put(impact+0x28,1000,1000)
+run(0x15c27,0x16833,edi=world,ebp=impact)
+assert get(ship+0x188)==0
+print("Miss: 0 XP")
+put(impact+0x28,12,-12)
+for hp in (30,1):
+    put(target+0x4c,hp)
+    hit()
+    assert get(target+0x4c)==hp-1
+assert get(ship+0x188)==2
+print('Nonlethal, lethal: 1 XP each')
+put(target+0x4c,30)
+put(ship+0x1a8,0)
+hit()
+assert get(target+0x4c)==30 and get(ship+0x188)==3
+print('Zero damage: 1 XP')
+put(ship+0x1a8,1)
+put(ship+0x188,0)
+for i in range(1,36):
+    put(target+0x4c,30)
+    hit()
+    level = min(i//5,6)
+    assert get(ship+0x18c)==level
+    assert get(ship+0x188)==(i%5 if level<6 else 0)
+    assert get(ship+0x194)==-50
+    row = rows[33*7+level]
+    for off, maximum in zip(fields,row[:4]):
+        assert (get(ship+off),get(ship+off+4))==(maximum-3,maximum)
+    if i%5==0:
+        print(i,'hits, level',level+1,'step',get(ship+0x20d),'reset',get(ship+0x194))
+
+# Sample all residues of the relevant divisors, not elapsed wall time.
+for hp in (10,6,5,1,0):
+    put(ship+0x58,hp,10)
+    put(ship+0x64,hp,10)
+    moves = charges = 0
+    for draw in range(140):
+        put(ship+0xb8,1,2)
+        run(0xacb3,0xae00,edx=ship,ebx=6)
+        moves += get(ship+0xb8)==0
+        put(ship+0x7c,0)
+        run(0x158fd,0x15964,ebp=ship)
+        charges += get(ship+0x7c)
+    print(hp,'of 10: movement',moves,'charge',charges,'out of 140')
+    assert (moves,charges)==((140,140) if hp>5 else (70,35) if hp else (28,10))
+
+# Compare fresh subsystem damage with an already depleted subsystem.
+def damage(engine, tech, control, owner=2):
+    put(target+0xc,owner)
+    put(target+0x4c,30,30)
+    put(target+0x58,engine,10)
+    put(target+0x64,tech,10)
+    put(target+0x70,control,25)
+    put(stack,0,1,0,0,4,3,0)
+    run(0x16056,0x163bf,edi=world,ebp=impact,esi=target,ebx=2)
+    return tuple(get(target+i) for i in (*fields,0xc))
+
+assert damage(1,1,2)==(28,0,0,1,2)
+assert damage(0,0,1)==(21,0,0,25,1)
+print("Damage spillover and change of owner OK")
+# An Academy credit and a collision credit use the same counter.
+put(ship+0x18c,0)
+put(ship+0x188,4)
+put(target+0x14,61)
+put(target+0xc,1)
+run(0x11c86,0x11fbe,edi=world,esi=target,ebp=ship)
+assert get(ship+0x18c)==1 and get(ship+0x188)==0
+print("4 credits + Academy pulse: level II")
+
+# Exercise the type dispatch and XP routine for each mobile type.
+assert get(0xca6c+4*16)==0xe6e8
+for kind in range(44):
+    if kind in (8,19,30,41):  # placeholder entries in SHIPINFO
+        continue
+    put(ship+0x14,kind)
+    put(ship+0x188,0,0)
+    run(0x6e17,0x6e48,esi=world,ebx=kind,ebp=1)
+    for count in range(1,52):
+        put(stack,0x68000)
+        run(0x13e98,0x68000,eax=world,edx=ship)
+        if get(ship+0x18c):
+            break
+    handler = get(0x13de8+4*kind)
+    expected = 51 if kind in (6,17,28,39) else get(handler+1)
+    assert count==expected, (kind,count,expected)
+    print(f'{kind}: {count if count<51 else "excluded"}',end='  ')
+print()
+
+# Count Explorer projectile creation requests without running rendering or allocation.
+def count_request(machine, addr, size, _):
+    requests.append(machine.reg_read(x.UC_X86_REG_EBX))
+    sp = machine.reg_read(x.UC_X86_REG_ESP)
+    machine.reg_write(x.UC_X86_REG_EIP, get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP, sp+44)
+
+cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
+put(ship,target)
+put(ship+0x14,33)
+put(ship+0x1e4,16)
+for level in range(7):
+    requests = []
+    put(ship+0x18c,level)
+    run(0xfb86,0xed55,edi=world,esi=ship)
+    assert requests == [16]*(1+int(level==6))
+print('Explorer shots: 1 at I-VI, 2 at VII')
