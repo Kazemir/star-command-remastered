@@ -1,12 +1,12 @@
 extends Node2D
 const Sim = preload("mission.gd")
-const GOLD := Color("ffbf64")
+
 
 var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
-const PATROL_ROWS:={14:0,15:46,20:92,21:115,31:138,32:161}
+const PATROL_ROWS:={14:0,15:46,20:92,21:115,31:138,32:161,5:184,9:230,10:253}
 var patrol:=preload("res://assets/patrol.png")
 var minerals: Texture2D
 var solinite: Texture2D
@@ -80,13 +80,6 @@ func art(u:Sim.Unit) -> Rect2:
 			region.position.x = region.size.x*frame
 	return region
 
-func ring(p:Vector2, radii:Vector2, start:float, end:float, color:Color, width:float):
-	var points := PackedVector2Array()
-	var count := ceili((end-start)*10.0)
-	for i in count+1:
-		points.append(p+Vector2.from_angle(lerpf(start,end,float(i)/count))*radii)
-	draw_polyline(points,color,width,true)
-
 func halo(p:Vector2, radius:float, color:Color, intensity:float):
 	draw_texture_rect(glow,Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(color,intensity))
 
@@ -152,7 +145,7 @@ func _draw():
 	draw_resources()
 	for u in sim.units:
 		draw_unit(u)
-		if sim.battle and (u==sim.blockade or u in sim.battle.targets or u.hp[0]<u.maximum[0]):
+		if sim.battle and (u in sim.battle.targets or u.hp[0]<u.maximum[0]):
 			var bar:=Rect2(u.bounds.position+Vector2(2,-5),Vector2(u.frame.size.x-4,3))
 			draw_rect(bar,Color("101728"))
 			bar.size.x*=float(u.hp[0])/maxi(1,u.maximum[0])
@@ -160,14 +153,6 @@ func _draw():
 	if sim.battle: sim.battle.draw_effects(self,effects,Vector2.ZERO,1.0)
 	if sim.flight in [Sim.Flight.OUTBOUND,Sim.Flight.RETURNING]: draw_shuttle()
 	for u in sim.selected: draw_selection(u.bounds)
-	if not sim.finished:
-		var p := sim.target
-		var radius := Vector2(26,50) if sim.stage==0 else Vector2(25,25)
-		radius += Vector2.ONE*sin(t*3)*1.5
-		for j in 4:
-			ring(p,radius,j*PI/2+.5,j*PI/2+1.07,GOLD,2/zoom)
-		var tip := p+Vector2.UP*(radius.y+6+2*sin(t*4))
-		draw_polyline(PackedVector2Array([tip+Vector2(-4,-3),tip,tip+Vector2(4,-3)]),GOLD,2/zoom,true)
 	for n in range(pulses.size()-1,-1,-1):
 		var pulse: Array = pulses[n]
 		var k:float = (t-pulse[2])/.7

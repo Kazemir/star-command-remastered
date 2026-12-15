@@ -5,14 +5,16 @@ const Combat=preload("combat.gd")
 const FIELD:=Vector2(624,384)
 const DT:=Sim.STEP_DT
 var sim:=Sim.new()
-var battle:=Combat.new(sim)
+var battle:Combat=sim.battle
 var opponent:Sim.Unit
 var running:=false
 var ended:=false
 var count:int
 var fraction:=0.0
+var support:=false
 
-func _init(size:=1, mobile_enemy:=false):
+func _init(size:=1, mobile_enemy:=false, stations:=false):
+	support=stations
 	count=size
 	sim.units.clear()
 	sim.schools.clear()
@@ -22,7 +24,6 @@ func _init(size:=1, mobile_enemy:=false):
 	sim.terrain_solid.clear()
 	sim.mother=null
 	sim.academy=null
-	sim.blockade=null
 	opponent=sim.spawn(33 if mobile_enemy else 53,1,Vector2(479,192),"")
 	opponent.heading=-PI/2 if mobile_enemy else 0
 	opponent.computer_pilot=mobile_enemy
@@ -32,12 +33,15 @@ func _init(size:=1, mobile_enemy:=false):
 		scout.heading=PI/2
 		for credit in 15: scout.gain_credit(true)
 		sim.explorers.append(scout)
+	if support:
+		sim.spawn(55,0,Vector2(423,192),"Bomb")
+		sim.spawn(68,0,Vector2(71,312),"Repair Matrix").readiness=Sim.State.READY
 	sim.selected.assign(sim.explorers)
 	sim.rebuild_paths()
 
 func start():
 	if ended: return
-	if sim.time==0: attack()
+	if sim.time==0 and not sim.selected.is_empty() and sim.selected[0].mobile: attack()
 	running=true
 
 func halt():
@@ -45,7 +49,6 @@ func halt():
 	sim.halt()
 
 func attack():
-	for u in sim.selected: battle.focus(u,opponent)
 	# Preserve vertical order so ships do not block each other crossing lanes.
 	if sim.selected.any(func(u): return not battle.in_range(u,opponent)):
 		var line:=sim.selected.duplicate()
@@ -61,10 +64,14 @@ func attack():
 		sim.order(center,false,destinations)
 	else:
 		sim.halt()
+	for u in sim.selected: battle.focus(u,opponent)
 	running=true
 
 func command(point:Vector2):
 	if ended or sim.selected.is_empty(): return
+	if sim.selected[0].kind==68:
+		if sim.order(point): running=true
+		return
 	if opponent.bounds.grow(6).has_point(point):
 		attack()
 	else:

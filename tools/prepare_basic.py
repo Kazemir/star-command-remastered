@@ -84,7 +84,8 @@ def patrol_sheet():
     # Nine directions, mirrored horizontally by sector.gd.
     pixels = []
     for owner, start, size in [(2,310+3*36,46),(2,310+4*36,46),
-                               (2,570,23),(2,579,23),(3,848,23),(3,857,23)]:
+                               (2,570,23),(2,579,23),(3,848,23),(3,857,23),
+                               (2,180,46),(2,292,23),(2,301,23)]:
         raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
         for row in reversed(range(size)):
             line = bytearray(9*46)
@@ -96,7 +97,10 @@ def patrol_sheet():
 
 combat_sheet()
 patrol_sheet()
-for n in [16,17,18,19,20,21,30,31,32,33,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
+missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
+assert len(missiles[115]) == 16
+(OUT/'blast.json').write_text(json.dumps(missiles[115]))
+for n in [5,7,8,16,17,18,19,20,21,30,31,32,33,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:

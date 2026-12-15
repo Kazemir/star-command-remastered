@@ -43,7 +43,7 @@ func _ready():
 	hud.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
@@ -56,7 +56,7 @@ func _ready():
 	if DisplayServer.get_name()!="headless": score.play()
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
-	sim.advanced.connect(advance)
+	sim.jumped.connect(center_selected)
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — помощь")
 	hud.left=6
 	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
@@ -100,15 +100,6 @@ func _exit_tree():
 func stop_audio():
 	score.stop()
 	for player in sounds: player.stop()
-
-func advance():
-	follow=null
-	if sim.stage==5:
-		focus=sim.mother.pos
-		update_camera()
-		hud.toast("Переход завершён. Нажми F и отправь разведчиков к метке.")
-	elif sim.stage<6:
-		hud.toast("Этап пройден   /   "+Hud.TITLES[sim.stage]+"   ·   F — показать цель")
 
 func view_center() -> Vector2:
 	return (get_viewport().get_visible_rect().size+Vector2(0,Hud.TOP-Hud.BASE))*.5
@@ -176,13 +167,10 @@ func button(action:String):
 			sim.group(scouts)
 			if same: center_selected()
 		"2": sim.halt()
-		"3","mission","marker":
-			follow=null
-			focus=sim.target
-			update_camera()
+		"3": hud.hint_index=(hud.hint_index+1)%sim.data.hints.size()
+		"mission": hud.hint_index=-1
 		"4":
-			if sim.stage==1 and not hud.action_available(): hud.toast("Сначала выбери ракетную базу")
-			elif sim.stage in [1,3,4]: sim.activate()
+			if sim.context_action()!=Sim.Action.FOLLOW: sim.activate()
 			elif sim.selected.is_empty(): hud.toast("Сначала выбери корабль")
 			else: center_selected()
 
@@ -276,7 +264,7 @@ func _input(e:InputEvent):
 				press=pointer
 				holding=true
 		MOUSE_BUTTON_RIGHT:
-			if sim.stage==1 and e.ctrl_pressed: sim.destroy(sim.point_unit(point,14/zoom))
+			if e.ctrl_pressed: sim.destroy(sim.point_unit(point,14/zoom))
 			else: sim.order(point,e.shift_pressed)
 
 func over_hud() -> bool:

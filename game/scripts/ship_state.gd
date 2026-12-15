@@ -88,10 +88,13 @@ func spend_charge() -> bool:
 
 # Alternating current and maximum damage, negative values repair.
 func roll_effect(rng:RandomNumberGenerator) -> PackedInt32Array:
+	if is_flagship or not alive: return PackedInt32Array()
+	return roll_pairs(stats,12,rng)
+
+static func roll_pairs(values:PackedInt32Array,start:int,rng:RandomNumberGenerator) -> PackedInt32Array:
 	var effect:=PackedInt32Array()
-	if is_flagship or not alive: return effect
-	for i in range(12,28,2):
-		effect.append(stats[i+1]+int(rng.randi()%maxi(1,stats[i])))
+	for i in range(start,start+16,2):
+		effect.append(values[i+1]+int(rng.randi()%maxi(1,values[i])))
 	return effect
 
 func apply_effect(effect:PackedInt32Array, source_owner:int):

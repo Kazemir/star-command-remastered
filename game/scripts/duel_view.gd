@@ -13,19 +13,19 @@ func open(parent):
 	effects=load("res://assets/combat.png")
 	reset(1)
 
-func reset(size:int, mobile_enemy:=false):
-	duel=Duel.new(size,mobile_enemy)
+func reset(size:int, mobile_enemy:=false, support:=false):
+	duel=Duel.new(size,mobile_enemy,support)
 	sim=duel.sim
 	sim.sound.connect(app.play_sound)
 
 func action(key:String):
 	match key:
 		"exit": app.toggle_duel()
-		"again": reset(duel.count,duel.opponent.kind==33)
-		"size": reset(4 if duel.count==1 else 1,duel.opponent.kind==33)
+		"again": reset(duel.count,duel.opponent.kind==33,duel.support)
+		"size": reset(4 if duel.count==1 else 1,duel.opponent.kind==33,duel.support)
 		"play":
 			if duel.ended:
-				reset(duel.count,duel.opponent.kind==33)
+				reset(duel.count,duel.opponent.kind==33,duel.support)
 				duel.start()
 			elif duel.running: duel.running=false
 			else: duel.start()
@@ -37,7 +37,8 @@ func handle(e:InputEvent):
 			KEY_SPACE: action("play")
 			KEY_R: action("again")
 			KEY_G: action("size")
-			KEY_V: reset(duel.count,duel.opponent.kind!=33)
+			KEY_V: reset(duel.count,duel.opponent.kind!=33,duel.support)
+			KEY_B: reset(duel.count,duel.opponent.kind==33,not duel.support)
 			KEY_M: app.button("audio")
 			KEY_2: sim.group(true)
 			KEY_X: duel.halt()
@@ -54,7 +55,10 @@ func handle(e:InputEvent):
 		duel.command(world)
 	elif e.button_index==MOUSE_BUTTON_LEFT:
 		var u:=sim.point_unit(world,3)
-		if u and u.mobile: sim.select_unit(u,e.shift_pressed)
+		if u and u.owner==0 and u.kind in [55,68]:
+			sim.select_unit(u)
+			if u.kind==55: duel.running=true
+		elif u and u.mobile: sim.select_unit(u,e.shift_pressed)
 		else: sim.group(true)
 
 func control(key:String,label:String,box:Rect2,primary:=false):
@@ -83,31 +87,35 @@ func draw_field():
 			var frame:=roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
 			src=Rect2(frame*46,115,46,46)
 		draw_set_transform(origin+p*scale_factor,0,Vector2(-1 if flip else 1,1)*scale_factor)
-		draw_texture_rect_region(effects if u.kind==53 else app.sector.atlas,Rect2(-23,-23,46,46),src)
+		draw_texture_rect_region(effects if u.kind==53 else app.sector.atlas,Rect2(-u.frame.size*.5,u.frame.size),src)
 		draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 		if u in sim.selected:
 			for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
-				draw_texture_rect_region(app.sector.selection,Rect2(u.bounds.position+corner*41,Vector2(5,5)),Rect2(corner*5,Vector2(5,5)))
+				draw_texture_rect_region(app.sector.selection,Rect2(u.bounds.position+corner*(u.frame.size-Vector2(5,5)),Vector2(5,5)),Rect2(corner*5,Vector2(5,5)))
 		var fx:=sim.academy_frame(u)
 		if fx>=8: draw_texture_rect_region(app.sector.academy_fx,u.bounds,Rect2((fx-8)*46,46,46,46))
-		draw_rect(Rect2(p+Vector2(-20,-24),Vector2(40,2)),LINE)
-		draw_rect(Rect2(p+Vector2(-20,-24),Vector2(40.0*u.hp[0]/maxi(1,u.maximum[0]),2)),col)
+		draw_rect(Rect2(p+Vector2(-20,-u.frame.size.y/2-2),Vector2(40,2)),LINE)
+		draw_rect(Rect2(p+Vector2(-20,-u.frame.size.y/2-2),Vector2(40.0*u.hp[0]/maxi(1,u.maximum[0]),2)),col)
 	duel.battle.draw_effects(self,effects,origin,scale_factor)
 	draw_set_transform(Vector2.ZERO)
 	for u in sim.units:
-		if u.owner==0 and duel.count>1: continue
+		if u.owner==0 and duel.count>1 and u.mobile: continue
 		var p:Vector2=origin+(u.pos+Vector2.UP*36)*scale_factor
-		var label:String="MISSILE BASE" if u.kind==53 else "EXPLORER  "+RANKS[u.level-1]
+		var label:String="EXPLORER  "+RANKS[u.level-1] if u.kind==33 else ("MISSILE BASE" if u.kind==53 else u.title.to_upper())
+		if u.kind==55: p.y+=72*scale_factor
+		if u.kind==68: p.y-=28*scale_factor
 		center(label,Rect2(p-Vector2(90,11),Vector2(180,22)),14,END if u.owner!=0 else CYAN,true)
 
 func draw_info(u:Sim.Unit,p:Vector2):
 	var col:=END if u==duel.opponent else CYAN
-	var title:String="Missile Base" if u.kind==53 else "Explorer  "+RANKS[u.level-1]
-	if u!=duel.opponent and duel.count>1: title+="    ·    В строю %d"%sim.explorers.size()
+	var title:String="Explorer  "+RANKS[u.level-1] if u.kind==33 else u.title
+	if u.kind==53: title="Missile Base"
+	if u.mobile and duel.count>1: title+="    ·    В строю %d"%sim.explorers.size()
 	text(title,p,20,col,true)
 	text("Щит   %d / %d"%[u.hp[0],u.maximum[0]],p+Vector2(0,29),16,WHITE)
 	meter(p+Vector2(0,40),222,float(u.hp[0])/maxi(1,u.maximum[0]),col)
 	var extra:="Дальность   %d"%u.stats[10]
+	if u.kind==68: extra="ПКМ — ремонт в точке" if u.readiness>=10 else "Перезарядка"
 	if u.threshold>0 and u.level<7: extra+="     Опыт   %d / %d"%[u.xp,u.threshold]
 	text(extra,p+Vector2(0,72),14,DIM)
 
@@ -132,8 +140,8 @@ func _draw():
 	var label:="Пробел    Начать бой" if sim.time==0 else ("Пробел    Пауза" if duel.running else "Пробел    Продолжить")
 	if duel.ended: label="Пробел    Новый бой"
 	control("play",label,Rect2(sz.x/2-138,y+22,276,46),true)
-	center("ПКМ — движение или атака    ·    X — стоп",Rect2(0,y+77,sz.x,24),15,DIM)
-	center("ЛКМ — выбор    ·    2 — группа    ·    V — сменить врага",Rect2(0,y+103,sz.x,22),14,DIM)
+	center("ЛКМ по Bomb — взрыв, Matrix + ПКМ — ремонт" if duel.support else "ПКМ — движение или атака    ·    X — стоп",Rect2(0,y+77,sz.x,24),15,DIM)
+	center("2 — группа   ·   V — враг   ·   B — станции",Rect2(0,y+103,sz.x,22),14,DIM)
 	if duel.ended or (sim.time>0 and not duel.running):
 		var box:=Rect2(sz.x*.5-200,origin.y+28,400,60)
 		panel(box,BG,CYAN)

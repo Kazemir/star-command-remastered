@@ -63,11 +63,10 @@ func test_paths():
 	var origin:=Vector2i(20,14)
 	var beyond:=Vector2i(61,22)
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"three stations close the passage")
-	sim.stage=1
 	sim.destroy(sim.find_type(53))
-	check(sim.stage==1 and sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
+	check(sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
 	sim.destroy(sim.point_unit(Mission.PASS,1))
-	check(sim.stage==2 and not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
+	check(not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
 	check(not sim.order(Mission.BEACON),"packed solinite blocks the next corridor")
 	sim.terrain_solid.clear()
 	sim.units.clear()
@@ -172,7 +171,7 @@ func test_systems():
 	check(sim.finished and mother.owner==0 and not mother.alive and mother not in sim.units,"flagship lost instead of captured")
 	var fresh:=Mission.new()
 	fresh.contact(fresh.find_type(5),fresh.mother,PackedInt32Array([100,0,0,0,0,0,0,0]))
-	check(fresh.finished and fresh.stage==0,"shield loss ends BASIC")
+	check(fresh.finished,"shield loss ends BASIC")
 	var ship:=fresh.explorers[0]
 	var rates:=true
 	for health in [10,6,5,1,0]:
@@ -199,6 +198,7 @@ func test_systems():
 	check(explorer.pos==Vector2(265,216),"healthy Explorer moves two pixels per tick")
 	explorer.hp[1]=0
 	moving.rng.seed=1234
+	moving.units.assign([explorer])
 	moving.tick(0.75)
 	check(explorer.pos.x>265 and explorer.pos.x<295,"depleted engine skips movement steps")
 	var carrier:=fresh.find_type(18)
@@ -207,15 +207,13 @@ func test_systems():
 
 func test_blockade():
 	var sim:=Mission.new()
-	sim.stage=4
-	sim.mother.pos=sim.target
-	sim.activate()
-	var station:=sim.blockade
+	sim.group(true)
+	var station:=sim.point_unit(Mission.BLOCKADE,1)
 	var scout:=sim.explorers[0]
 	scout.pos=station.pos+Vector2(72,0)
 	sim.explorers[1].pos=station.pos+Vector2(72,48)
 	sim.tick(Mission.STEP_DT)
-	check(sim.blockade==station and station.hp[0]==50,"two nearby ships no longer remove the station")
+	check(station in sim.units and station.hp[0]==50,"two nearby ships no longer remove the station")
 	check(not sim.battle.can_target(scout,sim.find_type(54)),"exit portal is not a combat target")
 	station.readiness=10
 	sim.battle.fire_driver(station,scout)
@@ -229,7 +227,12 @@ func test_blockade():
 	check(sim.battle.cooling.has(station),"eleventh shot starts burst pause")
 	for u in sim.explorers.duplicate():
 		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0]))
-	check(sim.fleet_lost and sim.finished and station.alive,"loss with no scouts before passage opens")
+	check(sim.explorers.is_empty() and not sim.finished and station.alive,"losing scouts does not end play")
+
+	var cell:=sim.cell_at(station.pos)
+	check(sim.nav.is_point_solid(cell),"intact station blocks navigation")
+	sim.contact(sim.find_type(53),station,PackedInt32Array([100,0,0,0,0,0,0,0]))
+	check(not station.alive and station not in sim.units and not sim.nav.is_point_solid(cell),"destroyed station clears navigation")
 
 func test_droids():
 	var sim:=Mission.new()
@@ -249,9 +252,7 @@ func test_droids():
 			exits_ok=exits_ok and droid.kind==(20 if kind==63 else 31)+i%2
 		check(exits_ok and not sim.release_droid(factory,12),"factory %d uses 16 exits in CD order and stops when full"%kind)
 	sim=Mission.new()
-	sim.stage=4
-	sim.mother.pos=sim.target
-	sim.activate()
+	sim.group(true)
 	var droid:=sim.find_type(20)
 	var scout:=sim.explorers[0]
 	sim.units.assign([droid,scout])
@@ -278,9 +279,7 @@ func test_droids():
 
 func test_defenders():
 	var sim:=Mission.new()
-	sim.stage=4
-	sim.mother.pos=sim.target
-	sim.activate()
+	sim.group(true)
 	var battle=sim.battle
 	var scout:=sim.explorers[0]
 	var laser:=sim.find_type(16)
@@ -352,7 +351,34 @@ func test_clock():
 		sim.tick(0.2)
 		check(scout.course.is_empty() and scout.pos==origin+Vector2(48,48),"two diagonal cells in 24 ticks")
 
+func test_effects():
+	var sim:=Mission.new()
+	var scout:=sim.explorers[0]
+	var scrambler:=sim.find_type(10)
+	check(not sim.battle.can_target(sim.find_type(53),scrambler) and sim.battle.can_target(scout,scrambler),"Scrambler targeting")
+	var source:=sim.find_type(51)
+	var ally:=sim.find_type(14)
+	ally.pos=scout.pos
+	scout.pos+=Vector2.RIGHT*96
+	var hp:int=ally.hp[0]
+	sim.battle.resolve_area(ally.pos,5,source)
+	check(ally.hp[0]<hp and scout.hp[0]==30,"friendly hull at impact takes damage")
+	for tech in [0,1]:
+		var bomb:=sim.spawn(21,1,scout.pos+Vector2.RIGHT*36,"")
+		bomb.hp[Mission.State.System.TECH]=tech
+		hp=scout.hp[0]
+		sim.resolve_effect(bomb,PackedInt32Array([100,0,0,0,0,0,0,0]),0)
+		check((scout.hp[0]<hp)==(tech>0),"Bomb Droid blast with Tech %d"%tech)
+	var matrix:=sim.spawn(68,0,scout.pos+Vector2.DOWN*250,"")
+	matrix.readiness=10
+	sim.select_unit(matrix)
+	hp=scout.hp[0]
+	check(sim.order(scout.pos) and not sim.order(scout.pos) and scout.hp[0]==hp,"repair flight and cooldown")
+	for i in 100: sim.battle.fly_repairs()
+	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
+
 func _initialize():
+	test_effects()
 	test_droids()
 	test_defenders()
 	test_blockade()
@@ -370,76 +396,42 @@ func _initialize():
 	check(m.find_type(73).bounds==Rect2(camera+Vector2(351,217),Vector2(144,144)),"DOS base")
 	check(m.explorers.back().bounds==Rect2(camera+Vector2(447,171),Vector2(46,46)),"DOS explorer")
 	check(m.find_type(53).bounds==Rect2(1176,601,46,46),"DOS missile base")
-	check(m.point_unit(m.target+Vector2.UP*40,6)==m.find_type(61),"Academy top")
-	check(m.point_unit(m.target+Vector2(32,-12),6)==null,"empty space beside Academy")
-	check(m.point_unit(m.target+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
+	check(m.point_unit(m.academy.pos+Vector2.UP*40,6)==m.find_type(61),"Academy top")
+	check(m.point_unit(m.academy.pos+Vector2(32,-12),6)==null,"empty space beside Academy")
+	check(m.point_unit(m.academy.pos+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
 	m.tick(1.0/60)
 	check(m.explorers.back().xp==0,"wait for first wave")
 	check(not m.order(Mission.FINISH),"asteroid belt blocks direct path")
 	check(not m.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
 	m.select_box(Rect2(560,300,190,220),false)
 	check(m.selected.size()==4,"box selection")
-	check(m.order(m.target),"order four explorers to Academy")
+	check(m.order(m.academy.pos),"order four explorers to Academy")
 	run_for(125)
 	var clear:=true
 	for scout in m.explorers:
 		for other in m.units:
 			if scout!=other and scout.bounds.intersects(other.bounds): clear=false
 	check(clear,"scouts stop clear of buildings and one another")
-	check(m.best_level()==4 and m.crystals>=3 and m.terran.treaty and m.stage==1,"1 / research, mining and training")
-	var station=m.point_unit(m.target,14)
-	m.destroy(m.mother)
-	check(m.stage==1,"protect mothership")
-	m.destroy(station)
-	check(m.stage==2 and station not in m.units,"2 / remove station")
-	m.group(true)
-	check(m.order(m.target),"scouts navigate pass")
-	run_for(0.73)
-	check(m.order(m.target),"redirect while moving")
-	run_for(42)
-	check(m.stage==3 and m.packs==2,"3 / solinite")
-	check(m.resources.values().count(106)>=40,"loose solinite after opening packs")
+	check(m.best_level()==4 and m.crystals>=3 and m.terran.treaty,"1 / research, mining and training")
+	check(not clipped,"movement around Academy")
 	m.group(false)
+	m.mother.pos=Mission.BEACON+Vector2.LEFT*60
 	m.activate()
-	check(m.find_type(58)==null,"build range")
-	check(m.order(m.target),"travel to university site")
-	run_for(90)
+	check(m.find_type(58)!=null,"construct after treaty without collecting packs")
+	m.mother.pos=Mission.GATE
 	m.activate()
-	run_for(112)
-	check(m.stage==4,"4 / Teleportal")
-	check(m.order(m.target),"travel to gate")
-	run_for(42)
+	check(m.mother.pos==Mission.GATE,"jump requires tech")
+	for i in 45: m.study(58)
 	m.activate()
-	check(m.stage==5 and m.mother.pos.distance_to(Mission.EXIT)<80,"5 / teleport")
-	check(not m.order(Mission.FINISH),"station blocks final passage")
-	m.rng.seed=123
-	var station_target:Mission.Unit=m.blockade
-	for i in Mission.RALLY.size():
-		check(m.rally==i and m.order(m.target),"take position %d"%(i+1))
-		run_for(75)
-		check(m.rally>i and m.blockade==station_target,"repel defenders %d"%(i+1))
-	check(m.order(m.target),"approach blockade")
-	check(m.explorers.all(func(u):return m.battle.pursuit.get(u)==station_target),"explicit group attack on Mass Driver")
-	var exchanged:=false
-	for second in 110:
-		run_for(1)
-		if station_target.alive and station_target.hp[0]<50 and m.explorers.any(func(u): return u.hp[0]<30):
-			exchanged=true
-		if not station_target.alive or m.finished: break
-	check(exchanged and m.battle.contacts>0,"both sides take damage before passage opens")
-	check(not station_target.alive and station_target not in m.units,"passage requires destruction")
-	check(not m.blockade and m.selected==[m.mother],"scouts clear station")
-	check(m.order(m.target),"course to exit")
-	m.group(true)
-	for u in m.rear_guard:
-		check(m.objective==u and m.order(m.target),"attack "+u.title)
-		for second in 30:
-			run_for(1)
-			if not u.alive: break
-		check(not u.alive,"clear "+u.title)
-	check(m.order(m.target),"send escort as flagship approaches the breach")
-	run_for(123)
-	check(m.stage==6,"6 / complete")
-	check(not clipped,"no moving hull crosses rocks or stations during BASIC")
+	check(m.mother.pos.distance_to(Mission.EXIT)<100 and m.selected==[m.mother],"jump preserves selection")
+	var sim:=Mission.new()
+	var scout:=sim.explorers[0]
+	var pack:=Vector2(65*24+23,21*24)
+	scout.pos=pack+Vector2.LEFT*72
+	sim.select_unit(scout)
+	sim.tick(0.05)
+	check(sim.packs==0 and sim.order(pack),"pack requires explicit order")
+	sim.tick(0.05)
+	check(sim.packs==1 and not sim.resources.has(pack),"only targeted pack opens")
 	print("Mission test failures: ", failures)
 	quit(failures)

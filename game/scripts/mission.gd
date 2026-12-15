@@ -1,7 +1,5 @@
 extends RefCounted
 
-# The grid and initial state come from the CD. Timings and objectives belong to
-# this playable interpretation of the original six map inscriptions.
 const CELL := 24
 const GRID := Vector2i(160,120)
 const WORLD := Vector2(GRID) * CELL
@@ -58,7 +56,7 @@ class Unit extends "res://scripts/ship_state.gd":
 signal pulse(pos:Vector2, color:Color)
 signal notice(msg:String)
 signal sound(index:int)
-signal advanced
+signal jumped
 
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
@@ -68,38 +66,17 @@ const DOORS:=[Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
 	Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
 	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),
 	Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3),Vector2i(-1,-4)]
-# Optional stops on the approach. Only the station blocks the exit.
-const RALLY:=[Vector2(2330,2064),Vector2(2120,2064),Vector2(1780,2064)]
-var rally_guards:Array=[]
-var rally:int:
-	get:
-		if not blockade: return RALLY.size()
-		for i in rally_guards.size():
-			for u in rally_guards[i]:
-				if u.alive and u.owner!=0: return i
-		return RALLY.size()
-var objective:Unit:
-	get:
-		if blockade: return blockade if rally==RALLY.size() else null
-		if not selected.is_empty() and selected[0].kind==33:
-			for u in rear_guard:
-				if u.alive and u.owner!=0: return u
-		return null
-var rear_guard:Array[Unit]=[]
-var blockade: Unit
 var battle
-var fleet_lost:bool:
-	get: return stage==5 and blockade!=null and explorers.is_empty()
 var data: Dictionary
 var units: Array[Unit] = []
 var selected: Array[Unit] = []
 var explorers: Array[Unit] = []
 var mother: Unit
 var finished:bool:
-	get: return stage>=6 or fleet_lost or (mother!=null and not mother.alive)
+	get: return (mother!=null and not mother.alive)
 var academy: Unit
 var resources := {}
-var stage := 0
+var pack_orders := {}
 var time := 0.0
 const Research = preload("research.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
@@ -131,18 +108,6 @@ var launch_pos := Vector2.ZERO
 var shuttle := Vector2.ZERO
 var flight_time := 0.0
 var sample := Vector2.ZERO
-var target: Vector2:
-	get:
-		match stage:
-			0: return academy.pos
-			1: return PASS
-			2: return Vector2(1571,528)
-			3: return BEACON
-			4: return GATE
-			_:
-				if blockade and rally<RALLY.size(): return RALLY[rally]
-				return objective.pos if objective else FINISH
-
 func _init():
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
 	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/ship_stats.json"))
@@ -166,15 +131,9 @@ func _init():
 		if u.kind == 6: mother = u
 		if u.kind == 61: academy = u
 		if u.kind == 33 and u.owner==0: explorers.append(u)
-		if u.kind == 51 and u.pos==BLOCKADE: blockade=u
-	rally_guards=[[],[],[]]
-	for u in units:
-		if u.kind==20 or (u.kind==14 and cell_at(u.pos).x==72): rally_guards[0].append(u)
-		elif u.kind in [14,21]: rally_guards[1].append(u)
-		elif u.kind==16 and cell_at(u.pos).x==75: rally_guards[2].append(u)
-	rear_guard.assign([find_type(15),find_type(18)])
 	rebuild_paths()
 	selected.assign([mother])
+	battle=load("res://scripts/combat.gd").new(self)
 
 func cell_at(p:Vector2) -> Vector2i:
 	return Vector2i(((p-nav.offset)/CELL).round())
@@ -304,6 +263,9 @@ func point_unit(point:Vector2, tolerance:float) -> Unit:
 func select_unit(u:Unit, add:bool=false):
 	if not add: selected.clear()
 	if not u: return
+	if u.kind==55 and u.owner==0:
+		battle.detonate(u)
+		return
 	if add and u in selected: selected.erase(u)
 	else:
 		if not u.mobile: selected.clear()
@@ -324,6 +286,7 @@ func group(scouts:bool):
 
 func halt():
 	for u in selected:
+		pack_orders.erase(u)
 		if battle: battle.forget(u)
 		u.course.clear()
 		u.moving=false
@@ -350,6 +313,8 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 	return best
 
 func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
+	if selected.size()==1 and selected[0].kind==68 and selected[0].owner==0:
+		return battle.omni_repair(selected[0],point)
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу разведчиков")
 		return false
@@ -362,6 +327,12 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if not route(selected,point,convoy,destinations,true): return false
 	if battle:
 		for u in selected:
+			pack_orders.erase(u)
+			if not attack and u.kind==33:
+				for p:Vector2 in resources:
+					if resources[p]==107 and Rect2(p-SHIP/2,SHIP).has_point(point):
+						pack_orders[u]=p
+						break
 			if attack: battle.focus(u,enemy)
 			else: battle.forget(u)
 	return true
@@ -372,7 +343,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		if v not in group_units:
 			var dest := v.pos if v.course.is_empty() else v.course[-1]
 			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
-	if stage == 3 and not find_type(58):
+	if mother in group_units and point.distance_to(BEACON)<85 and not find_type(58):
 		taken.append(Rect2(BEACON-Vector2(23,46),Vector2(46,92)))
 	var sent := 0
 	var goal := cell_at(point)
@@ -404,7 +375,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		sent += 1
 	if not feedback: return sent>0
 	if sent == 0:
-		notice.emit("Нет прохода для корабля. Проверь препятствия и цель задания.")
+		notice.emit("Нет прохода для корабля.")
 		return false
 	pulse.emit(point,Color("65ffe1"))
 	sound.emit(1)
@@ -504,30 +475,39 @@ func move_ship(u:Unit):
 		u.moving=false
 
 func destroy(u:Unit):
-	if stage != 1 or not u or u.kind != 53 or u.owner != 0:
-		notice.emit("В этом упражнении можно убрать только ракетную базу на этапе 2")
-		return
+	if not u or u not in units or u.kind!=53 or u.owner!=0: return
+	u.hp[0]=0
+	battle.forget(u)
 	pulse.emit(u.pos,Color("ff9450"))
 	units.erase(u)
 	selected.erase(u)
 	rebuild_paths()
 	sound.emit(3)
-	if region_for(cell_at(mother.pos))==region_for(Vector2i(61,22)): advance()
-	else: notice.emit("Проход всё ещё закрыт. Убери нижнюю базу в золотом кольце.")
+
+enum Action { FOLLOW, DISMANTLE, BUILD, JUMP }
+
+func context_action() -> Action:
+	if selected.size()==1:
+		var u:=selected[0]
+		if u.owner==0 and u.kind==53: return Action.DISMANTLE
+		if u==mother:
+			if not find_type(58) and u.pos.distance_to(BEACON)<=85: return Action.BUILD
+			if u.pos.distance_to(GATE)<=85: return Action.JUMP
+	return Action.FOLLOW
 
 func activate():
-	if stage == 1 and selected.size()==1 and selected[0].kind==53:
+	if selected.size()!=1: return
+	if selected[0].kind==53:
 		destroy(selected[0])
 		return
-	if stage not in [3,4]: return
-	if mother.pos.distance_to(target)>85:
-		notice.emit("Подведи материнский корабль к метке")
-		return
-	if stage == 3:
+	if selected[0]!=mother: return
+	if mother.pos.distance_to(BEACON)<=85:
+		if computron.slots.is_empty():
+			notice.emit("Нужен договор с компьютронами")
+			return
 		if find_type(58) == null:
 			var site:=Rect2(BEACON-Vector2(23,46),Vector2(46,92))
 			for v in units:
-				if not v.mobile: continue
 				if v.bounds.intersects(site):
 					notice.emit("Освободи площадку для университета.")
 					return
@@ -544,7 +524,14 @@ func activate():
 			pulse.emit(BEACON,Color("62eedd"))
 			sound.emit(1)
 	else:
-		var spots:Array[Rect2] = [find_type(54).bounds]
+		if mother.pos.distance_to(GATE)>85 or not find_type(54): return
+		if Research.TELEPORTAL not in computron.slots:
+			notice.emit("Исследуй телепорт в университете")
+			return
+		var spots:Array[Rect2] = []
+		for v in units:
+			if not v.mobile: spots.append(v.bounds)
+		var offset:=spots.size()
 		var exit_region:=region_for(Vector2i(124,51))
 		for u in [mother]+explorers:
 			var c := nearest_free(cell_at(EXIT),spots,exit_region)
@@ -563,14 +550,15 @@ func activate():
 		flight_time=0
 		for i in fleet.size():
 			var u:Unit=fleet[i]
-			u.pos = spots[i+1].get_center()
+			battle.forget(u)
+			u.pos = spots[i+offset].get_center()
 			u.moving=false
 			u.waiting=0
 			u.course.clear()
 			pulse.emit(u.pos,Color("65ffe1"))
-		group(true)
-		battle=load("res://scripts/combat.gd").new(self)
-		advance()
+		pack_orders.clear()
+		sound.emit(2)
+		jumped.emit()
 
 func find_type(kind:int) -> Unit:
 	for u in units:
@@ -640,13 +628,18 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 	if source.gain_credit():
 		source.promoted_at=time
 		sound.emit(LEVEL_SOUND)
+	resolve_effect(victim,source.roll_effect(rng) if effect.is_empty() else effect,source.owner)
+
+func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
+	if victim not in units or not victim.alive: return
 	var previous:=victim.owner
-	victim.apply_effect(source.roll_effect(rng) if effect.is_empty() else effect,source.owner)
+	victim.apply_effect(effect,owner)
 	if victim.alive and victim.owner==previous: return
 	victim.course.clear()
 	victim.moving=false
 	victim.waiting=0
 	victim.convoy=false
+	pack_orders.erase(victim)
 	selected.erase(victim)
 	explorers.erase(victim)
 	schools.erase(victim)
@@ -656,19 +649,11 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 			flight=Flight.IDLE
 			selected.clear()
 			sound.emit(3)
-		if victim==blockade:
-			blockade=null
-			if stage==5:
-				group(false)
-				notice.emit("Проход открыт. Нажми F и отправь флагман к финишу.")
 	elif victim.mobile and victim.kind==33:
 		explorers.append(victim)
 	rebuild_paths()
-
-func advance():
-	stage += 1
-	sound.emit(2)
-	advanced.emit()
+	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
+		battle.droid_blast(victim.pos)
 
 func step_units():
 	for u in units:
@@ -693,30 +678,18 @@ func step_mission():
 		if finished: return
 	mine(STEP_DT)
 	train()
-	match stage:
-		0:
-			if terran.treaty and crystals>=3 and best_level()>=SCHOOL_CAP: advance()
-		2:
-			var close := 0
-			for u in explorers:
-				if u.pos.distance_to(target)<110: close += 1
-			if close>=2:
-				for p in resources.keys():
-					if resources[p]==107:
-						resources.erase(p)
-						scatter(p)
-						pulse.emit(p,Color("ff9c4b"))
-						packs += 1
-				rebuild_paths()
-				sound.emit(3)
-				advance()
-		3:
-			if Research.TELEPORTAL in computron.slots: advance()
-		5:
-			if blockade: return
-			if mother.pos.distance_to(FINISH)<75:
-				for u in units: u.course.clear()
-				advance()
+	for u in pack_orders.keys():
+		var p:Vector2=pack_orders[u]
+		if resources.get(p)!=107:
+			pack_orders.erase(u)
+		elif u.pos.distance_to(p)<110:
+			pack_orders.erase(u)
+			resources.erase(p)
+			scatter(p)
+			packs+=1
+			rebuild_paths()
+			pulse.emit(p,Color("ff9c4b"))
+			sound.emit(3)
 
 func scatter(origin:Vector2):
 	for i in 16:

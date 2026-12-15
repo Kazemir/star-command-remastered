@@ -2,14 +2,14 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const EXPLORER:=33
-const PURSUERS:=[14,15,18,20,21,31,32,EXPLORER]
+const PURSUERS:=[5,9,10,14,15,18,20,21,31,32,EXPLORER]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
 const CARRIER:=18
 const OMNI:=56
-const FIXED:={14:3,15:18,21:21,32:23,DRIVER:17,52:24}
-const GUIDED:={EXPLORER:11,BASE:12,20:20,31:22}
+const FIXED:={5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
+const GUIDED:={9:28,EXPLORER:11,BASE:12,20:20,31:22}
 const INTERCEPT_SOUND:=19
 const HANGAR_SOUND:=26
 const HIT_SOUND:=13
@@ -39,7 +39,10 @@ class Flash:
 	var pos:Vector2
 	var age:=0.0
 	var destroyed:bool
+	var wave:=0
 
+var blast:=PackedInt32Array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/blast.json")))
+var repairs:Array[Shot]=[]
 var model_ref:WeakRef
 var sim:Sim:
 	get: return model_ref.get_ref()
@@ -60,15 +63,24 @@ var contacts:=0
 func _init(model:Sim):
 	model_ref=weakref(model)
 
+# CD 0x12114, indexed by hull category.
+static func radius(v:Sim.Unit) -> int:
+	if v.frame.size.x==23: return 9
+	if v.kind==CARRIER: return 37
+	if v.frame.size.x==144: return 60
+	if v.frame.size.x==92: return 45
+	if v.frame.size.y==92: return 33
+	return 21
+
 func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	var diff:=(u.pos-v.pos).abs()
 	# DOS compares the greater coordinate difference with range plus target size.
-	var radius:=9 if v.frame.size.x==23 else (37 if v.kind==CARRIER else 21)
-	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+radius
+	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+radius(v)
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
 	if v.kind==32 and u.kind<44: return false
+	if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
 	return v.alive and v.kind!=54 and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
@@ -109,7 +121,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		elif u.owner!=0 and u.kind in PURSUERS:
 			var diff:=(u.pos-v.pos).abs()
 			var d:=maxf(diff.x,diff.y)
-			if d<u.stats[10]+21+400 and d<distance:
+			if d<u.stats[10]+radius(v)+400 and d<distance:
 				distance=d
 				chase=v
 	if best: targets[u]=best
@@ -275,17 +287,75 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		shots.append(s)
 	sim.sound.emit(GUIDED[u.kind])
 
-func impact(s:Shot):
-	var u:=s.source
-	var v:=s.target
-	var owner:=v.owner
-	sim.contact(u,v)
-	if not v.alive or v.owner!=owner: forget(v)
-	else: respond(v)
-	contacts+=1
+# 0x15982 and 0x15C27: resolve the whole impact area on arrival.
+# A straight shot can miss its intended target and hit another hull.
+func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,repair:=false):
+	var victims:=sim.units.duplicate()
+	if extra>5:
+		var wave:=Flash.new()
+		wave.pos=origin
+		wave.wave=-extra if repair else extra
+		flashes.append(wave)
+	if source and source.kind==55:
+		# The station must still exist when resolving damage to neighbours.
+		victims.erase(source)
+		victims.append(source)
+	for v:Sim.Unit in victims:
+		if not v.alive or v.kind==54 or (v==source and v.kind!=55): continue
+		var distance:=(origin-v.pos).abs()
+		if maxf(distance.x,distance.y)>=extra+radius(v): continue
+		var owner:=v.owner
+		if not source:
+			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1)
+		elif source.kind==55:
+			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner)
+		elif repair:
+			sim.resolve_effect(v,source.roll_effect(sim.rng),source.owner)
+			continue
+		else:
+			sim.contact(source,v)
+		if not v.alive or v.owner!=owner: forget(v)
+		elif source: respond(v)
+		contacts+=1
+		hit_flash(v,origin)
+
+func droid_blast(point:Vector2):
+	# 0x14458: effect 115 has no living source and uses MISSSTAT.
+	resolve_area(point,45,null)
+
+func detonate(u:Sim.Unit) -> bool:
+	if u.kind!=55 or u not in sim.units or not u.alive or sim.finished: return false
+	# 0x18079: command detonation also damages the station itself.
+	resolve_area(u.pos,40,u)
+	return true
+
+func omni_repair(u:Sim.Unit,point:Vector2) -> bool:
+	if u.kind!=68 or u not in sim.units or not u.alive or sim.finished: return false
+	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point) or not u.spend_charge(): return false
+	var s:=Shot.new()
+	s.source=u
+	s.pos=u.pos+Vector2(0,-24)
+	s.endpoint=point
+	s.direction=(point-s.pos).normalized()
+	s.speed=u.stats[6]
+	s.row=207
+	repairs.append(s)
+	return true
+
+func fly_repairs():
+	for s in repairs.duplicate():
+		if not s.source.alive:
+			repairs.erase(s)
+			continue
+		s.pos=s.pos.move_toward(s.endpoint,s.speed*4)
+		if s.pos==s.endpoint:
+			resolve_area(s.pos,50,s.source,true)
+			repairs.erase(s)
+
+func hit_flash(v:Sim.Unit,point:Vector2):
 	var f:=Flash.new()
 	f.destroyed=not v.alive
-	f.pos=v.pos if f.destroyed else s.pos
+	f.pos=v.pos if f.destroyed else point
 	flashes.append(f)
 	if f.destroyed:
 		if v.kind in [EXPLORER,BASE]:
@@ -367,10 +437,12 @@ func guide(s:Shot) -> bool:
 	return maxf(delta.x,delta.y)<10
 
 func fly():
+	fly_repairs()
 	var active:Array[Shot]=[]
 	for s in shots:
 		s.age+=Sim.STEP_DT
-		if s.age>6 or not s.source.alive or not s.target.alive or s.source.owner==s.target.owner: continue
+		if s.age>6 or not s.source.alive: continue
+		if not s.fixed and (not s.target.alive or s.source.owner==s.target.owner): continue
 		if s.durability<=0: continue
 		if s.fixed:
 			if s.remaining>0:
@@ -379,16 +451,20 @@ func fly():
 				active.append(s)
 			else:
 				s.pos=s.endpoint
-				var error:=(s.pos-s.target.pos).abs()
-				if maxf(error.x,error.y)<26: impact(s)
+				resolve_area(s.pos,5,s.source)
 			continue
-		if guide(s): impact(s)
+		if guide(s): resolve_area(s.pos,5,s.source)
 		else: active.append(s)
 	shots=active
 
 func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
-	for pool in [shots,fighters]:
+	for pool in [shots,fighters,repairs]:
 		for shot:Shot in pool:
+			if shot.source.kind==68:
+				canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
+				canvas.draw_circle(shot.pos,9,Color("65ffe155"))
+				canvas.draw_circle(shot.pos,4,Color("adfff1"))
+				continue
 			var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
 			var index:=roundi(absf(angle)*8/PI)
 			canvas.draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
@@ -398,6 +474,11 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 	for u in beams:
 		canvas.draw_line(u.pos,beams[u],Color("ff5845"),1.0)
 	for fx in flashes:
+		if fx.wave!=0:
+			var progress:=fx.age/0.2
+			var col:=Color("65ffe1") if fx.wave<0 else Color("ffaa54")
+			canvas.draw_arc(fx.pos,absf(fx.wave)*(.35+progress),0,TAU,32,Color(col,1-progress),2)
+			continue
 		var w:=46 if fx.destroyed else 23
 		var idx:=mini(5 if fx.destroyed else 3,int(fx.age/(0.08 if fx.destroyed else 0.05)))
 		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-Vector2.ONE*w*.5,Vector2.ONE*w),Rect2(w*idx,69 if fx.destroyed else 46,w,w))
