@@ -10,8 +10,7 @@ const AMBER := Color("ffc071")
 const SKY := Color("76d5ff")
 const TOP := 60
 const BASE := 166
-const ACTIONS := ["Флагман","Разведчики","Стоп","Подсказки","Действие"]
-const KEYS := ["1","2","X","F","E"]
+const COMMANDS := {"0":"1   Флагман","2":"X   Стоп","3":"F   Подсказки","4":"E   Следить"}
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
 const INDUSTRY=preload("res://assets/production.png")
 var app
@@ -241,16 +240,18 @@ func selected_panel(y:float):
 func commands(w:float,y:float):
 	var width:=minf(810,w-686)
 	var start:=w-width-16
-	for i in 5:
-		var key:=str(i)
-		var a:=Rect2(start+i*width/5,y+9,width/5-5,30)
+	var x:=start
+	var step:=width/COMMANDS.size()
+	for key:String in COMMANDS:
+		var a:=Rect2(x,y+9,step-5,30)
+		x+=step
 		buttons[key]=a
-		var active:= (i==0 and sim.selected==[sim.mother]) or (i==1 and not sim.selected.is_empty() and sim.selected==sim.explorers)
+		var active:=key=="0" and sim.selected==[sim.mother]
 		var col:=CYAN if active or a.has_point(mouse) else DIM
 		panel(a,Color("143238") if active else PANEL,col if a.has_point(mouse) else LINE)
-		var s:String=ACTIONS[i]
-		if i==4: s="Демонтаж" if sim.context_action()==Sim.Action.DISMANTLE else "Следить"
-		center(KEYS[i]+"   "+s,a,14,col,true)
+		var label:String=COMMANDS[key]
+		if key=="4" and sim.context_action()==Sim.Action.DISMANTLE: label="E   Демонтаж"
+		center(label,a,14,col,true)
 	production_panel(start,y+46,width)
 
 func production_panel(x:float,y:float,width:float):
