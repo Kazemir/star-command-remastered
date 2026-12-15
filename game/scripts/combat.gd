@@ -27,6 +27,10 @@ var sim:Sim
 var shots:Array[Shot]=[]
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
+# Separate pointers in DOS: current firing target and destination (+4).
+var pursuit:Dictionary={}
+var goal_cells:Dictionary={}
+var rescan:Dictionary={}
 var contacts:=0
 
 func _init(model:Sim):
@@ -37,19 +41,83 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# DOS compares the greater coordinate difference with range plus target size.
 	return v.alive and v.owner!=u.owner and maxf(diff.x,diff.y)<u.stats[10]+21
 
+func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
+	return v!=null and v in sim.units and v.alive and v.owner!=u.owner
+
+func forget(u:Sim.Unit):
+	targets.erase(u)
+	pursuit.erase(u)
+	goal_cells.erase(u)
+	rescan.erase(u)
+
+func focus(u:Sim.Unit,v:Sim.Unit):
+	forget(u)
+	pursuit[u]=v
+	goal_cells[u]=sim.cell_at(v.pos)
+	rescan[u]=true
+
 func acquire(u:Sim.Unit) -> Sim.Unit:
+	var preferred:Sim.Unit=pursuit.get(u)
+	if u.owner==0 and hostile(u,preferred) and in_range(u,preferred):
+		targets[u]=preferred
+		return preferred
 	var current:Sim.Unit=targets.get(u)
-	if current and current in sim.units and in_range(u,current): return current
+	if hostile(u,current) and in_range(u,current): return current
+	targets.erase(u)
+	if u.owner!=0 and u.readiness<Sim.State.READY: return null
 	var best:Sim.Unit
+	var chase:Sim.Unit
 	var distance:=INF
 	for v in sim.units:
-		if not in_range(u,v): continue
-		var d:=u.pos.distance_squared_to(v.pos)
-		if d<distance:
-			distance=d
-			best=v
-	targets[u]=best
+		if not v.alive or v.owner==u.owner: continue
+		if in_range(u,v):
+			# Player scan keeps the last match. Computer ties keep the first.
+			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
+		elif u.owner!=0 and u.kind==EXPLORER:
+			var diff:=(u.pos-v.pos).abs()
+			var d:=maxf(diff.x,diff.y)
+			if d<u.stats[10]+21+400 and d<distance:
+				distance=d
+				chase=v
+	if best: targets[u]=best
+	if u.owner!=0 and u.kind==EXPLORER:
+		var next:=best if best else chase
+		if next!=preferred:
+			goal_cells.erase(u)
+			if next: pursuit[u]=next
+			else:
+				pursuit.erase(u)
+				u.course.clear()
+				u.moving=false
 	return best
+
+func follow(u:Sim.Unit):
+	var v:Sim.Unit=pursuit.get(u)
+	if not v or u.kind!=EXPLORER: return
+	if not hostile(u,v):
+		forget(u)
+		u.course.clear()
+		u.moving=false
+		return
+	if in_range(u,v):
+		# Complete the reserved cell, then turn without drifting toward the target.
+		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+		goal_cells.erase(u)
+		return
+	var cell:=sim.cell_at(v.pos)
+	if goal_cells.has(u):
+		var delta:Vector2i=(cell-goal_cells[u]).abs()
+		if not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
+	if sim.route([u],v.pos): goal_cells[u]=cell
+
+func respond(u:Sim.Unit):
+	# 0x16076: computer scouts request a fresh scan, not a forced attacker.
+	if u.owner==0 or u.kind!=EXPLORER or not u.alive: return
+	if targets.has(u):
+		u.course.clear()
+		u.moving=false
+	forget(u)
+	rescan[u]=true
 
 func launch(u:Sim.Unit,v:Sim.Unit):
 	if not u.spend_charge(): return
@@ -74,14 +142,16 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 func impact(s:Shot):
 	var u:=s.source
 	var v:=s.target
+	var owner:=v.owner
 	sim.contact(u,v)
+	if not v.alive or v.owner!=owner: forget(v)
+	else: respond(v)
 	contacts+=1
 	var f:=Flash.new()
 	f.destroyed=not v.alive
 	f.pos=v.pos if f.destroyed else s.pos
 	flashes.append(f)
 	if f.destroyed:
-		targets.erase(v)
 		# The two Terran types in the exercise leave solinite and a crystal.
 		sim.resources[v.pos]=106
 		sim.resources[v.pos+Vector2(sim.rng.randi_range(-12,12),12)]=103
@@ -95,7 +165,13 @@ func update():
 	flashes=flashes.filter(func(f): return f.age<(0.48 if f.destroyed else 0.2))
 	for u in sim.units:
 		if u.kind not in [EXPLORER,BASE] or not u.alive: continue
-		var v:=acquire(u)
+		if u.owner!=0 and u.kind==EXPLORER: u.computer_pilot=true
+		var forced:=rescan.erase(u)
+		var preferred:Sim.Unit=pursuit.get(u)
+		var explicit_target:=u.owner==0 and hostile(u,preferred) and in_range(u,preferred)
+		var scan:=forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
+		var v:Sim.Unit=acquire(u) if scan else null
+		follow(u)
 		if not v: continue
 		var goal:=sector(v.pos-u.pos)
 		if u.course.is_empty(): u.turn_to(goal)

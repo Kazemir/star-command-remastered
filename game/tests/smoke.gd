@@ -94,6 +94,15 @@ func run(scene):
 	await step(0)
 	check(arena.count==4 and arena.battle.contacts>0,"group combat from UI")
 	await snap("battle")
+	key(KEY_V)
+	key(KEY_SPACE)
+	key(KEY_X)
+	var mobile=app.duel_view.duel
+	mobile.sim.rng.seed=123
+	mobile.advance(7.5)
+	await step(0)
+	check(mobile.opponent.kind==33 and mobile.opponent.pos.x<479 and mobile.battle.contacts>0,"V switches to pursuing Explorer")
+	await snap("pursuit")
 	key(KEY_ESCAPE)
 	await step(0)
 	check(app.duel_view==null and app.sector.visible and app.sim==m and m.time==before,"resume original BASIC")

@@ -235,3 +235,68 @@ for speed in range(1,5):
         assert (get(ship+0x24),get(ship+0x28)) == (axis[direction]*12,axis[direction-4]*12)
         assert get(ship+0xb8)==0 and get(ship+0xc0)==-1
 print("Normal 50 ms tick, 256 heading pairs and 32 cell traversals OK")
+
+# Isolated non-campaign scan. Player type 2, computer type 1.
+players, second = 0x260000, 0x270000
+put(world+0x1c,players)
+put(world+0x44b02,0)
+put(world,ship)
+for unit, following in [(ship,target),(target,second),(second,0)]:
+    cpu.mem_write(unit,bytes(0x230))
+    put(unit+0x226,following)
+    put(unit+0x4c,30,30)
+put(ship+0x7c,10)
+
+def opponents(player, kind):
+    for owner, role in enumerate([2,1] if player else [1,2]):
+        cpu.mem_write(players+0xc86+29*owner,bytes([role]))
+    put(ship+0xc,0,4 if kind==53 else 0,kind)
+    put(ship+0x198,280 if kind==53 else 180)
+    for unit in (target,second):
+        put(unit+0xc,1,0,33)
+
+def scan(x,y,preferred=0):
+    put(ship,0,preferred)
+    put(target+0x24,x,0)
+    put(second+0x24,y,0)
+    put(stack,0x320000)
+    run(0x1c2a1,0x320000,eax=world,edx=ship)
+    return get(ship),get(ship+4)
+
+opponents(True,33)
+assert scan(100,180)==scan(180,100)==(second,0)
+assert scan(100,180,target)==(target,target)
+assert scan(201,250)==(0,0)
+opponents(False,53)
+assert scan(180,100)==(target,target)
+put(second+0x4c,10)
+assert scan(100,180)==(second,second)
+assert scan(301,450)==(0,0)
+put(ship+0x7c,9)
+assert scan(100,180)==(0,0)
+put(ship+0x7c,10)
+opponents(False,33)
+assert scan(220,350)==(0,target)
+assert scan(601,650)==(0,0)
+assert scan(600,650)==(0,target)
+print("Player priority, computer shield priority, pursuit and cooldown OK")
+
+# The impact branch only requests a scan for a computer-controlled scout.
+cpu.ctl_remove_cache(0x16056,0x163bf)
+put(impact+4,target)
+for player, kind, expected in [(True,33,0),(False,53,0),(False,33,1)]:
+    opponents(player,kind)
+    put(ship,second,second)
+    put(ship+0x178,0)
+    run(0x16076,0x16186,edi=world,esi=ship,ebp=impact)
+    assert get(ship+0x178)==expected
+    assert get(ship)==get(ship+4)==(0 if expected else second)
+
+# Moving target refresh requires a difference of two cells and a random gate.
+put(ship+4,target)
+for draw, delta, expected in [(1,2,0),(0,1,0),(30,2,2)]:
+    put(ship+0x3c,0,0)
+    put(target+0x2c,delta,0)
+    run(0xae6d,0xaf2e,esi=ship,edi=world)
+    assert get(ship+0x3c)==expected
+print("Damage response and pursuit refresh OK")

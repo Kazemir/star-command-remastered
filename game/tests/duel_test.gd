@@ -20,8 +20,8 @@ func test_guidance():
 		shot.primary=sample[1]
 		shot.secondary=sample[2]
 		shot.pos=Vector2(0,0 if shot.speed==2 else -8)
-		shot.target=d.base
-		d.base.pos=Vector2(144 if shot.speed==2 else -144,0)
+		shot.target=d.opponent
+		d.opponent.pos=Vector2(144 if shot.speed==2 else -144,0)
 		var tick:=0
 		while tick<80:
 			tick+=1
@@ -29,19 +29,68 @@ func test_guidance():
 			if probe.guide(shot): break
 		check(tick==sample[3] and shot.pos==Vector2(sample[4],sample[5]),"DOS guided trajectory %s"%str(sample))
 	var shot:=Duel.Combat.Shot.new()
-	shot.target=d.base
+	shot.target=d.opponent
 	shot.speed=2
 	shot.primary=4
 	shot.secondary=4
-	d.base.pos=Vector2(18,0)
+	d.opponent.pos=Vector2(18,0)
 	check(not probe.guide(shot) and shot.pos.x==8,"10 pixels is outside arrival threshold")
 	check(probe.guide(shot),"arrival inside 10 pixels")
 
+func test_targets():
+	var d:=Duel.new(4)
+	d.sim.rng.seed=123
+	var b:=d.opponent
+	var a:=d.sim.explorers[0]
+	var z:=d.sim.explorers[1]
+	var battle:=d.battle
+	a.pos=b.pos-Vector2(180,0)
+	z.pos=b.pos-Vector2(100,0)
+	b.readiness=10
+	check(battle.acquire(b)==a,"equal shields keep first even if farther")
+	z.hp[0]=10
+	check(battle.acquire(b)==a,"current target held while in range")
+	battle.forget(b)
+	check(battle.acquire(b)==z,"fresh AI scan prefers low current shield")
+	battle.respond(b)
+	check(battle.targets.get(b)==z,"station keeps lock when hit")
+	z.pos=b.pos-Vector2(301,0)
+	b.readiness=9
+	check(battle.acquire(b)==null,"no new AI target while recharging")
+	b.readiness=10
+	check(battle.acquire(b)==a,"reacquire after target leaves range")
+	var enemy:=d.sim.spawn(33,1,a.pos+Vector2(0,120),"")
+	check(battle.acquire(a)==enemy,"player scan keeps last match")
+	battle.focus(a,b)
+	battle.respond(a)
+	check(battle.acquire(a)==b,"player order survives hit")
+	battle.targets[enemy]=a
+	battle.respond(enemy)
+	check(not battle.targets.has(enemy) and battle.rescan.has(enemy),"computer scout resets lock on hit")
+	var chase:=Duel.new(1,true)
+	chase.sim.rng.seed=123
+	chase.start()
+	chase.halt()
+	var scout:=chase.sim.explorers[0]
+	var start:=scout.pos
+	chase.advance(1.0)
+	check(not chase.battle.pursuit.has(scout) and scout.pos==start,"stop cancels pursuit")
+	chase.advance(8.0)
+	check(chase.opponent.pos.x<479 and chase.battle.in_range(chase.opponent,scout),"computer closes to firing range")
+	check(scout.pos==start and chase.battle.contacts>0,"stationary scout exchanges fire")
+	chase.command(chase.opponent.pos)
+	check(chase.battle.pursuit.get(scout)==chase.opponent,"explicit attack selects moving target")
+	chase.command(Vector2(71,72))
+	check(not chase.battle.pursuit.has(scout),"move cancels explicit target")
+	chase.advance(50.0)
+	check(chase.ended,"mobile round completes")
+
 func _initialize():
+	test_targets()
 	test_guidance()
 	var demo:=Duel.new()
 	demo.sim.rng.seed=1234
-	var b:=demo.base
+	var b:=demo.opponent
 	var s:=demo.sim.explorers[0]
 	check(b.stats[10]==280 and s.stats[10]==180 and s.level==4,"CD values")
 	check(not demo.battle.in_range(s,b) and not demo.battle.in_range(b,s),"outside both ranges")
@@ -72,7 +121,7 @@ func _initialize():
 	squad.start()
 	squad.advance(4.0)
 	for u in squad.sim.explorers:
-		check(u.course.is_empty() and squad.battle.in_range(u,squad.base) and u.readiness<0,"each scout arrives and fires")
+		check(u.course.is_empty() and squad.battle.in_range(u,squad.opponent) and u.readiness<0,"each scout arrives and fires")
 	for size in [1,4]:
 		var d:=Duel.new(size)
 		d.sim.rng.seed=123
@@ -86,9 +135,9 @@ func _initialize():
 		for i in 3600:
 			d.advance(Duel.DT)
 			if not d.running: break
-		print("size ",size," elapsed ",d.sim.time," contacts ",d.battle.contacts," scouts ",d.sim.explorers.size()," base ",d.base.hp[0])
+		print("size ",size," elapsed ",d.sim.time," contacts ",d.battle.contacts," scouts ",d.sim.explorers.size()," base ",d.opponent.hp[0])
 		check(d.ended and not d.running and d.battle.shots.is_empty(),"round ends cleanly")
-		check(d.base.alive==(size==1),"solo loss and group victory")
+		check(d.opponent.alive==(size==1),"solo loss and group victory")
 		check(d.sim.resources.values().has(103) and d.sim.resources.values().has(106),"crystal and solinite")
 	print("Duel test failures: ",failures)
 	quit(failures)

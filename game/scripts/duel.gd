@@ -6,13 +6,13 @@ const FIELD:=Vector2(624,384)
 const DT:=Sim.STEP_DT
 var sim:=Sim.new()
 var battle:=Combat.new(sim)
-var base:Sim.Unit
+var opponent:Sim.Unit
 var running:=false
 var ended:=false
 var count:int
 var fraction:=0.0
 
-func _init(size:=1):
+func _init(size:=1, mobile_enemy:=false):
 	count=size
 	sim.units.clear()
 	sim.schools.clear()
@@ -23,8 +23,9 @@ func _init(size:=1):
 	sim.mother=null
 	sim.academy=null
 	sim.blockade=null
-	base=sim.spawn(53,1,Vector2(479,192),"")
-	base.heading=0
+	opponent=sim.spawn(33 if mobile_enemy else 53,1,Vector2(479,192),"")
+	opponent.heading=-PI/2 if mobile_enemy else 0
+	opponent.computer_pilot=mobile_enemy
 	for i in size:
 		var y:=192 if size==1 else 120+48*i
 		var scout:=sim.spawn(33,0,Vector2(119,y),"")
@@ -39,13 +40,22 @@ func start():
 	if sim.time==0: attack()
 	running=true
 
+func halt():
+	for u in sim.selected: battle.forget(u)
+	sim.halt()
+
 func attack():
+	for u in sim.selected: battle.focus(u,opponent)
 	# Preserve vertical order so ships do not block each other crossing lanes.
-	if sim.selected.any(func(u): return not battle.in_range(u,base)):
+	if sim.selected.any(func(u): return not battle.in_range(u,opponent)):
 		var line:=sim.selected.duplicate()
 		line.sort_custom(func(a,b): return a.pos.y<b.pos.y)
 		var destinations:={}
-		var center:=base.pos-Vector2(144,0)
+		var origin:=Vector2.ZERO
+		for u in line: origin+=u.pos
+		var approach:Vector2=(origin/line.size()).direction_to(opponent.pos)
+		var center:Vector2=(opponent.pos-approach*144).clamp(Vector2(71,72),FIELD-Vector2(71,72))
+		center.y=clampf(center.y,120,FIELD.y-120)
 		for i in line.size():
 			destinations[line[i]]=center+Vector2(0,(2*i-line.size()+1)*Sim.CELL)
 		sim.order(center,false,destinations)
@@ -55,10 +65,11 @@ func attack():
 
 func command(point:Vector2):
 	if ended or sim.selected.is_empty(): return
-	if base.bounds.grow(6).has_point(point):
+	if opponent.bounds.grow(6).has_point(point):
 		attack()
 	else:
-		sim.order(point.clamp(Vector2(71,72),FIELD-Vector2(71,72)))
+		if sim.order(point.clamp(Vector2(71,72),FIELD-Vector2(71,72))):
+			for u in sim.selected: battle.forget(u)
 		running=true
 
 func advance(dt:float):
@@ -70,7 +81,7 @@ func advance(dt:float):
 		sim.step_units()
 		battle.update()
 		if sim.selected.is_empty(): sim.selected.assign(sim.explorers)
-		if not base.alive or sim.explorers.is_empty():
+		if not opponent.alive or sim.explorers.is_empty():
 			ended=true
 			for u in sim.explorers: u.course.clear()
 			if battle.flashes.is_empty():

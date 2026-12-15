@@ -43,6 +43,9 @@ class Unit extends "res://scripts/ship_state.gd":
 		turned=diff!=0
 	var learning_at := -1.0
 	var promoted_at := -1.0
+	var computer_pilot:=false
+	var navigating: bool:
+		get: return mobile or (computer_pilot and alive and kind==33)
 	var mobile: bool:
 		get: return alive and owner == 0 and kind in [6,33]
 	var speed: float:
@@ -253,9 +256,12 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу разведчиков")
 		return false
+	return route(selected,point,convoy,destinations,true)
+
+func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false) -> bool:
 	var taken:Array[Rect2] = []
 	for v in units:
-		if v not in selected:
+		if v not in group_units:
 			var dest := v.pos if v.course.is_empty() else v.course[-1]
 			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	if stage == 3 and not find_type(58):
@@ -266,7 +272,7 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	# The nearest hull takes the lead. Followers using Shift stop along
 	# the leader's approach, two cells apart, instead of passing it.
 	var line:=PackedVector2Array()
-	var group_order:=selected.duplicate()
+	var group_order:=group_units.duplicate()
 	group_order.sort_custom(func(a,b): return a.pos.distance_squared_to(point)<b.pos.distance_squared_to(point))
 	for u in group_order:
 		var start := cell_at(u.pos)
@@ -288,6 +294,7 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 		u.moving=false
 		u.waiting=0
 		sent += 1
+	if not feedback: return sent>0
 	if sent == 0:
 		notice.emit("Нет прохода для корабля. Проверь препятствия и цель задания.")
 		return false
@@ -302,7 +309,7 @@ func detour(u:Unit, blocker:Unit):
 	var goal:=cell_at(u.course[-1])
 	var marked:Array[Vector2i]=[]
 	for other in units:
-		if other!=u and other.mobile: block_rect(other.reserved,marked)
+		if other!=u and other.navigating: block_rect(other.reserved,marked)
 	var path:=PackedVector2Array()
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
 		path=nav.get_point_path(start,goal)
@@ -318,7 +325,7 @@ func detour(u:Unit, blocker:Unit):
 			for c in marked: nav.set_point_solid(c,false)
 			marked.clear()
 			for other in units:
-				if other!=scout and other.mobile: block_rect(other.reserved,marked)
+				if other!=scout and other.navigating: block_rect(other.reserved,marked)
 			yield_path=side_path(scout,u)
 			if yield_path.size()>1:
 				blocker=scout
@@ -363,7 +370,7 @@ func move_ship(u:Unit):
 	if not u.moving:
 		var sweep:=u.bounds.merge(Rect2(u.course[0]-SHIP/2,SHIP))
 		for other in units:
-			if other==u or not other.mobile or not sweep.intersects(other.reserved): continue
+			if other==u or not other.navigating or not sweep.intersects(other.reserved): continue
 			u.waiting+=1
 			# Wait in simulation ticks so a moving neighbour can clear a cell.
 			var delay:=14 if other.moving else 3
@@ -512,8 +519,7 @@ func train():
 	if pulse: sound.emit(LEARN_SOUND)
 	if promoted: sound.emit(LEVEL_SOUND)
 
-# Called once for each confirmed contact. Target selection and flight belong
-# to the future combat simulation. An already resolved effect can also be supplied.
+# Called once for each confirmed contact. Tests may supply a resolved effect.
 func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 	if finished or source not in units or victim not in units: return
 	if source.is_flagship or not source.alive or not victim.alive: return
@@ -550,7 +556,7 @@ func step_units():
 	for u in units:
 		u.turned=false
 		if u.readiness<State.READY: u.recharge(rng.randi())
-		if u.mobile: move_ship(u)
+		if u.navigating: move_ship(u)
 
 func tick(dt:float):
 	if finished: return
