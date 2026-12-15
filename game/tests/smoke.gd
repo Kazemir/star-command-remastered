@@ -168,7 +168,15 @@ func run(scene):
 	key(KEY_F)
 	await step(0)
 	click(app.project(m.target),MOUSE_BUTTON_RIGHT)
-	await step(93)
+	m.rng.seed=123
+	for second in 110:
+		for frame in 20: m.tick(0.05)
+		if m.blockade and m.blockade.hp[0]<50 and not m.battle.shots.is_empty():
+			await step(0)
+			await snap("basic-combat")
+			break
+	check(m.blockade!=null and m.blockade.hp[0]<50,"BASIC station takes damage")
+	await step(75)
 	check(m.blockade==null,"scouts open final passage")
 	key(KEY_F)
 	await step(0)
@@ -176,4 +184,4 @@ func run(scene):
 	await step(180)
 	check(m.stage==6,"finish")
 	await snap("finish")
-	get_tree().quit(1 if failed else 0)
+	app.quit_game(1 if failed else 0)

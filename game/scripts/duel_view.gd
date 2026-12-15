@@ -92,16 +92,7 @@ func draw_field():
 		if fx>=8: draw_texture_rect_region(app.sector.academy_fx,u.bounds,Rect2((fx-8)*46,46,46,46))
 		draw_rect(Rect2(p+Vector2(-20,-24),Vector2(40,2)),LINE)
 		draw_rect(Rect2(p+Vector2(-20,-24),Vector2(40.0*u.hp[0]/maxi(1,u.maximum[0]),2)),col)
-	for shot in duel.battle.shots:
-		var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
-		var index:=roundi(absf(angle)*8/PI)
-		draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
-		draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,0 if shot.source.kind==33 else 23,23,23))
-	draw_set_transform(origin,0,Vector2.ONE*scale_factor)
-	for fx in duel.battle.flashes:
-		var w:=46 if fx.destroyed else 23
-		var idx:=mini(5 if fx.destroyed else 3,int(fx.age/(0.08 if fx.destroyed else 0.05)))
-		draw_texture_rect_region(effects,Rect2(fx.pos-Vector2.ONE*w*.5,Vector2.ONE*w),Rect2(w*idx,69 if fx.destroyed else 46,w,w))
+	duel.battle.draw_effects(self,effects,origin,scale_factor)
 	draw_set_transform(Vector2.ZERO)
 	for u in sim.units:
 		if u.owner==0 and duel.count>1: continue

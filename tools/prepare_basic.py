@@ -49,10 +49,10 @@ for sheet in ['basic-units','resources','solinite','shuttle','academy-fx','selec
 def combat_sheet():
     raw = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
     palette = (CD/'palette.rgb').read_bytes()
-    pixels = [bytearray(9*46) for _ in range(23*3+46+46)]
-    # IDs 16 and 37 in the directional banks. Effect 0 has four frames.
+    pixels = [bytearray(9*46) for _ in range(23*4+46+46)]
+    # IDs 16, 35 and 37 in the directional banks. Effect 0 has four frames.
     for offset, size, count, y in [(558545,23,9,0),(660113,23,9,23),
-                                   (923555,23,4,46),(965898,46,6,69)]:
+                                   (650591,23,9,161),(923555,23,4,46),(965898,46,6,69)]:
         for i in range(count):
             for row in range(size):
                 start = offset + (i*size+size-1-row)*size
@@ -75,7 +75,7 @@ def combat_sheet():
     (OUT/'combat.png').write_bytes(png)
 
 combat_sheet()
-for n in [16,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
+for n in [16,21,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:

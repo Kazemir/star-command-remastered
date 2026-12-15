@@ -43,7 +43,7 @@ func _ready():
 	hud.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
@@ -83,7 +83,17 @@ func toggle_duel():
 	sector.visible=duel_view==null
 	hud.set_process(duel_view==null)
 
+func quit_game(code:=0):
+	paused=true
+	stop_audio()
+	# Let the audio mixer release active playbacks before the tree exits.
+	await get_tree().create_timer(0.25).timeout
+	get_tree().quit(code)
+
 func _exit_tree():
+	stop_audio()
+
+func stop_audio():
 	score.stop()
 	for player in sounds: player.stop()
 
@@ -92,7 +102,7 @@ func advance():
 	if sim.stage==5:
 		focus=sim.mother.pos
 		update_camera()
-		hud.toast("Переход завершён. Нажми F и отправь разведчиков к станции.")
+		hud.toast("Переход завершён. Нажми F и атакуй станцию правой кнопкой мыши.")
 	elif sim.stage<6:
 		hud.toast("Этап пройден   /   "+Hud.TITLES[sim.stage]+"   ·   F — показать цель")
 
@@ -150,7 +160,7 @@ func button(action:String):
 		"duel": toggle_duel()
 		"pause","resume": pause_game()
 		"restart": get_tree().reload_current_scene()
-		"quit": get_tree().quit()
+		"quit": quit_game()
 		"audio":
 			muted=not muted
 			if muted:

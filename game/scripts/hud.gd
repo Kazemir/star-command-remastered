@@ -104,7 +104,7 @@ func objective_text() -> String:
 			return "Выбери флагман (1), отправь его\nк метке и нажми E для постройки."
 		4: return "Подведи флагман к метке у пояса.\nНажми E для переноса флота."
 		_:
-			if sim.blockade: return "Отправь разведчиков (2) к станции.\nОни расчистят путь для флагмана."
+			if sim.blockade: return "Выбери разведчиков (2). Нажми ПКМ\nпо отмеченной станции Mass Driver."
 			return "Отправь флагман к финишной метке\nна юго-западе карты."
 
 func action_available() -> bool:
@@ -130,9 +130,12 @@ func objective():
 		2: s="Нужно два разведчика"
 		3: s="Компьютроны   %d / 9      Волны   %d / 5"%[sim.computron.completed(),sim.computron.waves]
 		4: s="E   Телепортировать флот"
+		5:
+			if sim.blockade: s="Щит станции   %d / %d"%[sim.blockade.hp[0],sim.blockade.maximum[0]]
 	var k:float=0
 	if sim.stage==0: k=(sim.terran.progress()+minf(1,sim.crystals/3.0)+(mini(4,sim.best_level())-1)/3.0)/3
 	elif sim.stage==3: k=sim.computron.progress()
+	elif sim.stage==5 and sim.blockade: k=float(sim.blockade.hp[0])/maxi(1,sim.blockade.maximum[0])
 	else: k= 1-clampf(sim.mother.pos.distance_to(sim.target)/2000,0,1) if sim.stage>=4 else 0
 	text(s,p+Vector2(0,131),14,CYAN,true)
 	if sim.stage in [0,3,4,5]: meter(p+Vector2(0,141),320,k,CYAN)
@@ -307,10 +310,12 @@ func dialog(sz:Vector2):
 	var p:=box.position
 	text("STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
 	var title:="Обучение пройдено" if done else "Пауза"
+	if sim.fleet_lost: title="Разведчики потеряны"
 	if not sim.mother.alive: title="Флагман потерян"
 	text(title,p+Vector2(32,92),34,WHITE,true)
 	var rows:=["ЛКМ или рамка     Выбрать корабли","ПКМ     Переместить    ·    Shift     Добавить","WASD или средняя кнопка мыши     Камера","Колесо     Масштаб    ·    Пробел     Следить","M     Звук    ·    Esc     Пауза"]
 	if done: rows=["Все шесть этапов завершены.","Собрано кристаллов     %d"%sim.crystals,"Разведчик достиг уровня IV.","Договор заключён, флот пересёк пояс."]
+	if sim.fleet_lost: rows=["Проход всё ещё закрыт.","Обучи разведчиков в Академии и повтори атаку."]
 	if not sim.mother.alive: rows=["Материнский корабль уничтожен.","Начни обучение заново, чтобы повторить миссию."]
 	for i in rows.size(): text(rows[i],p+Vector2(34,141+31*i),17,DIM)
 	var a:=Rect2(p+Vector2(32,309),Vector2(232,49))

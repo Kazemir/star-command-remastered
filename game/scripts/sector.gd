@@ -4,6 +4,7 @@ const GOLD := Color("ffbf64")
 
 var sim: Sim
 var pulses: Array = []
+var effects: Texture2D
 var atlas: Texture2D
 var minerals: Texture2D
 var solinite: Texture2D
@@ -18,6 +19,7 @@ var zoom := 1.7
 func setup(model:Sim):
 	sim = model
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	effects = load("res://assets/combat.png")
 	atlas = load("res://assets/basic-units.png")
 	minerals = load("res://assets/resources.png")
 	solinite = load("res://assets/solinite.png")
@@ -142,7 +144,14 @@ func _draw():
 	if not sim: return
 	var t := sim.time
 	draw_resources()
-	for u in sim.units: draw_unit(u)
+	for u in sim.units:
+		draw_unit(u)
+		if sim.battle and (u==sim.blockade or u in sim.battle.targets or u.hp[0]<u.maximum[0]):
+			var bar:=Rect2(u.bounds.position+Vector2(2,-5),Vector2(u.frame.size.x-4,3))
+			draw_rect(bar,Color("101728"))
+			bar.size.x*=float(u.hp[0])/maxi(1,u.maximum[0])
+			draw_rect(bar,Color("65ffe1") if u.owner==0 else Color("ff856f"))
+	if sim.battle: sim.battle.draw_effects(self,effects,Vector2.ZERO,1.0)
 	if sim.flight in [Sim.Flight.OUTBOUND,Sim.Flight.RETURNING]: draw_shuttle()
 	for u in sim.selected: draw_selection(u.bounds)
 	if not sim.finished:

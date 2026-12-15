@@ -3,6 +3,8 @@ extends RefCounted
 const Sim=preload("mission.gd")
 const EXPLORER:=33
 const BASE:=53
+const DRIVER:=51
+const DRIVER_SOUND:=17
 const SHOT_SOUND:=11
 const HIT_SOUND:=13
 const LOSS_SOUND:=16
@@ -16,6 +18,8 @@ class Shot:
 	var secondary:int
 	var speed:int
 	var locked:=false
+	var endpoint:Vector2
+	var remaining:=0
 	var age:=0.0
 
 class Flash:
@@ -23,7 +27,11 @@ class Flash:
 	var age:=0.0
 	var destroyed:bool
 
-var sim:Sim
+var model_ref:WeakRef
+var sim:Sim:
+	get: return model_ref.get_ref()
+var heat:Dictionary={}
+var cooling:Dictionary={}
 var shots:Array[Shot]=[]
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
@@ -34,17 +42,23 @@ var rescan:Dictionary={}
 var contacts:=0
 
 func _init(model:Sim):
-	sim=model
+	model_ref=weakref(model)
 
 func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	var diff:=(u.pos-v.pos).abs()
 	# DOS compares the greater coordinate difference with range plus target size.
-	return v.alive and v.owner!=u.owner and maxf(diff.x,diff.y)<u.stats[10]+21
+	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+21
+
+func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
+	# BASIC has two computer factions and a usable neutral exit portal.
+	return v.alive and v.kind!=54 and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
-	return v!=null and v in sim.units and v.alive and v.owner!=u.owner
+	return v!=null and v in sim.units and can_target(u,v)
 
 func forget(u:Sim.Unit):
+	heat.erase(u)
+	cooling.erase(u)
 	targets.erase(u)
 	pursuit.erase(u)
 	goal_cells.erase(u)
@@ -69,7 +83,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	var chase:Sim.Unit
 	var distance:=INF
 	for v in sim.units:
-		if not v.alive or v.owner==u.owner: continue
+		if not can_target(u,v): continue
 		if in_range(u,v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
@@ -119,6 +133,28 @@ func respond(u:Sim.Unit):
 	forget(u)
 	rescan[u]=true
 
+# BASIC Mass Driver, CD 0x108FD: mode 0, fixed destination and burst pauses.
+func fire_driver(u:Sim.Unit,v:Sim.Unit):
+	if cooling.has(u) or not u.spend_charge(): return
+	var s:=Shot.new()
+	s.source=u
+	s.target=v
+	s.speed=u.stats[6]
+	s.pos=u.pos+Vector2.UP*8
+	var width:=u.stats[4]
+	var dy:=int(sim.rng.randi()%width)-(width>>1)
+	var dx:=int(sim.rng.randi()%width)-(width>>1)
+	s.endpoint=v.pos+Vector2(dx,dy)
+	var delta:=s.endpoint-s.pos
+	var distance:=maxf(absf(delta.x),absf(delta.y))
+	s.direction=delta/maxf(distance,1.0)
+	s.remaining=floori(distance/s.speed)
+	u.heading=sector(delta)*PI/8
+	shots.append(s)
+	heat[u]=heat.get(u,0)+5
+	if heat[u]>50: cooling[u]=true
+	sim.sound.emit(DRIVER_SOUND)
+
 func launch(u:Sim.Unit,v:Sim.Unit):
 	if not u.spend_charge(): return
 	var count:=u.volley_size
@@ -152,9 +188,9 @@ func impact(s:Shot):
 	f.pos=v.pos if f.destroyed else s.pos
 	flashes.append(f)
 	if f.destroyed:
-		# The two Terran types in the exercise leave solinite and a crystal.
-		sim.resources[v.pos]=106
-		sim.resources[v.pos+Vector2(sim.rng.randi_range(-12,12),12)]=103
+		if v.kind in [EXPLORER,BASE]:
+			sim.resources[v.pos]=106
+			sim.resources[v.pos+Vector2(sim.rng.randi_range(-12,12),12)]=103
 		sim.sound.emit(LOSS_SOUND)
 	else:
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
@@ -164,7 +200,10 @@ func update():
 		f.age+=Sim.STEP_DT
 	flashes=flashes.filter(func(f): return f.age<(0.48 if f.destroyed else 0.2))
 	for u in sim.units:
-		if u.kind not in [EXPLORER,BASE] or not u.alive: continue
+		if u.kind not in [EXPLORER,BASE,DRIVER] or not u.alive: continue
+		if cooling.has(u):
+			heat[u]-=1
+			if heat[u]<=0: cooling.erase(u)
 		if u.owner!=0 and u.kind==EXPLORER: u.computer_pilot=true
 		var forced:=rescan.erase(u)
 		var preferred:Sim.Unit=pursuit.get(u)
@@ -173,6 +212,9 @@ func update():
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
 		if not v: continue
+		if u.kind==DRIVER:
+			fire_driver(u,v)
+			continue
 		var goal:=sector(v.pos-u.pos)
 		if u.course.is_empty(): u.turn_to(goal)
 		if posmod(roundi(u.heading*8/PI),16)==goal:
@@ -217,6 +259,29 @@ func fly():
 	for s in shots:
 		s.age+=Sim.STEP_DT
 		if s.age>6 or not s.source.alive or not s.target.alive or s.source.owner==s.target.owner: continue
+		if s.source.kind==DRIVER:
+			if s.remaining>0:
+				s.remaining-=1
+				s.pos=s.endpoint if s.remaining==0 else s.pos+s.direction*s.speed
+				active.append(s)
+			else:
+				s.pos=s.endpoint
+				var error:=(s.pos-s.target.pos).abs()
+				if maxf(error.x,error.y)<26: impact(s)
+			continue
 		if guide(s): impact(s)
 		else: active.append(s)
 	shots=active
+
+func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
+	for shot in shots:
+		var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
+		var index:=roundi(absf(angle)*8/PI)
+		canvas.draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
+		var row:=161 if shot.source.kind==DRIVER else (0 if shot.source.kind==EXPLORER else 23)
+		canvas.draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,row,23,23))
+	canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
+	for fx in flashes:
+		var w:=46 if fx.destroyed else 23
+		var idx:=mini(5 if fx.destroyed else 3,int(fx.age/(0.08 if fx.destroyed else 0.05)))
+		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-Vector2.ONE*w*.5,Vector2.ONE*w),Rect2(w*idx,69 if fx.destroyed else 46,w,w))

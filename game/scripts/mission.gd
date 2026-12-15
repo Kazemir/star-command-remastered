@@ -63,13 +63,16 @@ var nav := AStarGrid2D.new()
 var terrain_solid := {}
 var regions := {}
 var blockade: Unit
+var battle
+var fleet_lost:bool:
+	get: return stage==5 and blockade!=null and explorers.is_empty()
 var data: Dictionary
 var units: Array[Unit] = []
 var selected: Array[Unit] = []
 var explorers: Array[Unit] = []
 var mother: Unit
 var finished:bool:
-	get: return stage>=6 or (mother!=null and not mother.alive)
+	get: return stage>=6 or fleet_lost or (mother!=null and not mother.alive)
 var academy: Unit
 var resources := {}
 var stage := 0
@@ -229,7 +232,10 @@ func group(scouts:bool):
 	sound.emit(0)
 
 func halt():
-	for u in selected: u.course.clear()
+	for u in selected:
+		if battle: battle.forget(u)
+		u.course.clear()
+		u.moving=false
 	sound.emit(0)
 
 func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) -> Vector2i:
@@ -256,7 +262,15 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу разведчиков")
 		return false
-	return route(selected,point,convoy,destinations,true)
+	var enemy:=point_unit(point,0) if battle else null
+	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and selected[0].kind==33
+	if attack: point=enemy.pos
+	if not route(selected,point,convoy,destinations,true): return false
+	if battle:
+		for u in selected:
+			if attack: battle.focus(u,enemy)
+			else: battle.forget(u)
+	return true
 
 func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false) -> bool:
 	var taken:Array[Rect2] = []
@@ -453,9 +467,12 @@ func activate():
 		for i in fleet.size():
 			var u:Unit=fleet[i]
 			u.pos = spots[i+1].get_center()
+			u.moving=false
+			u.waiting=0
 			u.course.clear()
 			pulse.emit(u.pos,Color("65ffe1"))
 		group(true)
+		battle=load("res://scripts/combat.gd").new(self)
 		advance()
 
 func find_type(kind:int) -> Unit:
@@ -542,7 +559,11 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 			flight=Flight.IDLE
 			selected.clear()
 			sound.emit(3)
-		if victim==blockade: blockade=null
+		if victim==blockade:
+			blockade=null
+			if stage==5:
+				group(false)
+				notice.emit("Проход открыт. Нажми F и отправь флагман к финишу.")
 	elif victim.mobile and victim.kind==33:
 		explorers.append(victim)
 	rebuild_paths()
@@ -570,6 +591,9 @@ func tick(dt:float):
 func step_mission():
 	time+=STEP_DT
 	step_units()
+	if battle:
+		battle.update()
+		if finished: return
 	mine(STEP_DT)
 	train()
 	match stage:
@@ -592,22 +616,7 @@ func step_mission():
 		3:
 			if Research.TELEPORTAL in computron.slots: advance()
 		5:
-			if blockade:
-				# Tutorial stand-in for combat. The last choke stays solid
-				# until the scouts actually get there.
-				var close:=0
-				for u in explorers:
-					if u.pos.distance_to(blockade.pos)<100: close+=1
-				if close>=2:
-					pulse.emit(blockade.pos,Color("ff9c4b"))
-					units.erase(blockade)
-					selected.erase(blockade)
-					blockade=null
-					rebuild_paths()
-					group(false)
-					sound.emit(3)
-					notice.emit("Проход открыт. Нажми F и отправь флагман к финишу.")
-				return
+			if blockade: return
 			if mother.pos.distance_to(FINISH)<75:
 				for u in units: u.course.clear()
 				advance()

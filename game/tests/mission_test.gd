@@ -205,6 +205,32 @@ func test_systems():
 	for i in 49: carrier.gain_credit()
 	check(carrier.level==1 and carrier.gain_credit() and carrier.level==2,"Nom Carrier needs 50 credits")
 
+func test_blockade():
+	var sim:=Mission.new()
+	sim.stage=4
+	sim.mother.pos=sim.target
+	sim.activate()
+	var station:=sim.blockade
+	var scout:=sim.explorers[0]
+	scout.pos=station.pos+Vector2(72,0)
+	sim.explorers[1].pos=station.pos+Vector2(72,48)
+	sim.tick(Mission.STEP_DT)
+	check(sim.blockade==station and station.hp[0]==50,"two nearby ships no longer remove the station")
+	check(not sim.battle.can_target(scout,sim.find_type(54)),"exit portal is not a combat target")
+	station.readiness=10
+	sim.battle.fire_driver(station,scout)
+	check(station.readiness==6 and sim.battle.shots.size()==1,"driver uses BASIC reset")
+	scout.pos+=Vector2(0,120)
+	for i in 16: sim.battle.fly()
+	check(scout.hp[0]==30 and sim.battle.shots.is_empty(),"fixed shot misses a departing ship")
+	for i in 10:
+		station.readiness=10
+		sim.battle.fire_driver(station,scout)
+	check(sim.battle.cooling.has(station),"eleventh shot starts burst pause")
+	for u in sim.explorers.duplicate():
+		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0]))
+	check(sim.fleet_lost and sim.finished and station.alive,"loss with no scouts before passage opens")
+
 func test_clock():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
@@ -231,6 +257,7 @@ func test_clock():
 		check(scout.course.is_empty() and scout.pos==origin+Vector2(48,48),"two diagonal cells in 24 ticks")
 
 func _initialize():
+	test_blockade()
 	test_clock()
 	test_systems()
 	test_academy()
@@ -287,8 +314,18 @@ func _initialize():
 	m.activate()
 	check(m.stage==5 and m.mother.pos.distance_to(Mission.EXIT)<80,"5 / teleport")
 	check(not m.order(Mission.FINISH),"station blocks final passage")
+	m.rng.seed=123
+	var station_target:Mission.Unit=m.blockade
 	check(m.order(m.target),"approach blockade")
-	run_for(93)
+	check(m.battle.pursuit.size()==m.explorers.size(),"explicit group attack on Mass Driver")
+	var exchanged:=false
+	for second in 110:
+		run_for(1)
+		if station_target.alive and station_target.hp[0]<50 and m.explorers.any(func(u): return u.hp[0]<30):
+			exchanged=true
+		if not station_target.alive or m.finished: break
+	check(exchanged and m.battle.contacts>0,"both sides take damage before passage opens")
+	check(not station_target.alive and station_target not in m.units,"passage requires destruction")
 	check(not m.blockade and m.selected==[m.mother],"scouts clear station")
 	check(m.order(m.target),"course to exit")
 	run_for(165)
