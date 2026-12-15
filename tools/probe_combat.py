@@ -212,3 +212,26 @@ for speed, heading, side, expected in [(2,4,8,(19,138,2)),(3,12,0,(13,-135,-5)),
         if get(impact+0x78): break
     assert (tick,get(impact+0x28),get(impact+0x2c)) == expected
 print("Guided flight: 16 vectors, sector boundaries and three trajectories OK")
+
+# Standard game speed and hull updates. Stop before the real wait.
+put(0xfe14,1,1)
+run(0x315a8,0x31618)
+assert get(0xfe14)==50
+put(ship+0x10,0)
+put(ship+0x58,10,10)
+for current in range(16):
+    for goal in range(16):
+        put(ship+0x84,current,goal)
+        run(0xbcc3,0xbd99,esi=ship)
+        diff=(goal-current)%16
+        step=0 if not diff else (1 if diff<=8 else -1)
+        assert get(ship+0x84)==(current+step)%16
+for speed in range(1,5):
+    for direction in range(0,16,2):
+        put(ship+0x24,0,0)
+        put(ship+0xb8,24//speed,speed,direction)
+        for tick in range(24//speed):
+            run(0xacb3,0xae00,edx=ship,ebx=direction)
+        assert (get(ship+0x24),get(ship+0x28)) == (axis[direction]*12,axis[direction-4]*12)
+        assert get(ship+0xb8)==0 and get(ship+0xc0)==-1
+print("Normal 50 ms tick, 256 heading pairs and 32 cell traversals OK")

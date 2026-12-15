@@ -17,12 +17,15 @@ const NAMES := {
 	53:"Ракетная база", 54:"Телепорт", 58:"Университет"
 }
 const State=preload("ship_state.gd")
-const STEP_HZ:=60.0
+# CD 1.0, 0x315EA: normal speed waits for a 50 ms loop.
+const STEP_HZ:=20.0
+const STEP_DT:=1.0/STEP_HZ
 class Unit extends "res://scripts/ship_state.gd":
 	var pos: Vector2
 	var title: String
 	var course := PackedVector2Array()
-	var waiting := 0.0
+	var waiting := 0
+	var turned:=false
 	var convoy := false
 	var moving := false
 	var reserved: Rect2:
@@ -30,6 +33,14 @@ class Unit extends "res://scripts/ship_state.gd":
 			if not moving or course.is_empty(): return bounds
 			return bounds.merge(Rect2(course[0]-frame.size/2,frame.size))
 	var heading := 0.0
+	func turn_to(goal:int):
+		# 0xBCC3: clockwise on an exact half-turn, including sector wrap.
+		if turned: return
+		var current:=posmod(roundi(heading*8/PI),16)
+		var diff:=posmod(goal-current,16)
+		if diff!=0: current=posmod(current+(1 if diff<=8 else -1),16)
+		heading=current*PI/8
+		turned=diff!=0
 	var learning_at := -1.0
 	var promoted_at := -1.0
 	var mobile: bool:
@@ -64,11 +75,8 @@ const Research = preload("research.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
 var ship_stats:Array
 var step_fraction:=0.0
-var readiness_fraction:=0.0
 var rng:=RandomNumberGenerator.new()
-const PULSE_INTERVAL := 2.4
-# BASIC Academy and Missile Base both take 40 DOS updates from -30 to READY.
-const READINESS_HZ := (State.READY + 30) / PULSE_INTERVAL
+const PULSE_INTERVAL := (State.READY + 30)*STEP_DT
 const LEARN_SOUND := 5
 const LEVEL_SOUND := 6
 const TECH_SOUND := {61:7,58:8,59:9,60:10}
@@ -350,25 +358,25 @@ func side_path(scout:Unit,leader:Unit) -> PackedVector2Array:
 		if not best.is_empty(): break
 	return best
 
-func move_ship(u:Unit,dt:float):
+func move_ship(u:Unit):
 	if u.course.is_empty(): return
 	if not u.moving:
 		var sweep:=u.bounds.merge(Rect2(u.course[0]-SHIP/2,SHIP))
 		for other in units:
 			if other==u or not other.mobile or not sweep.intersects(other.reserved): continue
-			u.waiting+=dt
-			# Allow a moving neighbour to clear the lane before rerouting.
-			var delay:=0.22 if other.moving else 0.05
-			if u.convoy and not other.course.is_empty(): delay=0.8
+			u.waiting+=1
+			# Wait in simulation ticks so a moving neighbour can clear a cell.
+			var delay:=14 if other.moving else 3
+			if u.convoy and not other.course.is_empty(): delay=48
 			if u.waiting>=delay:
 				detour(u,other)
-				u.waiting=-0.16
+				u.waiting=-10
 			return
 		u.moving=true
 		u.waiting=0
 	var delta:=u.course[0]-u.pos
 	if delta.length_squared()>0.01:
-		u.heading=rotate_toward(u.heading,delta.angle()+PI/2,dt*7)
+		u.turn_to(posmod(roundi(delta.angle()*8/PI)+4,16))
 	if not u.can_step(rng.randi()): return
 	# DOS applies its step to each axis, including diagonal moves.
 	u.pos.x=move_toward(u.pos.x,u.course[0].x,u.step_size)
@@ -484,7 +492,7 @@ func study(kind:int):
 	sound.emit(TECH_SOUND[kind])
 
 func train():
-	if time<next_training: return
+	if time+0.000001<next_training: return
 	next_training=time+PULSE_INTERVAL
 	var pulse:=false
 	var promoted:=false
@@ -539,22 +547,24 @@ func advance():
 	advanced.emit()
 
 func step_units():
-	readiness_fraction+=READINESS_HZ
-	var charge:=readiness_fraction>=STEP_HZ-0.000001
-	if charge: readiness_fraction-=STEP_HZ
 	for u in units:
-		# Keep the separate BASIC shuttle mechanic on its existing clock.
-		if (charge or u.is_flagship) and u.readiness<State.READY: u.recharge(rng.randi())
-		if u.mobile: move_ship(u,1.0/STEP_HZ)
+		u.turned=false
+		if u.readiness<State.READY: u.recharge(rng.randi())
+		if u.mobile: move_ship(u)
 
 func tick(dt:float):
 	if finished: return
-	time += dt
 	step_fraction+=dt*STEP_HZ
 	var steps:=floori(step_fraction+0.000001)
 	step_fraction-=steps
-	for i in steps: step_units()
-	mine(dt)
+	for i in steps:
+		if finished: break
+		step_mission()
+
+func step_mission():
+	time+=STEP_DT
+	step_units()
+	mine(STEP_DT)
 	train()
 	match stage:
 		0:

@@ -31,7 +31,7 @@ func test_group():
 	m.group(true)
 	var goal:=Vector2(431,240)
 	check(m.order(goal),"group rounds Academy")
-	run_for(9)
+	run_for(22)
 	var arrived:=true
 	for scout in m.explorers:
 		if not scout.course.is_empty() or scout.pos.distance_to(goal)>100: arrived=false
@@ -41,7 +41,7 @@ func test_group():
 		m.explorers[i].course.clear()
 	for i in 15: m.explorers[0].gain_credit(true)
 	check(m.order(Vector2(671,216),true),"Shift convoy order")
-	run_for(8)
+	run_for(18)
 	var line:=true
 	for i in 4:
 		if m.explorers[i].pos!=Vector2(527+i*48,216): line=false
@@ -54,7 +54,7 @@ func test_group():
 	m.order(Vector2(575,216))
 	m.select_unit(b)
 	m.order(Vector2(239,216))
-	run_for(7)
+	run_for(16)
 	check(a.pos.x>b.pos.x and a.course.is_empty() and b.course.is_empty(),"opposing ships pass")
 	m=original
 
@@ -144,7 +144,7 @@ func test_systems():
 	check(enemy.hp==before and mother.volley_size==0 and mother.xp==0,"flagship cannot attack")
 	sim.contact(enemy,mother,PackedInt32Array([12,2,50,0,100,0,10,0]))
 	check(mother.hp==PackedInt32Array([88,50,0,90]) and mother.maximum[0]==98,"flagship takes independent subsystem damage")
-	check(mother.speed==60 and mother.divisor(2)==14,"engine and Tech penalties")
+	check(mother.speed==20 and mother.divisor(2)==14,"engine and Tech penalties")
 	mother.readiness=0
 	sim.mine(0.5)
 	check(sim.flight==Mission.Flight.IDLE,"shuttle waits for Tech readiness")
@@ -194,16 +194,44 @@ func test_systems():
 	explorer.pos=Vector2(263,216)
 	explorer.course.append(explorer.pos+Vector2.RIGHT*48)
 	moving.tick(1.0/60)
+	check(explorer.pos==Vector2(263,216),"no movement on a partial game tick")
+	moving.tick(2.0/60)
 	check(explorer.pos==Vector2(265,216),"healthy Explorer moves two pixels per tick")
 	explorer.hp[1]=0
 	moving.rng.seed=1234
-	moving.tick(0.25)
+	moving.tick(0.75)
 	check(explorer.pos.x>265 and explorer.pos.x<295,"depleted engine skips movement steps")
 	var carrier:=fresh.find_type(18)
 	for i in 49: carrier.gain_credit()
 	check(carrier.level==1 and carrier.gain_credit() and carrier.level==2,"Nom Carrier needs 50 credits")
 
+func test_clock():
+	var sim:=Mission.new()
+	var scout:=sim.explorers[0]
+	var turns_ok:=true
+	for start in 16:
+		for goal in 16:
+			scout.heading=start*PI/8
+			scout.turned=false
+			scout.turn_to(goal)
+			var diff:=posmod(goal-start,16)
+			var step:=0 if diff==0 else (1 if diff<=8 else -1)
+			turns_ok=turns_ok and roundi(scout.heading*8/PI)==posmod(start+step,16)
+	check(turns_ok,"all 256 DOS turns including wrap and half turns")
+	var origin:=Vector2(263,216)
+	for fps in [20,30,60,144]:
+		sim=Mission.new()
+		scout=sim.explorers[0]
+		scout.pos=origin
+		scout.course.append(origin+Vector2(48,48))
+		scout.readiness=-30
+		for i in fps: sim.tick(1.0/fps)
+		check(scout.pos==origin+Vector2(40,40) and scout.readiness==-10,"one second at %d FPS"%fps)
+		sim.tick(0.2)
+		check(scout.course.is_empty() and scout.pos==origin+Vector2(48,48),"two diagonal cells in 24 ticks")
+
 func _initialize():
+	test_clock()
 	test_systems()
 	test_academy()
 	test_paths()
@@ -243,27 +271,27 @@ func _initialize():
 	check(m.order(m.target),"scouts navigate pass")
 	run_for(0.73)
 	check(m.order(m.target),"redirect while moving")
-	run_for(14)
+	run_for(42)
 	check(m.stage==3 and m.packs==2,"3 / solinite")
 	check(m.resources.values().count(106)>=40,"loose solinite after opening packs")
 	m.group(false)
 	m.activate()
 	check(m.find_type(58)==null,"build range")
 	check(m.order(m.target),"travel to university site")
-	run_for(30)
+	run_for(90)
 	m.activate()
 	run_for(112)
 	check(m.stage==4,"4 / Teleportal")
 	check(m.order(m.target),"travel to gate")
-	run_for(14)
+	run_for(42)
 	m.activate()
 	check(m.stage==5 and m.mother.pos.distance_to(Mission.EXIT)<80,"5 / teleport")
 	check(not m.order(Mission.FINISH),"station blocks final passage")
 	check(m.order(m.target),"approach blockade")
-	run_for(31)
+	run_for(93)
 	check(not m.blockade and m.selected==[m.mother],"scouts clear station")
 	check(m.order(m.target),"course to exit")
-	run_for(55)
+	run_for(165)
 	check(m.stage==6,"6 / complete")
 	check(not clipped,"no moving hull crosses rocks or stations during BASIC")
 	print("Mission test failures: ", failures)

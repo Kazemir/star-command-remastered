@@ -78,7 +78,7 @@ def read_rows():
                     level=level or '', mode=mode, handler=hex(dispatch[k]) if k < 67 and dispatch[k] != 0xceed else '',
                     ready_check=hex(CHECK[k]) if k in CHECK else '', tags=tags if level else '',
                     volley=volley, initial_reset=reset, ticks=ticks or '',
-                    seconds=round(ticks * .06, 2) if ticks and mode in ('Атака', 'Ремонт') else '',
+                    seconds=round(ticks / 20, 2) if ticks and mode in ('Атака', 'Ремонт') else '',
                     **dict(zip(FIELDS, values)))
 
     for i, row in enumerate(stats):

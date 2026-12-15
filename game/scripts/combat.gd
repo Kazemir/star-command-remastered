@@ -28,7 +28,6 @@ var shots:Array[Shot]=[]
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
 var contacts:=0
-var flight_fraction:=0.0
 
 func _init(model:Sim):
 	sim=model
@@ -90,22 +89,19 @@ func impact(s:Shot):
 	else:
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 
-func update(dt:float):
+func update():
 	for f in flashes:
-		f.age+=dt
+		f.age+=Sim.STEP_DT
 	flashes=flashes.filter(func(f): return f.age<(0.48 if f.destroyed else 0.2))
 	for u in sim.units:
 		if u.kind not in [EXPLORER,BASE] or not u.alive: continue
 		var v:=acquire(u)
 		if not v: continue
-		var facing:=u.pos.angle_to_point(v.pos)+PI/2
-		if u.course.is_empty(): u.heading=rotate_toward(u.heading,facing,dt*7)
-		if absf(angle_difference(u.heading,facing))<=PI/16:
+		var goal:=sector(v.pos-u.pos)
+		if u.course.is_empty(): u.turn_to(goal)
+		if posmod(roundi(u.heading*8/PI),16)==goal:
 			launch(u,v)
-	flight_fraction+=dt*Sim.READINESS_HZ
-	while flight_fraction>=1.0-0.000001:
-		flight_fraction-=1.0
-		fly()
+	fly()
 
 # CD 0x1EC45 and 0x1EBA4. The diagonal steps deliberately aren't normalized.
 static func sector(delta:Vector2) -> int:
@@ -143,7 +139,7 @@ func guide(s:Shot) -> bool:
 func fly():
 	var active:Array[Shot]=[]
 	for s in shots:
-		s.age+=1.0/Sim.READINESS_HZ
+		s.age+=Sim.STEP_DT
 		if s.age>6 or not s.source.alive or not s.target.alive or s.source.owner==s.target.owner: continue
 		if guide(s): impact(s)
 		else: active.append(s)

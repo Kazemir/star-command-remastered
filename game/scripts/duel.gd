@@ -3,7 +3,7 @@ extends RefCounted
 const Sim=preload("mission.gd")
 const Combat=preload("combat.gd")
 const FIELD:=Vector2(624,384)
-const DT:=1.0/Sim.STEP_HZ
+const DT:=Sim.STEP_DT
 var sim:=Sim.new()
 var battle:=Combat.new(sim)
 var base:Sim.Unit
@@ -64,11 +64,11 @@ func command(point:Vector2):
 func advance(dt:float):
 	if not running: return
 	fraction+=dt
-	while fraction>=DT:
+	while fraction+0.0000001>=DT:
 		fraction-=DT
 		sim.time+=DT
 		sim.step_units()
-		battle.update(DT)
+		battle.update()
 		if sim.selected.is_empty(): sim.selected.assign(sim.explorers)
 		if not base.alive or sim.explorers.is_empty():
 			ended=true
