@@ -153,7 +153,9 @@ func topbar(w:float):
 	chevron(Vector2(39,30),17,CYAN)
 	text("STAR COMMAND",Vector2(70,37),20,WHITE,true)
 	draw_line(Vector2(256,17),Vector2(256,43),LINE,1)
-	text("БАЗОВАЯ ПОДГОТОВКА",Vector2(277,35),14,DIM,true)
+	buttons["duel"]=Rect2(273,12,154,36)
+	panel(buttons["duel"],PANEL,CYAN if buttons["duel"].has_point(mouse) else LINE)
+	center("F2   Учебный бой",buttons["duel"],14,CYAN,true)
 	var x := w*.5-172
 	for code in range(102,107):
 		var src:Rect2=app.sector.mineral_frame(code,2,0)

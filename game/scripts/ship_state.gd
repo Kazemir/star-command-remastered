@@ -33,7 +33,7 @@ var is_flagship:bool:
 var volley_size:int:
 	get:
 		if is_flagship or not alive: return 0
-		return 2 if kind==33 and level==MAX_LEVEL else 1
+		return 2 if kind==53 or (kind==33 and level==MAX_LEVEL) else 1
 
 func configure(model:int, player:int, levels:Array, record:Array=[]):
 	kind=model

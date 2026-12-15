@@ -80,6 +80,28 @@ func run(scene):
 	app.set_physics_process(false)
 	var m=app.sim
 	check_sprites(m)
+	var before:float=m.time
+	key(KEY_F2)
+	await step(0)
+	check(app.duel_view!=null and not app.sector.visible,"enter duel from BASIC")
+	await snap("duel")
+	click(app.duel_view.buttons["size"].get_center())
+	await step(0)
+	key(KEY_SPACE)
+	var arena=app.duel_view.duel
+	arena.sim.rng.seed=123
+	arena.advance(3.2)
+	await step(0)
+	check(arena.count==4 and arena.battle.contacts>0,"group combat from UI")
+	await snap("battle")
+	key(KEY_ESCAPE)
+	await step(0)
+	check(app.duel_view==null and app.sector.visible and app.sim==m and m.time==before,"resume original BASIC")
+	click(app.hud.buttons["duel"].get_center())
+	await step(0)
+	check(app.duel_view!=null,"duel via header")
+	key(KEY_F2)
+	await step(0)
 	await snap("initial")
 	await snap_dos_view()
 	await step(2)

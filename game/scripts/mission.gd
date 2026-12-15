@@ -55,7 +55,7 @@ var selected: Array[Unit] = []
 var explorers: Array[Unit] = []
 var mother: Unit
 var finished:bool:
-	get: return stage>=6 or not mother.alive
+	get: return stage>=6 or (mother!=null and not mother.alive)
 var academy: Unit
 var resources := {}
 var stage := 0
@@ -535,16 +535,18 @@ func advance():
 	sound.emit(2)
 	advanced.emit()
 
+func step_units():
+	for u in units:
+		if u.readiness<State.READY: u.recharge(rng.randi())
+		if u.mobile: move_ship(u,1.0/STEP_HZ)
+
 func tick(dt:float):
 	if finished: return
 	time += dt
 	step_fraction+=dt*STEP_HZ
 	var steps:=floori(step_fraction+0.000001)
 	step_fraction-=steps
-	for i in steps:
-		for u in units:
-			if u.readiness<State.READY: u.recharge(rng.randi())
-			if u.mobile: move_ship(u,1.0/STEP_HZ)
+	for i in steps: step_units()
 	mine(dt)
 	train()
 	match stage:

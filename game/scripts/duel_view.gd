@@ -1,0 +1,149 @@
+extends "res://scripts/hud.gd"
+
+const Duel=preload("duel.gd")
+const END:=Color("ff856f")
+var duel:Duel
+var effects:Texture2D
+var origin:Vector2
+var scale_factor:float
+
+func open(parent):
+	setup(parent)
+	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	effects=load("res://assets/combat.png")
+	reset(1)
+
+func reset(size:int):
+	duel=Duel.new(size)
+	sim=duel.sim
+	sim.sound.connect(app.play_sound)
+
+func action(key:String):
+	match key:
+		"exit": app.toggle_duel()
+		"again": reset(duel.count)
+		"size": reset(4 if duel.count==1 else 1)
+		"play":
+			if duel.ended:
+				reset(duel.count)
+				duel.start()
+			elif duel.running: duel.running=false
+			else: duel.start()
+
+func handle(e:InputEvent):
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.physical_keycode:
+			KEY_ESCAPE,KEY_F2: action("exit")
+			KEY_SPACE: action("play")
+			KEY_R: action("again")
+			KEY_G: action("size")
+			KEY_M: app.button("audio")
+			KEY_2: sim.group(true)
+			KEY_X: sim.halt()
+	if e is InputEventMouse: mouse=e.position
+	if not e is InputEventMouseButton or not e.pressed: return
+	if e.button_index==MOUSE_BUTTON_LEFT:
+		var key:=button_at(mouse)
+		if key!="":
+			action(key)
+			return
+	var world:=(mouse-origin)/scale_factor
+	if duel.ended or not Rect2(Vector2.ZERO,Duel.FIELD).has_point(world): return
+	if e.button_index==MOUSE_BUTTON_RIGHT:
+		duel.command(world)
+	elif e.button_index==MOUSE_BUTTON_LEFT:
+		var u:=sim.point_unit(world,3)
+		if u and u.mobile: sim.select_unit(u,e.shift_pressed)
+		else: sim.group(true)
+
+func control(key:String,label:String,box:Rect2,primary:=false):
+	buttons[key]=box
+	var over:=box.has_point(mouse)
+	panel(box,CYAN if primary else (PANEL.lightened(.15) if over else PANEL),CYAN if over else LINE)
+	center(label,box,16,BG if primary else WHITE,true)
+
+func draw_field():
+	draw_set_transform(origin,0,Vector2.ONE*scale_factor)
+	var field:=Rect2(Vector2.ZERO,Duel.FIELD)
+	draw_rect(field,Color("07172050"))
+	draw_rect(field,LINE,false,1)
+	for p:Vector2 in sim.resources:
+		var frame:Rect2=app.sector.mineral_frame(sim.resources[p],0,int(sim.time*14))
+		draw_texture_rect_region(app.sector.minerals,Rect2(p-Vector2(11,11),Vector2(23,23)),frame)
+	for u in sim.units:
+		var col:=CYAN if u.owner==0 else END
+		var p:=u.pos
+		if not u.course.is_empty():
+			draw_dashed_line(p,u.course[-1],Color(CYAN,.5),1,4)
+			draw_arc(u.course[-1],5,0,TAU,18,CYAN,1)
+		var src:Rect2=app.sector.art(u)
+		var flip:=wrapf(u.heading,-PI,PI)<0
+		if u==duel.base:
+			var frame:=roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
+			src=Rect2(frame*46,115,46,46)
+		draw_set_transform(origin+p*scale_factor,0,Vector2(-1 if flip else 1,1)*scale_factor)
+		draw_texture_rect_region(effects if u==duel.base else app.sector.atlas,Rect2(-23,-23,46,46),src)
+		draw_set_transform(origin,0,Vector2.ONE*scale_factor)
+		if u in sim.selected:
+			for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
+				draw_texture_rect_region(app.sector.selection,Rect2(u.bounds.position+corner*41,Vector2(5,5)),Rect2(corner*5,Vector2(5,5)))
+		var fx:=sim.academy_frame(u)
+		if fx>=8: draw_texture_rect_region(app.sector.academy_fx,u.bounds,Rect2((fx-8)*46,46,46,46))
+		draw_rect(Rect2(p+Vector2(-20,-24),Vector2(40,2)),LINE)
+		draw_rect(Rect2(p+Vector2(-20,-24),Vector2(40.0*u.hp[0]/maxi(1,u.maximum[0]),2)),col)
+	for shot in duel.battle.shots:
+		var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
+		var index:=roundi(absf(angle)*8/PI)
+		draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
+		draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,0 if shot.source.kind==33 else 23,23,23))
+	draw_set_transform(origin,0,Vector2.ONE*scale_factor)
+	for fx in duel.battle.flashes:
+		var w:=46 if fx.destroyed else 23
+		var idx:=mini(5 if fx.destroyed else 3,int(fx.age/(0.08 if fx.destroyed else 0.05)))
+		draw_texture_rect_region(effects,Rect2(fx.pos-Vector2.ONE*w*.5,Vector2.ONE*w),Rect2(w*idx,69 if fx.destroyed else 46,w,w))
+	draw_set_transform(Vector2.ZERO)
+	for u in sim.units:
+		if u.kind==33 and duel.count>1: continue
+		var p:Vector2=origin+(u.pos+Vector2.UP*36)*scale_factor
+		var label:String="MISSILE BASE" if u.kind==53 else "EXPLORER  "+RANKS[u.level-1]
+		center(label,Rect2(p-Vector2(90,11),Vector2(180,22)),14,END if u.kind==53 else CYAN,true)
+
+func draw_info(u:Sim.Unit,p:Vector2):
+	var col:=END if u==duel.base else CYAN
+	var title:String="Missile Base" if u==duel.base else "Explorer  "+RANKS[u.level-1]
+	if u!=duel.base and duel.count>1: title+="    ·    В строю %d"%sim.explorers.size()
+	text(title,p,20,col,true)
+	text("Щит   %d / %d"%[u.hp[0],u.maximum[0]],p+Vector2(0,29),16,WHITE)
+	meter(p+Vector2(0,40),222,float(u.hp[0])/maxi(1,u.maximum[0]),col)
+	var extra:="Дальность   %d"%u.stats[10]
+	if u.threshold>0 and u.level<7: extra+="     Опыт   %d / %d"%[u.xp,u.threshold]
+	text(extra,p+Vector2(0,72),14,DIM)
+
+func _draw():
+	if not duel: return
+	buttons.clear()
+	var sz:=get_viewport_rect().size
+	var y:=sz.y-148
+	scale_factor=minf((sz.x-56)/Duel.FIELD.x,(y-98)/Duel.FIELD.y)
+	origin=Vector2(sz.x/2,(y+76)/2)-Duel.FIELD*scale_factor*.5
+	draw_field()
+	draw_rect(Rect2(0,0,sz.x,76),BG)
+	text("Учебный бой",Vector2(32,47),25,WHITE,true)
+	text("Попадания   %d"%duel.battle.contacts,Vector2(245,46),16,DIM)
+	control("size","G    "+("Взять группу" if duel.count==1 else "Один корабль"),Rect2(sz.x-595,16,190,44))
+	control("again","R    Сначала",Rect2(sz.x-391,16,160,44))
+	control("exit","Esc    В BASIC",Rect2(sz.x-218,16,198,44))
+	draw_rect(Rect2(0,y,sz.x,148),BG)
+	if not sim.selected.is_empty(): draw_info(sim.selected[0],Vector2(34,y+44))
+	else: text("Флот потерян",Vector2(34,y+56),20,END,true)
+	draw_info(duel.base,Vector2(sz.x-262,y+44))
+	var label:="Пробел    Начать бой" if sim.time==0 else ("Пробел    Пауза" if duel.running else "Пробел    Продолжить")
+	if duel.ended: label="Пробел    Новый бой"
+	control("play",label,Rect2(sz.x/2-138,y+22,276,46),true)
+	center("ПКМ — движение или атака базы    ·    X — стоп",Rect2(0,y+77,sz.x,24),15,DIM)
+	center("ЛКМ — выбор корабля    ·    2 — вся группа",Rect2(0,y+103,sz.x,22),14,DIM)
+	if duel.ended or (sim.time>0 and not duel.running):
+		var box:=Rect2(sz.x*.5-200,origin.y+28,400,60)
+		panel(box,BG,CYAN)
+		var message:="Победа   ·   База уничтожена" if not duel.base.alive else "Поражение   ·   Флот потерян"
+		center(message if duel.ended else "Пауза",box,22,WHITE,true)

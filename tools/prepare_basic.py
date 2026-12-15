@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import struct
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 CD = ROOT / 'original'
@@ -43,7 +45,37 @@ for bank in (1,2):
     copy(f'tiles/TERRAIN{bank}.png')
 for sheet in ['basic-units','resources','solinite','shuttle','academy-fx','selection']:
     copy(f'ships/{sheet}.png')
-for n in [16,59,61,62,64,67,68,79,90,101,117]:
+# Decode the combat strips directly so that a previous CD extraction still works.
+def combat_sheet():
+    raw = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
+    palette = (CD/'palette.rgb').read_bytes()
+    pixels = [bytearray(9*46) for _ in range(23*3+46+46)]
+    # IDs 16 and 37 in the directional banks. Effect 0 has four frames.
+    for offset, size, count, y in [(558545,23,9,0),(660113,23,9,23),
+                                   (923555,23,4,46),(965898,46,6,69)]:
+        for i in range(count):
+            for row in range(size):
+                start = offset + (i*size+size-1-row)*size
+                pixels[y+row][i*size:(i+1)*size] = raw[start:start+size]
+
+    # Player 1 Missile Base has nine upper halves and one common lower half.
+    station = (CD/'cd/STARCOM/DATA/SHIPS1.HRM').read_bytes()
+    for i in range(9):
+        for row in range(46):
+            frame = i if row<23 else 9
+            start = 1402*529+(frame*23+22-row%23)*46
+            pixels[115+row][46*i:46*(i+1)] = station[start:start+46]
+
+    def chunk(tag, data):
+        return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data))
+    header = struct.pack('>IIBBBBB',len(pixels[0]),len(pixels),8,3,0,0,0)
+    body = zlib.compress(b''.join(b'\0'+line for line in pixels))
+    png = (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'PLTE',palette)
+           +chunk(b'tRNS',b'\0')+chunk(b'IDAT',body)+chunk(b'IEND',b''))
+    (OUT/'combat.png').write_bytes(png)
+
+combat_sheet()
+for n in [16,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:

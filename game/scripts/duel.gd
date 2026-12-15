@@ -1,0 +1,72 @@
+extends RefCounted
+
+const Sim=preload("mission.gd")
+const Combat=preload("combat.gd")
+const FIELD:=Vector2(624,384)
+const DT:=1.0/Sim.STEP_HZ
+var sim:=Sim.new()
+var battle:=Combat.new(sim)
+var base:Sim.Unit
+var running:=false
+var ended:=false
+var count:int
+var fraction:=0.0
+
+func _init(size:=1):
+	count=size
+	sim.units.clear()
+	sim.schools.clear()
+	sim.explorers.clear()
+	sim.selected.clear()
+	sim.resources.clear()
+	sim.terrain_solid.clear()
+	sim.mother=null
+	sim.academy=null
+	sim.blockade=null
+	base=sim.spawn(53,1,Vector2(479,192),"")
+	base.heading=0
+	for i in size:
+		var y:=192 if size==1 else 120+48*i
+		var scout:=sim.spawn(33,0,Vector2(119,y),"")
+		scout.heading=PI/2
+		for credit in 15: scout.gain_credit(true)
+		sim.explorers.append(scout)
+	sim.selected.assign(sim.explorers)
+	sim.rebuild_paths()
+
+func start():
+	if ended: return
+	if sim.time==0: attack()
+	running=true
+
+func attack():
+	# Reuse group slot reservations if the formation has been moved by hand.
+	if sim.selected.any(func(u): return not battle.in_range(u,base)):
+		sim.order(Vector2(335,192))
+	else:
+		sim.halt()
+	running=true
+
+func command(point:Vector2):
+	if ended or sim.selected.is_empty(): return
+	if base.bounds.grow(6).has_point(point):
+		attack()
+	else:
+		sim.order(point.clamp(Vector2(71,72),FIELD-Vector2(71,72)))
+		running=true
+
+func advance(dt:float):
+	if not running: return
+	fraction+=dt
+	while fraction>=DT:
+		fraction-=DT
+		sim.time+=DT
+		sim.step_units()
+		battle.update(DT)
+		if sim.selected.is_empty(): sim.selected.assign(sim.explorers)
+		if not base.alive or sim.explorers.is_empty():
+			ended=true
+			for u in sim.explorers: u.course.clear()
+			if battle.flashes.is_empty():
+				running=false
+				break

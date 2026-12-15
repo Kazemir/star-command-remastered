@@ -3,6 +3,8 @@ extends Node
 const Sim = preload("mission.gd")
 const Sector = preload("sector.gd")
 const Hud = preload("hud.gd")
+const DuelView=preload("duel_view.gd")
+var duel_view:DuelView
 var sim := Sim.new()
 var sector := Sector.new()
 var hud := Hud.new()
@@ -41,7 +43,7 @@ func _ready():
 	hud.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
@@ -53,14 +55,33 @@ func _ready():
 	add_child(score)
 	if DisplayServer.get_name()!="headless": score.play()
 	sim.notice.connect(hud.toast)
-	sim.sound.connect(func(n):
-		if muted: return
-		if n in [sim.LEARN_SOUND,sim.LEVEL_SOUND] and sounds[n].playing: return
-		sounds[n].play())
+	sim.sound.connect(play_sound)
 	sim.advanced.connect(advance)
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — помощь")
 	hud.left=6
 	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
+
+func play_sound(n:int):
+	if muted: return
+	if (n in [Sim.LEARN_SOUND,Sim.LEVEL_SOUND] or n>=11) and sounds[n].playing: return
+	sounds[n].play()
+
+func toggle_duel():
+	holding=false
+	dragging=false
+	map_drag=false
+	panning=false
+	for player in sounds: player.stop()
+	if duel_view:
+		duel_view.queue_free()
+		duel_view=null
+	else:
+		duel_view=DuelView.new()
+		hud.get_parent().add_child(duel_view)
+		duel_view.open(self)
+	hud.visible=duel_view==null
+	sector.visible=duel_view==null
+	hud.set_process(duel_view==null)
 
 func _exit_tree():
 	score.stop()
@@ -126,6 +147,7 @@ func pause_game():
 
 func button(action:String):
 	match action:
+		"duel": toggle_duel()
 		"pause","resume": pause_game()
 		"restart": get_tree().reload_current_scene()
 		"quit": get_tree().quit()
@@ -158,6 +180,9 @@ func center_selected():
 
 func _input(e:InputEvent):
 	if not is_node_ready(): return
+	if duel_view:
+		duel_view.handle(e)
+		return
 	var complete:=sim.finished
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_ESCAPE and not complete:
@@ -165,6 +190,7 @@ func _input(e:InputEvent):
 			return
 		if paused or complete: return
 		match e.physical_keycode:
+			KEY_F2: toggle_duel()
 			KEY_1: button("0")
 			KEY_2: button("1")
 			KEY_X: button("2")
@@ -246,11 +272,14 @@ func axis(a:Key,b:Key) -> int:
 	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
 
 func _physics_process(dt):
+	if duel_view:
+		duel_view.duel.advance(dt)
+		return
 	if paused or sim.finished: return
 	sim.tick(dt)
 
 func _process(dt):
-	if paused or sim.finished: return
+	if duel_view or paused or sim.finished: return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
 	if not dir.is_zero_approx():
 		follow=null
