@@ -20,6 +20,16 @@ const PANEL := {
 		"Academy","Missile Base","Target","Droid HQ","M-160","Special Ops","StatCon","Controller"]
 }
 
+# Ship IDs advance by eleven per race. Station IDs advance by role.
+# The final button uses the seventh SHIPINFO record of the preceding station.
+static func kind_for(id:int) -> int:
+	var race:=floori(id/16.0)
+	var slot:=id%16
+	if slot>=1 and slot<=6: return race*11+slot-1
+	if slot==7: return race*11+7
+	if slot in [12,13]: return race*11+slot-3
+	return {0:70,8:58,9:50,10:54,11:62,14:66,15:66}[slot]+race
+
 var waves := 0
 var remaining := PROJECTS.duplicate()
 var slots:Array = []

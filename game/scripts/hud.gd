@@ -13,6 +13,7 @@ const BASE := 166
 const COMMANDS := {"0":"1   Флагман","2":"X   Стоп","3":"F   Подсказки","4":"E   Следить"}
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
 const INDUSTRY=preload("res://assets/production.png")
+var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/traits.json"))
 var app
 var sim: Sim
 var regular: Font
@@ -171,7 +172,7 @@ const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
 func gauges(u:Sim.Unit,y:float):
 	for i in 4:
 		var x:=368.0+(i%2)*148
-		var line:=y+102+floori(i/2.0)*32
+		var line:=y+117+floori(i/2.0)*30
 		var fraction:=float(u.hp[i])/maxi(1,u.maximum[i])
 		text(SYSTEMS[i],Vector2(x,line),12,DIM)
 		text("%d/%d"%[u.hp[i],u.maximum[i]],Vector2(x+79,line),12,WHITE,true,55,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -188,7 +189,7 @@ func gauges(u:Sim.Unit,y:float):
 			center(tips[i],area,14,TINTS[i],true)
 
 func selected_panel(y:float):
-	var pic:=Rect2(224,y+22,122,122)
+	var pic:=Rect2(224,y+(10 if sim.selected.size()==1 else 22),122,122)
 	panel(pic,Color("071120"))
 	for i in 7:
 		var pos:=pic.position+Vector2.ONE*(i*16+12)
@@ -224,7 +225,7 @@ func selected_panel(y:float):
 				if sim.eligible(u,school):
 					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
 					break
-	elif u.kind==54: status="ПКМ по своему кораблю — перенос"
+	elif u.kind==54: status="ПКМ по своему кораблю"
 	elif u==sim.mother and sim.sample!=Vector2.ZERO:
 		status="Возврат с грузом" if sim.cargo else "Сбор ресурсов"
 	if u.threshold>0:
@@ -232,9 +233,11 @@ func selected_panel(y:float):
 		if u.level<Sim.State.MAX_LEVEL:
 			var limit:=Sim.State.SCHOOL_XP if sim.can_train(u) else u.threshold
 			rank+="    %d/%d XP"%[u.xp,limit]
-		text(rank,Vector2(510,y+73),13,AMBER,true,140,HORIZONTAL_ALIGNMENT_RIGHT)
-	text(title,Vector2(368,y+44),20,WHITE,true)
-	text(status,Vector2(368,y+73),13,CYAN,true)
+		text(rank,Vector2(528,y+26),13,AMBER,true,124,HORIZONTAL_ALIGNMENT_RIGHT)
+	text(title,Vector2(368,y+27),19,WHITE,true)
+	center(status,Rect2(207,y+134,159,23),13,CYAN,true)
+	var lines:=unit_traits(u.kind,u.level)
+	bullets(lines,Vector2(368,y+67-9.5*(lines.size()-1)),14,19)
 	gauges(u,y)
 
 func commands(w:float,y:float):
@@ -292,25 +295,7 @@ func production_panel(x:float,y:float,width:float):
 			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),CYAN)
 		if hot or app.placing==id: draw_rect(rect,AMBER if hot else CYAN,false,2)
 	if hovered>=0:
-		var box:=Rect2(x+width-406,y-165,400,107)
-		panel(box,Color("081725fa"),LINE)
-		var p:=box.position+Vector2(15,26)
-		text(Sim.Research.PANEL[58+race][hovered%16],p,18,WHITE,true)
-		var cost:Array=sim.data.costs[hovered]
-		var dx:=0
-		for i in 5:
-			if cost[i]==0: continue
-			var code:int=Sim.MATERIALS[i]
-			draw_texture_rect_region(app.sector.minerals,Rect2(p+Vector2(dx,10),Vector2(24,24)),app.sector.mineral_frame(code,2,0))
-			text(str(int(cost[i])),p+Vector2(dx+29,29),16,WHITE if sim.stock[code]>=cost[i] else TINTS[0],true)
-			dx+=64
-		var drain:=mini(15,int(cost[5]))
-		var seconds:=sim.recharge_after(hovered)
-		text("Расход   %d / 15    ·    %.1f с"%[drain,seconds],p+Vector2(158,29),15,DIM)
-		var note:=sim.restriction(hovered)
-		var available:=note.is_empty()
-		if available: note="ЛКМ — заказать корабль" if hovered%16==1 else "ЛКМ — выбрать место постройки"
-		text(note,p+Vector2(0,63),15,CYAN if available else AMBER)
+		build_card(hovered,Vector2(x+width-6,y-57))
 	elif race_hover>=0:
 		var box:=Rect2(x+40,y-105,250,42)
 		panel(box,BG)
@@ -320,6 +305,86 @@ func production_panel(x:float,y:float,width:float):
 		panel(box,BG)
 		center("Производство   %d / 15     +1 за %.2f с"%[level,sim.charge_period()*Sim.STEP_DT],box,16,CYAN,true)
 	elif app.placing>=0 and not app.over_hud(): preview(y-46)
+
+func unit_traits(kind:int,level:int) -> Array:
+	if traits[kind].is_empty(): return []
+	return traits[kind][level-1]
+
+func build_traits(id:int) -> Array:
+	return unit_traits(Sim.Research.kind_for(id),7 if id%16==15 else 1)
+
+func bullets(lines:Array,p:Vector2,size:int,spacing:int):
+	for line in lines:
+		draw_circle(p+Vector2(4,-size*.34),2.6,AMBER)
+		text(line,p+Vector2(15,0),size,WHITE)
+		p.y+=spacing
+
+func build_stats(id:int) -> Dictionary:
+	var slot:=id%16
+	var kind:=Sim.Research.kind_for(id)
+	var row:Array=sim.ship_stats[kind][0]
+	if slot==15: return {}
+	var stats:={"Щит":str(int(row[0]))}
+	if slot==8:
+		stats["Обучение"]="до IV уровня"
+		stats["Технология"]="%d волн"%Sim.Research.WAVES
+	elif slot==0:
+		stats["Зарядка"]="−%.1f с за деление"%(4*Sim.STEP_DT)
+	elif slot in [10,11,14]:
+		stats["Технологии"]=str(int(row[2]))
+		stats["Управление"]=str(int(row[3]))
+	else:
+		if row[9]>0: stats["Скорость"]="%d пкс/с"%int(row[9]*Sim.STEP_HZ)
+		stats["Дальность"]="%d пкс"%int(row[10])
+		if row[13]>0:
+			var low:=int(row[13])
+			var high:=low+maxi(1,int(row[12]))-1
+			stats["Урон щиту"]=str(low) if low==high else "%d–%d"%[low,high]
+	return stats
+
+func build_card(id:int,anchor:Vector2):
+	var race:=floori(id/16.0)
+	var slot:=id%16
+	var lines:=build_traits(id)
+	var stats:=build_stats(id)
+	var height:=168+lines.size()*22+(0 if stats.is_empty() else 58)
+	var box:=Rect2(anchor-Vector2(440,height),Vector2(440,height))
+	draw_rect(Rect2(box.position+Vector2(3,5),box.size),Color("00000055"))
+	panel(box,Color("081522fc"),Color("38556c"))
+	var p:=box.position+Vector2(18,15)
+	draw_texture_rect_region(INDUSTRY,Rect2(p,Vector2(60,48)),Rect2(slot%8*50,128+floori(id/8.0)*40,50,40))
+	var category:="Станция"
+	if slot in [1,2,3,4,5,6,7]: category="Корабль   ·   I уровень"
+	elif slot in [12,13]: category="Дроид   ·   I уровень"
+	elif slot==15: category="Способность"
+	text(FACTION_NAMES[race]+"    /    "+category,p+Vector2(76,14),13,CYAN,true)
+	text(Sim.Research.PANEL[58+race][slot],p+Vector2(76,42),22,WHITE,true)
+	bullets(lines,p+Vector2(0,74),16,22)
+	p.y+=86+22*(lines.size()-1)
+	if not stats.is_empty():
+		draw_rect(Rect2(p,Vector2(404,52)),PANEL)
+		var step:=404.0/stats.size()
+		var x:=p.x
+		for label in stats:
+			text(label,Vector2(x+12,p.y+18),13,DIM)
+			text(stats[label],Vector2(x+12,p.y+41),16,WHITE,true)
+			x+=step
+		p.y+=58
+	var cost:Array=sim.data.costs[id]
+	var dx:=0
+	for i in Sim.MATERIALS.size():
+		if cost[i]==0: continue
+		var code:int=Sim.MATERIALS[i]
+		draw_texture_rect_region(app.sector.minerals,Rect2(p+Vector2(dx,6),Vector2(26,26)),app.sector.mineral_frame(code,2,0))
+		text(str(int(cost[i])),p+Vector2(dx+30,25),16,WHITE if sim.stock[code]>=cost[i] else TINTS[0],true)
+		dx+=64
+	var drain:=mini(Sim.CAPACITY,int(cost[5]))
+	text("Заряд   %d / 15    ·    Пауза   %.1f с"%[drain,sim.recharge_after(id)],p+Vector2(137,24),15,DIM)
+	draw_line(p+Vector2(0,39),p+Vector2(404,39),LINE)
+	var note:=sim.restriction(id)
+	var available:=note.is_empty()
+	if available: note="ЛКМ — заказать корабль" if slot==1 else "ЛКМ — выбрать место постройки"
+	text(note,p+Vector2(0,65),15,CYAN if available else AMBER,true)
 
 func preview(y:float):
 	var id:int=app.placing

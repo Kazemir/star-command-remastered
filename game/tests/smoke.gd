@@ -74,12 +74,39 @@ func check_sprites(m):
 		valid=valid and sheet.encloses(app.sector.art(u))
 	check(valid,"all starting sprites fit the sheet")
 
+func check_descriptions():
+	var hud=app.hud
+	var model=app.sim
+	var complete:=true
+	var fits:=true
+	for id in 64:
+		var lines:Array=hud.build_traits(id)
+		var stats:Dictionary=hud.build_stats(id)
+		complete=complete and not lines.is_empty() and lines.size()<=3
+		complete=complete and stats.is_empty()==(id%16==15)
+		if id in model.PRODUCTS:
+			complete=complete and model.Research.kind_for(id)==model.PRODUCTS[id]
+		for line in lines:
+			fits=fits and hud.regular.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x<=389
+		for label in stats:
+			fits=fits and hud.bold.get_string_size(stats[label],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x<=404.0/stats.size()-15
+	for levels in hud.traits:
+		for lines in levels:
+			for line in lines:
+				fits=fits and hud.regular.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x<284
+	check(complete,"64 build descriptions and distinct ability rows")
+	check(fits,"description text fits both panels")
+	check(hud.unit_traits(6,1)==["Добывает ресурсы","Строит сооружения"],"mothership roles")
+	check(hud.unit_traits(33,7).size()==3 and hud.unit_traits(33,1).size()==2,"traits follow ship level")
+	check(hud.build_traits(63)!=hud.build_traits(62) and hud.build_stats(57)["Урон щиту"]=="1–2","Controller and Missile Base details")
+
 func run(scene):
 	app=scene
 	await get_tree().create_timer(.25).timeout
 	app.set_physics_process(false)
 	var m=app.sim
 	check_sprites(m)
+	check_descriptions()
 	var before:float=m.time
 	key(KEY_F2)
 	await step(0)
@@ -162,6 +189,10 @@ func run(scene):
 	check(app.faction==0 and app.hud.buttons.has("make0"),"Computron panel")
 	click(app.hud.buttons["race3"].get_center())
 	await step(0)
+	for id in [48,49,56,63]:
+		app.pointer=app.hud.buttons["make"+str(id)].get_center()
+		await step(0)
+		await snap("details"+str(id))
 	app.pointer=app.hud.buttons["make57"].get_center()
 	await step(0)
 	await snap("industry")

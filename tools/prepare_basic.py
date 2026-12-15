@@ -6,6 +6,8 @@ import subprocess
 import struct
 import zlib
 
+from ship_info import descriptions
+
 ROOT = Path(__file__).resolve().parents[1]
 CD = ROOT / 'original'
 OUT = ROOT / 'game/assets'
@@ -38,7 +40,9 @@ level = dict(terrain=terrain, blocked=[[x,y] for y,row in enumerate(terrain)
             resources=resources, hints=hints, sprites=read('ships/basic-units.json'))
 (OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 # Every row is in file order, including Engine before Tech.
-ships = [[level["stats"] for level in unit["levels"]] for unit in read('tables/units.json')]
+units = read('tables/units.json')
+(OUT / 'traits.json').write_text(json.dumps(descriptions(units),ensure_ascii=False,separators=(',',':')),encoding='utf8')
+ships = [[level["stats"] for level in unit["levels"]] for unit in units]
 assert all(len(levels)==7 and all(len(row)==29 for row in levels) for levels in ships)
 (OUT / 'ship_stats.json').write_text(json.dumps(ships,separators=(',',':')),encoding='utf8')
 for bank in (1,2):
