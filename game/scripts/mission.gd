@@ -3,9 +3,6 @@ extends RefCounted
 const CELL := 24
 const GRID := Vector2i(160,120)
 const WORLD := Vector2(GRID) * CELL
-const BEACON := Vector2(97.5,23.5) * CELL
-const GATE := Vector2(126.5,40.5) * CELL
-const EXIT := Vector2(124.5,49.5) * CELL
 const FINISH := Vector2(17.5,105.5) * CELL
 const SHIP := Vector2(46,46)
 const PASS := Vector2(49*CELL+23,29*CELL)
@@ -46,7 +43,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var navigating: bool:
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
-		get: return alive and owner == 0 and kind in [6,33]
+		get: return alive and owner == 0 and kind in [0,6,33]
 	var speed: float:
 		get: return step_size * STEP_HZ / divisor(System.ENGINE)
 	var frame: Rect2
@@ -56,7 +53,6 @@ class Unit extends "res://scripts/ship_state.gd":
 signal pulse(pos:Vector2, color:Color)
 signal notice(msg:String)
 signal sound(index:int)
-signal jumped
 
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
@@ -95,7 +91,14 @@ var computron:Research:
 	get: return research[Research.COMPUTRON]
 var schools:Array[Unit]=[]
 var packs := 0
-var stock := {102:0,103:0,104:0,105:0,106:0}
+# COSTSTAT and BASIC use Solinite, plasma, asteroids, gas, crystals.
+const MATERIALS:=[106,104,102,105,103]
+const CAPACITY:=15
+const PRODUCTS:={0:70,1:0,8:58,10:54,48:73,49:33,56:61,57:53}
+var stock:Dictionary={}
+var production:=0
+var charge_ticks:=0
+var last_built:Unit
 var crystals: int:
 	get: return stock[103]
 var fragments := {}
@@ -112,6 +115,10 @@ func _init():
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
 	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/ship_stats.json"))
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
+	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
+	production=int(data.initial[5])
+	data.sprites["70"]=[0,144,144]
+	data.sprites["0"]=[0,46,46]
 	nav.region = Rect2i(Vector2i.ZERO, GRID)
 	nav.cell_size = Vector2.ONE * CELL
 	# A 46x46 ship spans two cells. Keep route endpoints on the same
@@ -313,13 +320,15 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 	return best
 
 func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
+	if selected.size()==1 and selected[0].kind==54 and selected[0].owner==0:
+		return transfer(selected[0],point_unit(point,0))
 	if selected.size()==1 and selected[0].kind==68 and selected[0].owner==0:
 		return battle.omni_repair(selected[0],point)
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу разведчиков")
 		return false
 	var enemy:=point_unit(point,0) if battle else null
-	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and selected[0].kind==33
+	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and selected[0].kind in [0,33]
 	if attack and not battle.can_target(selected[0],enemy):
 		notice.emit("Разведчики не могут атаковать эту цель")
 		return false
@@ -328,7 +337,7 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if battle:
 		for u in selected:
 			pack_orders.erase(u)
-			if not attack and u.kind==33:
+			if not attack and u.kind in [0,33]:
 				for p:Vector2 in resources:
 					if resources[p]==107 and Rect2(p-SHIP/2,SHIP).has_point(point):
 						pack_orders[u]=p
@@ -343,8 +352,6 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		if v not in group_units:
 			var dest := v.pos if v.course.is_empty() else v.course[-1]
 			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
-	if mother in group_units and point.distance_to(BEACON)<85 and not find_type(58):
-		taken.append(Rect2(BEACON-Vector2(23,46),Vector2(46,92)))
 	var sent := 0
 	var goal := cell_at(point)
 	if not nav.is_in_boundsv(goal): return false
@@ -393,7 +400,7 @@ func detour(u:Unit, blocker:Unit):
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
 		path=nav.get_point_path(start,goal)
 	var yield_path:=PackedVector2Array()
-	if path.is_empty() and blocker.owner==u.owner and blocker.kind==33 and blocker.course.is_empty():
+	if path.is_empty() and blocker.owner==u.owner and blocker.kind in [0,33] and blocker.course.is_empty():
 		# A parked scout may seal the entire channel. Give it a reachable
 		# berth outside the incoming ship's route, without pushing it through walls.
 		var candidates:Array[Unit]=[blocker]
@@ -484,81 +491,158 @@ func destroy(u:Unit):
 	rebuild_paths()
 	sound.emit(3)
 
-enum Action { FOLLOW, DISMANTLE, BUILD, JUMP }
+enum Action { FOLLOW, DISMANTLE }
 
 func context_action() -> Action:
-	if selected.size()==1:
-		var u:=selected[0]
-		if u.owner==0 and u.kind==53: return Action.DISMANTLE
-		if u==mother:
-			if not find_type(58) and u.pos.distance_to(BEACON)<=85: return Action.BUILD
-			if u.pos.distance_to(GATE)<=85: return Action.JUMP
+	if selected.size()==1 and selected[0].owner==0 and selected[0].kind==53:
+		return Action.DISMANTLE
 	return Action.FOLLOW
 
 func activate():
-	if selected.size()!=1: return
-	if selected[0].kind==53:
-		destroy(selected[0])
-		return
-	if selected[0]!=mother: return
-	if mother.pos.distance_to(BEACON)<=85:
-		if computron.slots.is_empty():
-			notice.emit("Нужен договор с компьютронами")
-			return
-		if find_type(58) == null:
-			var site:=Rect2(BEACON-Vector2(23,46),Vector2(46,92))
-			for v in units:
-				if v.bounds.intersects(site):
-					notice.emit("Освободи площадку для университета.")
-					return
-				var last:=v.bounds
-				for pt in v.course:
-					var next:=Rect2(pt-SHIP/2,SHIP)
-					if last.merge(next).intersects(site):
-						notice.emit("Дождись, пока корабли освободят площадку.")
-						return
-					last=next
-			spawn(58,0,BEACON,"")
-			computron.slots.assign(Research.START)
-			rebuild_paths()
-			pulse.emit(BEACON,Color("62eedd"))
-			sound.emit(1)
-	else:
-		if mother.pos.distance_to(GATE)>85 or not find_type(54): return
-		if Research.TELEPORTAL not in computron.slots:
-			notice.emit("Исследуй телепорт в университете")
-			return
-		var spots:Array[Rect2] = []
-		for v in units:
-			if not v.mobile: spots.append(v.bounds)
-		var offset:=spots.size()
-		var exit_region:=region_for(Vector2i(124,51))
-		for u in [mother]+explorers:
-			var c := nearest_free(cell_at(EXIT),spots,exit_region)
-			if c.x<0:
-				notice.emit("Нет места у выхода из телепорта.")
-				return
-			spots.append(Rect2(nav.get_point_position(c)-SHIP/2,SHIP))
-		var fleet: Array = [mother]+explorers
-		# Recall an undelivered load to the pickup site on a sector jump.
-		if cargo!=0:
-			resources[sample]=cargo
-			cargo=0
-		flight=Flight.IDLE
+	if context_action()==Action.DISMANTLE: destroy(selected[0])
+
+func owned(kind:int) -> Unit:
+	for u in units:
+		if u.owner==0 and u.kind==kind and u.alive: return u
+	return null
+
+# CD 0x16A7E, 0x16B69. Strictly greater than 36 minus four per base.
+func charge_period() -> int:
+	var period:=37
+	for kind in range(70,74):
+		if owned(kind): period-=4
+	return period
+
+func recharge_after(id:int) -> float:
+	var drain:=mini(CAPACITY,int(data.costs[id][5]))
+	var new_base:=id%16==0 and not owned(70+floori(id/16.0))
+	return drain*(charge_period()-(4 if new_base else 0))*STEP_DT
+
+func cooldown() -> float:
+	return maxf(0,((CAPACITY-production)*charge_period()-charge_ticks)*STEP_DT)
+
+func charge():
+	if production>=CAPACITY: return
+	charge_ticks+=1
+	if charge_ticks>=charge_period():
+		charge_ticks=0
+		production+=1
+
+func unlocked(id:int) -> bool:
+	return id>=0 and id<64 and id%16 in research[58+floori(id/16.0)].slots
+
+func restriction(id:int) -> String:
+	if not unlocked(id): return "Технология закрыта"
+	if id not in PRODUCTS: return "Пока недоступно в этой сборке"
+	var base:=owned(70+floori(id/16.0))
+	if id%16==0 and base: return "База уже построена"
+	if id%16!=0 and not base: return "Сначала построй базу этой расы"
+	for i in MATERIALS.size():
+		if stock[MATERIALS[i]]<data.costs[id][i]: return "Недостаточно ресурсов"
+	if production<CAPACITY: return "До готовности %.1f с"%cooldown()
+	return ""
+
+func site(id:int,point:Vector2) -> Rect2:
+	var frame:Array=data.sprites[str(PRODUCTS[id])]
+	var size:=Vector2(frame[1],frame[2])
+	var pos:=nav.get_point_position(cell_at(point))
+	if size.x==144: pos+=Vector2(1,-1)
+	return Rect2(pos-size/2,size)
+
+func occupied(area:Rect2) -> bool:
+	if not Rect2(Vector2.ZERO,WORLD).encloses(area): return true
+	var first:=Vector2i((area.position/CELL).floor())
+	var last:=Vector2i(((area.end-Vector2.ONE*.01)/CELL).floor())
+	for x in range(first.x,last.x+1):
+		for y in range(first.y,last.y+1):
+			if Vector2i(x,y) in terrain_solid: return true
+	for p:Vector2 in resources:
+		if resources[p]==107 and area.intersects(Rect2(p-SHIP/2,SHIP)): return true
+	for u in units:
+		if area.intersects(u.reserved): return true
+	return false
+
+func site_issue(area:Rect2) -> String:
+	var delta:=(area.get_center()-mother.pos).abs()
+	if maxf(delta.x,delta.y)>mother.stats[10]: return "Слишком далеко от флагмана"
+	if occupied(area): return "Место занято"
+	return ""
+
+func berth(station:Unit) -> Vector2:
+	var radius:=roundi(station.frame.size.x/48.0)+1
+	for y in range(-radius,radius+1):
+		for x in range(-radius,radius+1):
+			if maxi(absi(x),absi(y))!=radius: continue
+			var c:=cell_at(station.pos)+Vector2i(x,y)
+			if not nav.is_in_boundsv(c) or nav.is_point_solid(c): continue
+			var pos:=nav.get_point_position(c)
+			if not occupied(Rect2(pos-SHIP/2,SHIP)): return pos
+	return Vector2.INF
+
+func transfer(portal:Unit,u:Unit) -> bool:
+	if not u or not u.mobile: return false
+	var dest:=berth(portal)
+	if dest==Vector2.INF:
+		notice.emit("Нет места у телепорта")
+		return false
+	battle.forget(u)
+	pack_orders.erase(u)
+	u.course.clear()
+	u.moving=false
+	u.waiting=0
+	if u==mother:
+		if cargo: resources[sample]=cargo
+		cargo=0
 		sample=Vector2.ZERO
+		flight=Flight.IDLE
 		bay_frame=0
 		flight_time=0
-		for i in fleet.size():
-			var u:Unit=fleet[i]
-			battle.forget(u)
-			u.pos = spots[i+offset].get_center()
-			u.moving=false
-			u.waiting=0
-			u.course.clear()
-			pulse.emit(u.pos,Color("65ffe1"))
-		pack_orders.clear()
-		sound.emit(2)
-		jumped.emit()
+	u.pos=dest
+	pulse.emit(dest,Color("65ffe1"))
+	sound.emit(2)
+	return true
+
+func build(id:int,point:=Vector2.ZERO) -> bool:
+	var problem:=restriction(id)
+	var pos:=Vector2.ZERO
+	if problem.is_empty():
+		if id%16==1:
+			pos=berth(owned(70+floori(id/16.0)))
+			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
+		else:
+			var area:=site(id,point)
+			problem=site_issue(area)
+			pos=area.get_center()
+	if not problem.is_empty():
+		notice.emit(problem)
+		return false
+	var cost:Array=data.costs[id]
+	for i in MATERIALS.size(): stock[MATERIALS[i]]-=int(cost[i])
+	production=maxi(0,production-int(cost[5]))
+	charge_ticks=0
+	var race:=58+floori(id/16.0)
+	last_built=spawn(PRODUCTS[id],0,pos,Research.PANEL[race][id%16])
+	if id%16==1:
+		explorers.append(last_built)
+	else:
+		if id%16==0:
+			for slot in Research.START:
+				if slot not in research[race].slots: research[race].slots.append(slot)
+		# A new building can invalidate a pending movement order.
+		rebuild_paths()
+		for u in units:
+			if not u.navigating or u.course.is_empty(): continue
+			var previous:=u.bounds
+			for pt in u.course:
+				var next:=Rect2(pt-u.frame.size/2,u.frame.size)
+				if previous.merge(next).intersects(last_built.bounds):
+					u.course.clear()
+					u.moving=false
+					break
+				previous=next
+	pulse.emit(pos,Color("62eedd"))
+	sound.emit(1)
+	return true
 
 func find_type(kind:int) -> Unit:
 	for u in units:
@@ -649,7 +733,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
 			flight=Flight.IDLE
 			selected.clear()
 			sound.emit(3)
-	elif victim.mobile and victim.kind==33:
+	elif victim.mobile and victim.kind in [0,33]:
 		explorers.append(victim)
 	rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
@@ -672,6 +756,7 @@ func tick(dt:float):
 
 func step_mission():
 	time+=STEP_DT
+	charge()
 	step_units()
 	if battle:
 		battle.update()
@@ -692,14 +777,19 @@ func step_mission():
 			sound.emit(3)
 
 func scatter(origin:Vector2):
-	for i in 16:
+	# CD 0x14499 produces fifteen type-117 pickups per pack.
+	for i in 15:
 		var ray:=Vector2.from_angle(i*2.4+packs)*float(34+(i*43)%109)
 		var p:Vector2=(origin+ray).round()
 		fragments[p]=origin
 		resources[p]=106
 
+# CD 0x15C1F, entries 100..111 credit the size variant, 117 credits three.
+static func amount(code:int,point:Vector2) -> int:
+	return 3 if code==106 else 1+absi(hash(point))%3
+
 func deliver():
-	stock[cargo]+=1
+	stock[cargo]+=amount(cargo,sample)
 	cargo=0
 	sound.emit(4)
 

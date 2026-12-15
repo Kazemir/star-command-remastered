@@ -34,7 +34,7 @@ resources = [[x,y,v] for y,row in enumerate(field['layer']) for x,v in enumerate
 assert all(terrain[y][x] in walkable for x,y,_ in resources)
 level = dict(terrain=terrain, blocked=[[x,y] for y,row in enumerate(terrain)
             for x,v in enumerate(row) if v not in walkable],
-            objects=objects,
+            objects=objects, initial=field['parameters'][0], costs=read('tables/COSTSTAT.json'),
             resources=resources, hints=hints, sprites=read('ships/basic-units.json'))
 (OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 # Every row is in file order, including Engine before Tech.
@@ -85,7 +85,7 @@ def patrol_sheet():
     pixels = []
     for owner, start, size in [(2,310+3*36,46),(2,310+4*36,46),
                                (2,570,23),(2,579,23),(3,848,23),(3,857,23),
-                               (2,180,46),(2,292,23),(2,301,23)]:
+                               (2,180,46),(2,292,23),(2,301,23),(0,0,46)]:
         raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
         for row in reversed(range(size)):
             line = bytearray(9*46)
@@ -95,6 +95,33 @@ def patrol_sheet():
             pixels.append(line)
     write_atlas("patrol.png", pixels, (CD/'palette.rgb').read_bytes())
 
+def production_sheet():
+    raw = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
+    pixels = []
+    # Four factions, three button states. The build slots and lamp follow
+    # their DOS order, with rows stored bottom first inside each frame.
+    for offset, w, h, cols, rows in [(1016682,36,32,3,4), (1030506,50,40,8,8),
+                                      (1567706,100,100,4,4)]:
+        for j in range(rows):
+            for y in reversed(range(h)):
+                line = bytearray(400)
+                for i in range(cols):
+                    src = offset + ((j*cols+i)*h+y)*w
+                    line[i*w:(i+1)*w] = raw[src:src+w]
+                pixels.append(line)
+    write_atlas("production.png",pixels,(CD/'palette.rgb').read_bytes())
+
+    # Player-coloured structures absent from the initial BASIC roster.
+    ships = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
+    pixels = []
+    for block, w, h in [(1620,72,144),(1422,23,46)]:
+        for y in reversed(range(h)):
+            src = block*529 + y*w
+            half = ships[src:src+w]
+            pixels.append(half + half[::-1] + bytes(144-2*w))
+    write_atlas("structures.png",pixels,(CD/'palette.rgb').read_bytes())
+
+production_sheet()
 combat_sheet()
 patrol_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]

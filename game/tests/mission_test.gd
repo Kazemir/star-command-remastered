@@ -67,7 +67,7 @@ func test_paths():
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
 	sim.destroy(sim.point_unit(Mission.PASS,1))
 	check(not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
-	check(not sim.order(Mission.BEACON),"packed solinite blocks the next corridor")
+	check(not sim.order(Vector2(97.5,23.5)*Mission.CELL),"packed solinite blocks the next corridor")
 	sim.terrain_solid.clear()
 	sim.units.clear()
 	sim.resources.clear()
@@ -84,16 +84,17 @@ func test_paths():
 func test_harvest():
 	var sim:=Mission.new()
 	for code in range(102,107):
+		var before:int=sim.stock[code]
 		var point:=sim.mother.pos+Vector2(120,0)
 		sim.resources.clear()
 		sim.resources[point]=code
 		for i in 360:
 			sim.tick(1.0/60)
 			if sim.cargo!=0: break
-		check(sim.cargo==code and not sim.resources.has(point) and sim.stock[code]==0,"pickup %d before credit"%code)
+		check(sim.cargo==code and not sim.resources.has(point) and sim.stock[code]==before,"pickup %d before credit"%code)
 		sim.mother.pos+=Vector2(0,-24)
 		for i in 240: sim.tick(1.0/60)
-		check(sim.cargo==0 and sim.stock[code]==1 and sim.bay_frame==0,"delivery %d follows mothership"%code)
+		check(sim.cargo==0 and sim.stock[code]==before+Mission.amount(code,point) and sim.bay_frame==0,"delivery %d follows mothership"%code)
 	sim.resources[sim.mother.pos+Vector2(24,0)]=107
 	for i in 240: sim.tick(1.0/60)
 	check(sim.sample==Vector2.ZERO and sim.resources.size()==1,"shuttle ignores intact packs")
@@ -377,7 +378,39 @@ func test_effects():
 	for i in 100: sim.battle.fly_repairs()
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 
+func test_production():
+	var sim:=Mission.new()
+	check(sim.stock[106]==40 and sim.stock[103]==35 and sim.production==0,"BASIC production and resources")
+	check(not sim.build(49) and not sim.build(0),"cold production and missing treaty")
+	sim.tick(494*Mission.STEP_DT)
+	check(sim.production==14 and not sim.build(49),"one tick short of full charge")
+	sim.tick(Mission.STEP_DT)
+	var crystal:=sim.crystals
+	check(sim.production==15 and sim.build(49) and sim.explorers.size()==5,"Explorer exits Terran base")
+	check(sim.production==9 and sim.crystals==crystal-2 and sim.stock[106]==36 and not sim.build(49),"pay once and lock all orders")
+	sim.tick(198*Mission.STEP_DT)
+	var snapshot:=sim.stock.duplicate()
+	check(is_equal_approx(sim.recharge_after(57),19.8) and is_equal_approx(sim.recharge_after(49),9.9),"predicted cooldown matches CD charge drain")
+	check(not sim.build(57,sim.mother.pos) and not sim.build(57,Vector2(3000,2240)) and sim.production==15 and sim.stock==snapshot,"blocked and distant sites are free")
+	check(sim.build(57,Vector2(407,336)) and sim.production==3 and sim.nav.is_point_solid(sim.cell_at(sim.last_built.pos)),"place Missile Base and reserve footprint")
+	sim=Mission.new()
+	for i in 50: sim.study(61)
+	sim.production=15
+	check(not sim.build(0,Vector2(384,336)),"missing plasma")
+	sim.stock[104]=20
+	check(sim.build(0,Vector2(384,336)) and sim.charge_period()==29 and sim.unlocked(8),"Computron Base accelerates production")
+	sim.tick(319*Mission.STEP_DT)
+	check(sim.build(8,Vector2(503,216)) and sim.last_built in sim.schools,"place Programming")
+	for i in 45: sim.study(58)
+	sim.production=15
+	check(sim.build(10,Vector2(623,216)),"place Teleportal")
+	sim.select_unit(sim.last_built)
+	check(sim.order(sim.mother.pos) and sim.mother.pos.distance_to(sim.last_built.pos)<80 and sim.explorers[0].pos.x==719,"transfer one ship")
+	sim.production=15
+	check(sim.build(1) and sim.last_built.mobile and sim.last_built.kind==0,"XPLR production")
+
 func _initialize():
+	test_production()
 	test_effects()
 	test_droids()
 	test_defenders()
@@ -414,16 +447,6 @@ func _initialize():
 	check(clear,"scouts stop clear of buildings and one another")
 	check(m.best_level()==4 and m.crystals>=3 and m.terran.treaty,"1 / research, mining and training")
 	check(not clipped,"movement around Academy")
-	m.group(false)
-	m.mother.pos=Mission.BEACON+Vector2.LEFT*60
-	m.activate()
-	check(m.find_type(58)!=null,"construct after treaty without collecting packs")
-	m.mother.pos=Mission.GATE
-	m.activate()
-	check(m.mother.pos==Mission.GATE,"jump requires tech")
-	for i in 45: m.study(58)
-	m.activate()
-	check(m.mother.pos.distance_to(Mission.EXIT)<100 and m.selected==[m.mother],"jump preserves selection")
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
 	var pack:=Vector2(65*24+23,21*24)
@@ -432,6 +455,6 @@ func _initialize():
 	sim.tick(0.05)
 	check(sim.packs==0 and sim.order(pack),"pack requires explicit order")
 	sim.tick(0.05)
-	check(sim.packs==1 and not sim.resources.has(pack),"only targeted pack opens")
+	check(sim.packs==1 and sim.fragments.size()==15 and Mission.amount(106,pack)==3 and not sim.resources.has(pack),"only targeted pack opens")
 	print("Mission test failures: ", failures)
 	quit(failures)

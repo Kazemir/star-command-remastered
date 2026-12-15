@@ -12,6 +12,8 @@ const TOP := 60
 const BASE := 166
 const ACTIONS := ["Флагман","Разведчики","Стоп","Подсказки","Действие"]
 const KEYS := ["1","2","X","F","E"]
+const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
+const INDUSTRY=preload("res://assets/production.png")
 var app
 var sim: Sim
 var regular: Font
@@ -124,14 +126,14 @@ func topbar(w:float):
 			center(label,area,15)
 		x+=70
 	x += 30
-	var branch:=sim.computron if sim.find_type(58) else sim.terran
+	var branch:Sim.Research=sim.research[58+app.faction]
 	text("ТЕХНОЛОГИИ   %d / %d"%[branch.completed(),branch.total()],Vector2(x,34),12,DIM,true)
 	for i in Sim.Research.WAVES:
 		draw_rect(Rect2(x+141+i*10,23,7,14),CYAN if branch.waves>i else LINE)
 	if Rect2(x,0,195,TOP).has_point(mouse):
 		var area:=Rect2(x-60,TOP+4,258,54+branch.completed()*21)
 		panel(area,BG)
-		text("Компьютроны" if branch==sim.computron else "Земляне",area.position+Vector2(12,21),15,CYAN,true)
+		text(FACTION_NAMES[app.faction],area.position+Vector2(12,21),15,CYAN,true)
 		var row:=0
 		for slot in branch.slots:
 			if slot not in Sim.Research.PROJECTS: continue
@@ -161,7 +163,7 @@ func minimap(y:float):
 func draw_portrait(unit, box:Rect2):
 	var src:Rect2 = app.sector.art(unit)
 	var size := src.size * minf(box.size.x/src.size.x,box.size.y/src.size.y)
-	draw_texture_rect_region(app.sector.atlas,Rect2(box.get_center()-size/2,size),src)
+	draw_texture_rect_region(app.sector.sheet_for(unit),Rect2(box.get_center()-size/2,size),src)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
 const SYSTEMS := ["Щит","Двигатель","Технологии","Управление"]
@@ -203,9 +205,9 @@ func selected_panel(y:float):
 	var many := sim.selected.size()>1
 	var title:= "Группа  × %d"%sim.selected.size() if many else u.title
 	if many:
-		text("ЗЕМЛЯНЕ   /   ФЛОТ",Vector2(368,y+39),13,CYAN,true)
+		text("УДАРНАЯ ГРУППА",Vector2(368,y+39),13,CYAN,true)
 		text(title,Vector2(368,y+71),22,WHITE,true)
-		for i in sim.selected.size():
+		for i in mini(5,sim.selected.size()):
 			var unit:=sim.selected[i]
 			draw_portrait(unit,Rect2(368+i*56,y+86,37,37))
 			if unit.threshold>0:
@@ -219,8 +221,11 @@ func selected_panel(y:float):
 	elif sim.can_train(u):
 		status="Обучение"
 		if u==sim.mother:
-			var branch:=sim.computron if sim.find_type(58) else sim.terran
-			status="Исследование   ·   %d / 5"%branch.waves
+			for school in sim.schools:
+				if sim.eligible(u,school):
+					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
+					break
+	elif u.kind==54: status="ПКМ по своему кораблю — перенос"
 	elif u==sim.mother and sim.sample!=Vector2.ZERO:
 		status="Возврат с грузом" if sim.cargo else "Сбор ресурсов"
 	if u.threshold>0:
@@ -234,22 +239,119 @@ func selected_panel(y:float):
 	gauges(u,y)
 
 func commands(w:float,y:float):
-	var space:=minf(134.0,(w-686)/5)
+	var width:=minf(810,w-686)
+	var start:=w-width-16
 	for i in 5:
 		var key:=str(i)
-		var a:=Rect2(w-16-(5-i)*space,y+22,space-9,122)
+		var a:=Rect2(start+i*width/5,y+9,width/5-5,30)
 		buttons[key]=a
-		var hot:=a.has_point(mouse)
-		var enable:=i!=4 or not sim.selected.is_empty()
-		var active:= (i==0 and sim.selected==[sim.mother]) or (i==1 and sim.selected==sim.explorers)
-		var c:=AMBER if i==3 else (CYAN if active or i==4 else WHITE)
-		if not enable: c=Color("657e93")
-		panel(a,Color("143238") if active else (Color("1e3247") if hot else PANEL),c if hot or active else LINE)
-		text(KEYS[i],a.position+Vector2(10,21),13,c,true)
-		icon(key,a.get_center()+Vector2(0,-9),c)
+		var active:= (i==0 and sim.selected==[sim.mother]) or (i==1 and not sim.selected.is_empty() and sim.selected==sim.explorers)
+		var col:=CYAN if active or a.has_point(mouse) else DIM
+		panel(a,Color("143238") if active else PANEL,col if a.has_point(mouse) else LINE)
 		var s:String=ACTIONS[i]
-		if i==4: s=["Следить","Демонтаж","Построить","Перенос"][sim.context_action()]
-		center(s,Rect2(a.position+Vector2(0,80),Vector2(a.size.x,27)),15,c,true)
+		if i==4: s="Демонтаж" if sim.context_action()==Sim.Action.DISMANTLE else "Следить"
+		center(KEYS[i]+"   "+s,a,14,col,true)
+	production_panel(start,y+46,width)
+
+func production_panel(x:float,y:float,width:float):
+	var lamp:=Rect2(x+4,y,92,92)
+	var level:=sim.production
+	draw_texture_rect_region(INDUSTRY,lamp,Rect2((level%4)*100,448+floori(level/4.0)*100,100,100))
+	var ready:=level==Sim.CAPACITY
+	var caption:="ГОТОВО" if ready else "%.1f с"%sim.cooldown()
+	center(caption,Rect2(x,y+94,100,21),14,CYAN if ready else AMBER,true)
+	var race:int=app.faction
+	var race_hover:=-1
+	for i in 4:
+		var index:int=[0,1,3,2][i]
+		var key:="race"+str(index)
+		var box:=Rect2(x+110+i%2*47,y+5+floori(i/2.0)*44,44,40)
+		buttons[key]=box
+		var state:=2 if index==race else (1 if box.has_point(mouse) else 0)
+		draw_texture_rect_region(INDUSTRY,box,Rect2(state*36,index*32,36,32))
+		if box.has_point(mouse):
+			race_hover=index
+			draw_rect(box,CYAN,false,2)
+	center(FACTION_NAMES[race],Rect2(x+99,y+94,112,21),13,WHITE,true)
+	var step:=(width-212)/8
+	var hovered:=-1
+	for slot in 16:
+		var id:=race*16+slot
+		var rect:=Rect2(x+210+(slot%8)*step,y+floori(slot/8.0)*56,step-4,52)
+		buttons["make"+str(id)]=rect
+		var hot:=rect.has_point(mouse)
+		if hot: hovered=id
+		var known:=sim.unlocked(id)
+		var supported:=id in Sim.PRODUCTS
+		var col:=Color.WHITE if known and supported else Color("8896a7" if known or hot else "39495b")
+		panel(rect,PANEL)
+		var size:=Vector2(1,.8)*minf(65,rect.size.x)
+		draw_texture_rect_region(INDUSTRY,Rect2(rect.get_center()-size/2,size),Rect2(slot%8*50,128+floori(id/8.0)*40,50,40),col)
+		if known and supported and sim.restriction(id).is_empty():
+			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),CYAN)
+		if hot or app.placing==id: draw_rect(rect,AMBER if hot else CYAN,false,2)
+	if hovered>=0:
+		var box:=Rect2(x+width-406,y-165,400,107)
+		panel(box,Color("081725fa"),LINE)
+		var p:=box.position+Vector2(15,26)
+		text(Sim.Research.PANEL[58+race][hovered%16],p,18,WHITE,true)
+		var cost:Array=sim.data.costs[hovered]
+		var dx:=0
+		for i in 5:
+			if cost[i]==0: continue
+			var code:int=Sim.MATERIALS[i]
+			draw_texture_rect_region(app.sector.minerals,Rect2(p+Vector2(dx,10),Vector2(24,24)),app.sector.mineral_frame(code,2,0))
+			text(str(int(cost[i])),p+Vector2(dx+29,29),16,WHITE if sim.stock[code]>=cost[i] else TINTS[0],true)
+			dx+=64
+		var drain:=mini(15,int(cost[5]))
+		var seconds:=sim.recharge_after(hovered)
+		text("Расход   %d / 15    ·    %.1f с"%[drain,seconds],p+Vector2(158,29),15,DIM)
+		var note:=sim.restriction(hovered)
+		var available:=note.is_empty()
+		if available: note="ЛКМ — заказать корабль" if hovered%16==1 else "ЛКМ — выбрать место постройки"
+		text(note,p+Vector2(0,63),15,CYAN if available else AMBER)
+	elif race_hover>=0:
+		var box:=Rect2(x+40,y-105,250,42)
+		panel(box,BG)
+		center(FACTION_NAMES[race_hover],box,16,CYAN,true)
+	elif lamp.has_point(mouse):
+		var box:=Rect2(x-55,y-105,342,42)
+		panel(box,BG)
+		center("Производство   %d / 15     +1 за %.2f с"%[level,sim.charge_period()*Sim.STEP_DT],box,16,CYAN,true)
+	elif app.placing>=0 and not app.over_hud(): preview(y-46)
+
+func preview(y:float):
+	var id:int=app.placing
+	var area:=sim.site(id,app.unproject(mouse))
+	var problem:=sim.restriction(id)
+	if problem.is_empty(): problem=sim.site_issue(area)
+	var col:=CYAN if problem.is_empty() else TINTS[0]
+	var rect:=Rect2(app.project(area.position),area.size*app.zoom)
+	var bounds:=Rect2(0,TOP,get_viewport_rect().size.x,y-TOP)
+	var reach:float=sim.mother.stats[10]*app.zoom
+	var zone:=Rect2(app.project(sim.mother.pos)-Vector2.ONE*reach,Vector2.ONE*2*reach)
+	if zone.intersects(bounds): draw_rect(zone.intersection(bounds),Color(CYAN,.05))
+	for edge in [zone.position,zone.end]:
+		if not zone.intersects(bounds): break
+		if edge.x>=0 and edge.x<=bounds.end.x:
+			draw_line(Vector2(edge.x,maxf(TOP,zone.position.y)),Vector2(edge.x,minf(y,zone.end.y)),Color(CYAN,.45))
+		if edge.y>=TOP and edge.y<=y:
+			draw_line(Vector2(zone.position.x,edge.y),Vector2(zone.end.x,edge.y),Color(CYAN,.45))
+	var sprite:Array=sim.data.sprites[str(Sim.PRODUCTS[id])]
+	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
+	var sheet:Texture2D=app.sector.atlas
+	if Sim.PRODUCTS[id] in [54,70]:
+		sheet=app.sector.structures
+		src.position.y=144 if Sim.PRODUCTS[id]==54 else 0
+	var clip:=rect.intersection(bounds)
+	src.position+=(clip.position-rect.position)/app.zoom
+	src.size=clip.size/app.zoom
+	draw_texture_rect_region(sheet,clip,src,Color(col,.8))
+	draw_rect(clip,Color(col,.12))
+	draw_rect(clip,col,false,2)
+	var tip:=Rect2((bounds.size.x-550)/2,y-54,550,38)
+	panel(tip,BG)
+	center((problem if problem else "ЛКМ — построить")+"    ·    ПКМ или Esc — отмена",tip,16,col,true)
 
 func dialog(sz:Vector2):
 	var done:=sim.finished
@@ -260,7 +362,7 @@ func dialog(sz:Vector2):
 	text("STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
 	var title:="Флагман потерян" if done else "Пауза"
 	text(title,p+Vector2(32,92),34,WHITE,true)
-	var rows:=["ЛКМ или рамка     Выбрать корабли","ПКМ     Переместить    ·    Shift     Добавить","WASD или средняя кнопка мыши     Камера","Колесо     Масштаб    ·    Пробел     Следить","M     Звук    ·    Esc     Пауза"]
+	var rows:=["ЛКМ или рамка     Выбрать корабли","ПКМ     Переместить    ·    Shift     Добавить","WASD или средняя кнопка мыши     Камера","Колесо     Масштаб    ·    Пробел     Следить","Enter     Флагман    ·    L     Последний заказ","M     Звук    ·    Esc     Отмена или пауза"]
 	if done: rows=["Материнский корабль уничтожен."]
 	for i in rows.size(): text(rows[i],p+Vector2(34,141+31*i),17,DIM)
 	var a:=Rect2(p+Vector2(32,309),Vector2(232,49))
@@ -287,7 +389,7 @@ func _draw():
 	commands(sz.x,y)
 	if app.dragging:
 		draw_rect(app.box(),Color("00ff30"),false,1.0)
-	if (left>0 or app.sector.hover) and not sim.finished and not app.paused:
+	if (left>0 or app.sector.hover) and not sim.finished and not app.paused and app.placing<0 and mouse.y<y:
 		var s:= msg if left>0 else str(app.sector.hover.title)
 		var w:=regular.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36
 		var area:=Rect2((sz.x-w)/2,y-54,w,38)

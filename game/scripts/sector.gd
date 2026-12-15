@@ -6,7 +6,14 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
-const PATROL_ROWS:={14:0,15:46,20:92,21:115,31:138,32:161,5:184,9:230,10:253}
+var structures:=preload("res://assets/structures.png")
+
+func sheet_for(u:Sim.Unit) -> Texture2D:
+	if u.owner==0 and u.kind in [54,70]: return structures
+	if u.kind==0: return patrol
+	return atlas
+
+const PATROL_ROWS:={14:0,15:46,20:92,21:115,31:138,32:161,5:184,9:230,10:253,0:276}
 var patrol:=preload("res://assets/patrol.png")
 var minerals: Texture2D
 var solinite: Texture2D
@@ -73,6 +80,9 @@ func make_grid():
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
 	match u.kind:
+		54:
+			if u.owner==0: region.position=Vector2(0,144)
+		0: region.position.y=PATROL_ROWS[0]
 		6:
 			region.position.x = region.size.x*sim.bay_frame
 		33:
@@ -89,7 +99,7 @@ func draw_unit(u:Sim.Unit):
 	if u.kind==54: halo(p,28,Color("72ff87"),.5)
 	var tile := art(u)
 	var dest := Rect2(-size*.5,size)
-	var sheet:=atlas
+	var sheet:=sheet_for(u)
 	if u.kind in PATROL_ROWS:
 		sheet=patrol
 		tile.position=Vector2(size.x*roundi(absf(wrapf(u.heading,-PI,PI))*8/PI),PATROL_ROWS[u.kind])
@@ -126,7 +136,7 @@ func draw_resources():
 			draw_texture_rect_region(solinite,Rect2(p-Vector2(23,23),Sim.SHIP),Rect2(46*(frame%8),46*(frame/8),46,46))
 		else:
 			var pos:Vector2=sim.fragments.get(p,p)
-			var src:=mineral_frame(code,phase%3,phase+tick*(2 if code==106 else 1))
+			var src:=mineral_frame(code,Sim.amount(code,p)-1,phase+tick*(2 if code==106 else 1))
 			draw_texture_rect_region(minerals,Rect2(pos-Vector2(12,12),src.size),src)
 
 func draw_shuttle():
@@ -136,7 +146,7 @@ func draw_shuttle():
 	draw_texture_rect_region(shuttle_sprite,Rect2(-11,-11,23,23),Rect2(frame*23,0,23,23))
 	draw_set_transform(Vector2.ZERO)
 	if sim.cargo:
-		var src:=mineral_frame(sim.cargo,0,int(sim.time*10))
+		var src:=mineral_frame(sim.cargo,Sim.amount(sim.cargo,sim.sample)-1,int(sim.time*10))
 		draw_texture_rect_region(minerals,Rect2(sim.shuttle-Vector2(12,12)-Vector2.from_angle(sim.shuttle_angle)*9,src.size),src)
 
 func _draw():

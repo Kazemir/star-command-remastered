@@ -2,14 +2,14 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const EXPLORER:=33
-const PURSUERS:=[5,9,10,14,15,18,20,21,31,32,EXPLORER]
+const PURSUERS:=[0,5,9,10,14,15,18,20,21,31,32,EXPLORER]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
 const CARRIER:=18
 const OMNI:=56
 const FIXED:={5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
-const GUIDED:={9:28,EXPLORER:11,BASE:12,20:20,31:22}
+const GUIDED:={0:11,9:28,EXPLORER:11,BASE:12,20:20,31:22}
 const INTERCEPT_SOUND:=19
 const HANGAR_SOUND:=26
 const HIT_SOUND:=13
@@ -81,7 +81,7 @@ func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
 	if v.kind==32 and u.kind<44: return false
 	if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
-	return v.alive and v.kind!=54 and (u.owner==0)!=(v.owner==0)
+	return v.alive and (v.kind!=54 or v.owner==0) and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
@@ -153,7 +153,7 @@ func follow(u:Sim.Unit):
 	if goal_cells.has(u):
 		var delta:Vector2i=(cell-goal_cells[u]).abs()
 		if not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
-	if u.kind!=EXPLORER:
+	if u.kind not in [0,EXPLORER]:
 		if u.moving or u.repath_delay>0: return
 		if u.course.is_empty() and goal_cells.has(u) and sim.rng.randi()%30!=0: return
 		sim.pursue(u,v.pos)
@@ -274,7 +274,7 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		s.source=u
 		s.target=v
 		s.speed=u.stats[6]
-		s.row=0 if u.kind==EXPLORER else 23
+		s.row=0 if u.kind in [0,EXPLORER] else 23
 		s.primary=sector(v.pos-u.pos)
 		var offset:=4
 		if count==2:
@@ -301,7 +301,7 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,repair:=false):
 		victims.erase(source)
 		victims.append(source)
 	for v:Sim.Unit in victims:
-		if not v.alive or v.kind==54 or (v==source and v.kind!=55): continue
+		if not v.alive or (v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
 		var distance:=(origin-v.pos).abs()
 		if maxf(distance.x,distance.y)>=extra+radius(v): continue
 		var owner:=v.owner

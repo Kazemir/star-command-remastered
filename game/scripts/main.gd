@@ -23,6 +23,8 @@ var focus := Vector2(504,364)
 var sounds:Array[AudioStreamPlayer] = []
 var score := AudioStreamPlayer.new()
 var follow: Sim.Unit
+var faction:=3
+var placing:=-1
 
 func _ready():
 	DisplayServer.window_set_min_size(Vector2i(960,600))
@@ -56,7 +58,6 @@ func _ready():
 	if DisplayServer.get_name()!="headless": score.play()
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
-	sim.jumped.connect(center_selected)
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — помощь")
 	hud.left=6
 	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
@@ -151,6 +152,22 @@ func pause_game():
 	hud.queue_redraw()
 
 func button(action:String):
+	if action.begins_with("race"):
+		faction=int(action.trim_prefix("race"))
+		placing=-1
+		return
+	if action.begins_with("make"):
+		var id:=int(action.trim_prefix("make"))
+		var problem:=sim.restriction(id)
+		placing=-1
+		if not problem.is_empty(): hud.toast(problem)
+		elif id%16==1: sim.build(id)
+		else:
+			placing=id
+			hud.left=0
+			follow=null
+		return
+	if action in ["0","1","2","4","duel"]: placing=-1
 	match action:
 		"duel": toggle_duel()
 		"pause","resume": pause_game()
@@ -188,14 +205,23 @@ func _input(e:InputEvent):
 	var complete:=sim.finished
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_ESCAPE and not complete:
-			pause_game()
+			if placing>=0 and not paused: placing=-1
+			else: pause_game()
 			return
 		if paused or complete: return
 		match e.physical_keycode:
 			KEY_F2: toggle_duel()
 			KEY_1: button("0")
 			KEY_2: button("1")
-			KEY_X: button("2")
+			KEY_X,KEY_H: button("2")
+			KEY_ENTER:
+				button("0")
+				center_selected()
+			KEY_L:
+				if sim.last_built in sim.units and sim.last_built.owner==0:
+					placing=-1
+					sim.select_unit(sim.last_built)
+					center_selected()
 			KEY_F: button("3")
 			KEY_E: button("4")
 			KEY_M: button("audio")
@@ -242,6 +268,9 @@ func _input(e:InputEvent):
 		if not action.is_empty():
 			button(action)
 			return
+	if placing>=0 and id==MOUSE_BUTTON_RIGHT:
+		placing=-1
+		return
 	if hud.mini.has_point(pointer):
 		if id==MOUSE_BUTTON_LEFT:
 			map_drag=true
@@ -256,7 +285,9 @@ func _input(e:InputEvent):
 		MOUSE_BUTTON_WHEEL_DOWN: change_zoom(1/1.14)
 		MOUSE_BUTTON_MIDDLE: panning=true
 		MOUSE_BUTTON_LEFT:
-			if e.ctrl_pressed or e.meta_pressed:
+			if placing>=0:
+				if sim.build(placing,point): placing=-1
+			elif e.ctrl_pressed or e.meta_pressed:
 				sim.destroy(sim.point_unit(point,14/zoom))
 			elif e.double_click and sim.point_unit(point,12/zoom) in sim.explorers:
 				sim.group(true)
