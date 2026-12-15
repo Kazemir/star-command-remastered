@@ -12,6 +12,10 @@ class Shot:
 	var target:Sim.Unit
 	var pos:Vector2
 	var direction:Vector2
+	var primary:int
+	var secondary:int
+	var speed:int
+	var locked:=false
 	var age:=0.0
 
 class Flash:
@@ -24,6 +28,7 @@ var shots:Array[Shot]=[]
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
 var contacts:=0
+var flight_fraction:=0.0
 
 func _init(model:Sim):
 	sim=model
@@ -54,10 +59,16 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		var s:=Shot.new()
 		s.source=u
 		s.target=v
-		var forward:=u.pos.direction_to(v.pos)
-		var side:=0 if count==1 else (1 if i==0 else -1)
-		s.pos=u.pos+forward*14+forward.orthogonal()*side*9
-		s.direction=forward.rotated(side*PI/2)
+		s.speed=u.stats[6]
+		s.primary=sector(v.pos-u.pos)
+		var offset:=4
+		if count==2:
+			offset=(4 if i==0 else -4) if u.kind==BASE else (-4 if i==0 else 4)
+		s.secondary=posmod(s.primary+offset,16)
+		s.direction=step_vector(s.primary)
+		s.pos=u.pos
+		if u.kind==BASE: s.pos.y-=8
+		if u.kind==BASE or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
 	sim.sound.emit(SHOT_SOUND+int(u.kind==BASE))
 
@@ -91,15 +102,49 @@ func update(dt:float):
 		if u.course.is_empty(): u.heading=rotate_toward(u.heading,facing,dt*7)
 		if absf(angle_difference(u.heading,facing))<=PI/16:
 			launch(u,v)
+	flight_fraction+=dt*Sim.READINESS_HZ
+	while flight_fraction>=1.0-0.000001:
+		flight_fraction-=1.0
+		fly()
+
+# CD 0x1EC45 and 0x1EBA4. The diagonal steps deliberately aren't normalized.
+static func sector(delta:Vector2) -> int:
+	var d:=delta.abs()
+	var major:=maxf(d.x,d.y)
+	var minor:=minf(d.x,d.y)
+	var n:=0 if minor*4<=major else (1 if minor*4<=major*3 else 2)
+	if d.x>d.y: n=4-n
+	if delta.y>0: n=8-n
+	return posmod(-n if delta.x<0 else n,16)
+
+static func step_vector(n:int) -> Vector2:
+	const AXIS:=[0,1,2,2,2,2,2,1,0,-1,-2,-2,-2,-2,-2,-1]
+	return Vector2(AXIS[n],AXIS[(n+12)%16])
+
+func turn_draw() -> int:
+	return sim.rng.randi()
+
+func steer(n:int,goal:int,period:int) -> int:
+	if n==goal or (period>1 and turn_draw()%period!=0): return n
+	return posmod(n+(1 if posmod(goal-n,16)<=8 else -1),16)
+
+# Guided mode 1, 0x1E8BD. Both headings contribute to the displacement.
+func guide(s:Shot) -> bool:
+	var delta:=(s.target.pos-s.pos).abs()
+	if maxf(delta.x,delta.y)<50: s.locked=true
+	var goal:=sector(s.target.pos-s.pos)
+	for i in 2: s.primary=steer(s.primary,goal,1 if s.locked else 3)
+	s.secondary=steer(s.secondary,s.primary,1 if s.locked else 4)
+	s.direction=step_vector(s.primary)
+	s.pos+=(s.direction+step_vector(s.secondary))*s.speed
+	delta=(s.target.pos-s.pos).abs()
+	return maxf(delta.x,delta.y)<10
+
+func fly():
 	var active:Array[Shot]=[]
 	for s in shots:
-		s.age+=dt
+		s.age+=1.0/Sim.READINESS_HZ
 		if s.age>6 or not s.source.alive or not s.target.alive or s.source.owner==s.target.owner: continue
-		var goal:=s.pos.direction_to(s.target.pos)
-		s.direction=s.direction.rotated(clampf(s.direction.angle_to(goal),-dt*7,dt*7))
-		s.pos+=s.direction*s.source.stats[6]*dt*Sim.STEP_HZ
-		if s.target.bounds.has_point(s.pos):
-			impact(s)
-		else:
-			active.append(s)
+		if guide(s): impact(s)
+		else: active.append(s)
 	shots=active

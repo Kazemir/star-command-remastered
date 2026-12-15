@@ -40,9 +40,15 @@ func start():
 	running=true
 
 func attack():
-	# Reuse group slot reservations if the formation has been moved by hand.
+	# Preserve vertical order so ships do not block each other crossing lanes.
 	if sim.selected.any(func(u): return not battle.in_range(u,base)):
-		sim.order(Vector2(335,192))
+		var line:=sim.selected.duplicate()
+		line.sort_custom(func(a,b): return a.pos.y<b.pos.y)
+		var destinations:={}
+		var center:=base.pos-Vector2(144,0)
+		for i in line.size():
+			destinations[line[i]]=center+Vector2(0,(2*i-line.size()+1)*Sim.CELL)
+		sim.order(center,false,destinations)
 	else:
 		sim.halt()
 	running=true

@@ -30,7 +30,7 @@ def run(start, end, **regs):
     for name, value in regs.items():
         cpu.reg_write(getattr(x, 'UC_X86_REG_'+name.upper()), value)
     cpu.emu_start(start, end, count=5000)
-    assert cpu.reg_read(x.UC_X86_REG_EIP) == end
+    assert cpu.reg_read(x.UC_X86_REG_EIP) == end, hex(cpu.reg_read(x.UC_X86_REG_EIP))
 
 def stub(machine, addr, size, _):
     sp = machine.reg_read(x.UC_X86_REG_ESP)
@@ -180,3 +180,35 @@ for level in range(7):
     run(0xfb86,0xed55,edi=world,esi=ship)
     assert requests == [16]*(1+int(level==6))
 print('Explorer shots: 1 at I-VI, 2 at VII')
+
+# Guided projectile controller, CD 1.0. The unrelocated code references two
+# doubles in the data object, overlapping unused code here.
+cpu.mem_write(0x29c, exe[0x88000+0x29c:0x88000+0x2ac])
+assert struct.unpack('<dd', cpu.mem_read(0x29c,16)) == (0.25,0.75)
+axis = [0,1,2,2,2,2,2,1,0,-1,-2,-2,-2,-2,-2,-1]
+for n in range(16):
+    put(impact+0x28,0,0)
+    put(impact+0x38,1)
+    put(stack,0x320000)
+    run(0x1eba4,0x320000,edx=impact,ebx=n)
+    assert (get(impact+0x28),get(impact+0x2c)) == (axis[n],axis[n-4])
+for dx, dy, sector in [(100,25,4),(100,26,5),(100,75,5),(100,76,6),(0,0,0),(-100,0,12)]:
+    put(stack+4,dy)
+    put(stack,0x320000)
+    run(0x1ec45,0x320000,edx=0,ebx=0,ecx=dx)
+    assert cpu.reg_read(x.UC_X86_REG_EAX) == sector
+for speed, heading, side, expected in [(2,4,8,(19,138,2)),(3,12,0,(13,-135,-5)),(3,12,8,(13,-135,7))]:
+    put(impact,target)
+    put(impact+0x1c,16 if speed==2 else 37,1)
+    put(impact+0x28,0,0 if speed==2 else -8,0,0,speed,heading,0,side,3,4)
+    put(impact+0x78,0)
+    put(target+0x10,0)
+    put(target+0x24,(144 if speed==2 else -144)-12,12)
+    put(world+0x10,world)
+    for tick in range(1,80):
+        draw=tick%5
+        put(stack,0x320000)
+        run(0x1e8bd,0x320000,eax=world,edx=impact)
+        if get(impact+0x78): break
+    assert (tick,get(impact+0x28),get(impact+0x2c)) == expected
+print("Guided flight: 16 vectors, sector boundaries and three trajectories OK")

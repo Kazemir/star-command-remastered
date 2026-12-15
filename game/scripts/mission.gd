@@ -241,7 +241,7 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 				score = d
 	return best
 
-func order(point:Vector2, convoy:=false) -> bool:
+func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу разведчиков")
 		return false
@@ -264,7 +264,7 @@ func order(point:Vector2, convoy:=false) -> bool:
 		var start := cell_at(u.pos)
 		var region := region_for(start)
 		if not nav.is_point_solid(goal) and regions.get(goal,-1)!=region: continue
-		var slot:=goal
+		var slot:=cell_at(destinations[u]) if destinations.has(u) else goal
 		if convoy and line.size()>sent*2:
 			slot=cell_at(line[-1-sent*2])
 		var cell := nearest_free(slot,taken,region)
