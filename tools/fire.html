@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Command Revolution · Таймеры и залпы</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:3vw;max-width:1550px;background:#091320;color:#dfebf6;font:15px/1.5 system-ui}
+h1{font-size:clamp(24px,4vw,40px);margin:.2em 0}a,small,strong{color:#62e1c4}small{letter-spacing:2px}
+p,details{max-width:92ch;color:#b6cadd}summary{cursor:pointer;color:#ffc886}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:22px 0 14px}
+input,select{display:block;color:inherit;background:#16283b;border:1px solid #395569;border-radius:6px;padding:8px;font:inherit}
+div{overflow:auto;max-height:68vh;border:1px solid #284359;border-radius:8px}
+table{width:100%;border-collapse:separate;border-spacing:0;font:14px/1.4 system-ui;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:10px;border-bottom:1px solid #21374a;white-space:nowrap}
+th{position:sticky;top:0;background:#1a3148;z-index:1}
+td:first-child,th:first-child{position:sticky;left:0;background:#102234;color:#69e0c7}th:first-child{z-index:2}
+tr:hover td{background:#233e51}td:nth-child(4){color:#ffd090;font-weight:bold}
+</style>
+<small>STAR COMMAND REVOLUTION · CD 1.0</small>
+<h1>Таймеры и залпы</h1>
+<p>У Missile Base двойной залп каждые <strong>40 шагов готовности</strong>. Explorer после обучения до IV уровня сохраняет 60 шагов. Секунды рассчитаны для темпа прототипа при исправной Tech и непрерывной готовности цели.</p>
+<details><summary>Как читать значения и где есть исключения</summary>
+<p>«Сброс» показывает значение из строки выбранного уровня, «Старт» — исходное значение при росте с I уровня или из сценария. Шаги до готовности равны 10 минус старт. Один шаг принят за 0,06 с по волнам Академии в BASIC. Поворот, смена цели, особые очереди и повреждения могут изменить интервал.</p>
+<p>Залп взят из подписей SHIPINFO. Для Explorer и Missile Base проверена обычная ветка EXE. Прочерк означает отсутствие оценки. У вспомогательных объектов параметры могут относиться к другому действию. Скорость и разброс указаны в единицах таблицы. Воздействие показано как текущая / предельная прочность. Отрицательные числа означают восстановление.</p>
+<p>В миссиях одинаковые параметры одного типа объединены. В <a href="fire.csv">CSV</a> сохранены все стартовые позиции. Адреса обработчиков, особые режимы и методика описаны в <a href="combat.md">заметках</a>.</p>
+</details>
+<nav>
+<label>Поиск<input id="query" placeholder="Название или ID"></label>
+<label>Источник<select id="source"></select></label>
+<label>Уровень<select id="level"></select></label>
+<label>Действие<select id="mode"></select></label>
+<output id="count"></output><a href="fire.csv">CSV ↓</a>
+</nav>
+<div><table><thead><tr><th>Объект</th><th>Ур.</th><th>Залп</th><th>≈ сек.</th><th>Шаги</th><th>Старт</th><th>Сброс</th><th>Дальность</th><th>Скорость</th><th>Разброс</th><th>Щит</th><th>Двигатель</th><th>Tech</th><th>Контроль</th><th>Эффект</th><th>Действие</th><th>SHIPINFO</th></tr></thead>
+<tbody id="results"></tbody></table></div>
+<script>
+const [keys,data]=/*DATA*/
+const rows=data.map(values=>Object.fromEntries(keys.map((k,i)=>[k,values[i]])))
+const el=id=>document.getElementById(id)
+for(const src of new Set(rows.map(r=>r.source))) el('source').add(new Option(src,src))
+for(const l of [1,2,3,4,5,6,7,'Все']) el('level').add(new Option(l,l))
+for(const m of new Set(['Все',...rows.map(r=>r.mode)])) el('mode').add(new Option(m,m))
+function effect(r,system){
+  return ['current','max'].map(pool=>{
+    const prefix=system+'_'+pool+'_'
+    const lo=r[prefix+'base'],hi=lo+Math.max(1,r[prefix+'span'])-1
+    return lo===hi?lo:lo+'…'+hi
+  }).join(' / ')
+}
+function render(){
+  const q=el('query').value.toLowerCase().trim(),src=el('source').value
+  const level=el('level'),mode=el('mode').value
+  level.disabled=src!=='SHIPSTAT'
+  const body=el('results')
+  body.replaceChildren()
+  for(const r of rows){
+    if(r.source!==src || (!level.disabled && level.value!=='Все' && +level.value!==r.level)) continue
+    if(mode!=='Все' && r.mode!==mode) continue
+    if(q && !r.name.toLowerCase().includes(q) && String(r.id)!==q) continue
+    const tr=body.insertRow()
+    for(const v of [r.id+' · '+r.name,r.level,r.volley,r.seconds,r.ticks,r.initial_reset,r.reset,r.range,r.speed,
+      r.spread_x+' × '+r.spread_y,...['shield','engine','tech','control'].map(s=>effect(r,s)),r.effect,r.mode,r.tags]){
+      tr.insertCell().textContent=v===''?'—':v
+    }
+  }
+  el('count').textContent='Строк '+body.rows.length
+}
+document.querySelector('nav').oninput=render
+render()
+</script></html>

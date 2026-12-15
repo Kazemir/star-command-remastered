@@ -64,8 +64,11 @@ const Research = preload("research.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
 var ship_stats:Array
 var step_fraction:=0.0
+var readiness_fraction:=0.0
 var rng:=RandomNumberGenerator.new()
 const PULSE_INTERVAL := 2.4
+# BASIC Academy and Missile Base both take 40 DOS updates from -30 to READY.
+const READINESS_HZ := (State.READY + 30) / PULSE_INTERVAL
 const LEARN_SOUND := 5
 const LEVEL_SOUND := 6
 const TECH_SOUND := {61:7,58:8,59:9,60:10}
@@ -536,8 +539,12 @@ func advance():
 	advanced.emit()
 
 func step_units():
+	readiness_fraction+=READINESS_HZ
+	var charge:=readiness_fraction>=STEP_HZ-0.000001
+	if charge: readiness_fraction-=STEP_HZ
 	for u in units:
-		if u.readiness<State.READY: u.recharge(rng.randi())
+		# Keep the separate BASIC shuttle mechanic on its existing clock.
+		if (charge or u.is_flagship) and u.readiness<State.READY: u.recharge(rng.randi())
 		if u.mobile: move_ship(u,1.0/STEP_HZ)
 
 func tick(dt:float):
