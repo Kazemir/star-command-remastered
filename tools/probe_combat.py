@@ -446,3 +446,12 @@ for locked,current,goal,after in [(target,3,3,3),(0,15,0,0),(0,0,14,15)]:
     run(0xbcc3,0xbd99,esi=ship)
     assert (get(ship+0x84),get(ship+0x88))==(after,goal)
 print("Idle turret: 1/100 roll when aligned and untargeted, no reroll on the turning tick")
+
+# Class 5 stations advance their own frame after drawing the mirrored halves.
+for kind,count in [(54,8),(55,3),(56,3),(57,3)]:
+    put(ship+0x14,kind)
+    put(ship+0xac,0)
+    for tick in range(1,2*count+1):
+        run(0x8c97,0x8afd,esi=ship)
+        assert get(ship+0xac)==tick%count
+print("CD station animation: Teleportal 8 frames, Bomb/Omni-Fighter/Target 3 each")

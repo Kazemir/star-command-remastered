@@ -1,6 +1,7 @@
 extends RefCounted
 
 const PACK:=44
+const STATION_FRAMES:={54:8,55:3,56:3,57:3}
 const SCOUTS:=[0,11,22,33]
 const CELL := 24
 const GRID := Vector2i(160,120)
@@ -31,6 +32,7 @@ class Unit extends "res://scripts/ship_state.gd":
 			return bounds.merge(Rect2(course[0]-frame.size/2,frame.size))
 	var heading := 0.0
 	var turret_goal:=-1
+	var station_frame:=0
 	var is_turret:bool:
 		get: return kind>=50 and kind<=53
 
@@ -130,7 +132,6 @@ func _init():
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
-	data.sprites["70"]=[0,144,144]
 	data.sprites["0"]=[0,46,46]
 	nav.region = Rect2i(Vector2i.ZERO, GRID)
 	nav.cell_size = Vector2.ONE * CELL
@@ -861,6 +862,9 @@ func step_units():
 	for u in units:
 		u.turned=false
 		if u.kind==PACK: continue
+		# CD 0x8C97: advance once per tick, independent of charge and targeting.
+		if u.kind in STATION_FRAMES:
+			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]
 		if u.readiness<State.READY: u.recharge(rng.randi())
 		if u.navigating: move_ship(u)
 

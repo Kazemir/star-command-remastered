@@ -97,7 +97,7 @@ def terran_sheet():
     # Ship bank 4, carrier halves, two droid strips and station halves.
     strips = [(34+i,902+i*36,46,46,9) for i in range(5)]
     strips += [(40,1082,46,46,1),(42,1126,23,23,9),(43,1135,23,23,9),
-               (57,1450,23,46,1),(65,1484,23,92,1),(69,1560,46,92,1)]
+               (65,1484,23,92,1),(69,1560,46,92,1)]
     pixels = []
     for kind,block,w,h,count in strips:
         level['sprites'][str(kind)] = [len(pixels),w*2 if count==1 else w,h]
@@ -142,17 +142,32 @@ def production_sheet():
                 pixels.append(line)
     write_atlas("production.png",pixels,(CD/'palette.rgb').read_bytes())
 
-    # Player-coloured structures absent from the initial BASIC roster.
-    ships = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
+def station_sheet():
+    # CD class 5: consecutive 23x46 left halves in each owner's bank.
     pixels = []
-    for block, w, h in [(1620,72,144),(1422,23,46)]:
-        for y in reversed(range(h)):
-            src = block*529 + y*w
-            half = ships[src:src+w]
-            pixels.append(half + half[::-1] + bytes(144-2*w))
-    write_atlas("structures.png",pixels,(CD/'palette.rgb').read_bytes())
+    for owner in range(4):
+        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
+        for kind,block,count in [(54,1422,8),(55,1438,3),(56,1444,3),(57,1450,3)]:
+            if owner==0:
+                level['sprites'][str(kind)] = [len(pixels),46,46]
+            for y in reversed(range(46)):
+                line = bytearray()
+                for frame in range(count):
+                    start = (block+2*frame)*529+y*23
+                    half = raw[start:start+23]
+                    line.extend(half+half[::-1])
+                pixels.append(line.ljust(8*46,b'\0'))
+    # The player's Computron Base is absent from the starting map.
+    raw = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
+    level['sprites']['70'] = [len(pixels),144,144]
+    for y in reversed(range(144)):
+        start = 1620*529+y*72
+        half = raw[start:start+72]
+        pixels.append((half+half[::-1]).ljust(8*46,b'\0'))
+    write_atlas("stations.png",pixels,(CD/'palette.rgb').read_bytes())
 
 production_sheet()
+station_sheet()
 terran_sheet()
 (OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 combat_sheet()

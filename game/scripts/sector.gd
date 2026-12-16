@@ -9,11 +9,11 @@ var atlas: Texture2D
 const TERRAN_STRIPS:=[34,35,36,37,38,42,43]
 var terran:=preload("res://assets/terran.png")
 var turrets:=preload("res://assets/turrets.png")
-var structures:=preload("res://assets/structures.png")
+var stations:=preload("res://assets/stations.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
-	if u.owner==0 and u.kind in [54,70]: return structures
-	if u.kind in TERRAN_STRIPS or u.kind in [40,57,65,69]: return terran
+	if u.kind in Sim.STATION_FRAMES or (u.owner==0 and u.kind==70): return stations
+	if u.kind in TERRAN_STRIPS or u.kind in [40,65,69]: return terran
 	if u.is_turret: return turrets
 	if u.kind==Sim.PACK: return solinite
 	if u.kind==0: return patrol
@@ -85,6 +85,9 @@ func make_grid():
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
+	if u.kind in Sim.STATION_FRAMES:
+		region.position+=Vector2(u.station_frame*46,u.owner*4*46)
+		return region
 	if u.is_turret:
 		var direction:=posmod(roundi(u.heading*8/PI),16)
 		return Rect2(direction*46,(u.owner*4+u.kind-50)*46,46,46)
@@ -92,8 +95,6 @@ func art(u:Sim.Unit) -> Rect2:
 		Sim.PACK:
 			var frame:=(absi(hash(u.pos))%48+int(sim.time*10)*2)%16
 			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
-		54:
-			if u.owner==0: region.position=Vector2(0,144)
 		0: region.position.y=PATROL_ROWS[0]
 		6:
 			region.position.x = region.size.x*sim.bay_frame
@@ -108,7 +109,6 @@ func halo(p:Vector2, radius:float, color:Color, intensity:float):
 func draw_unit(u:Sim.Unit):
 	var p := u.pos
 	var size := u.frame.size
-	if u.kind==54: halo(p,28,Color("72ff87"),.5)
 	var tile := art(u)
 	var dest := Rect2(-size*.5,size)
 	var sheet:=sheet_for(u)

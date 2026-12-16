@@ -422,10 +422,12 @@ func preview(y:float):
 	var sprite:Array=sim.data.sprites[str(Sim.PRODUCTS[id])]
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
 	var sheet:Texture2D=app.sector.atlas
-	if Sim.PRODUCTS[id] in [57,65,69]: sheet=app.sector.terran
-	if Sim.PRODUCTS[id] in [54,70]:
-		sheet=app.sector.structures
-		src.position.y=144 if Sim.PRODUCTS[id]==54 else 0
+	var kind:int=Sim.PRODUCTS[id]
+	if kind in [65,69]: sheet=app.sector.terran
+	if kind==70 or kind in Sim.STATION_FRAMES:
+		sheet=app.sector.stations
+		if kind in Sim.STATION_FRAMES:
+			src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])
 	var clip:=rect.intersection(bounds)
 	src.position+=(clip.position-rect.position)/app.zoom
 	src.size=clip.size/app.zoom

@@ -374,6 +374,26 @@ func test_defenders():
 		for tick in 10: battle.fly_fighters()
 		check(battle.fighters.is_empty(),"fighter docks after recall or target loss")
 
+func test_station_animation():
+	var sim:=Mission.new()
+	var view:=preload("res://scripts/sector.gd").new()
+	view.sim=sim
+	var atlas:=Rect2(Vector2.ZERO,view.stations.get_size())
+	for kind in [54,55,56,57]:
+		var count:=8 if kind==54 else 3
+		var valid:=true
+		for owner in 4:
+			sim.units.clear()
+			var u:=sim.spawn(kind,owner,Vector2(359,240),"station")
+			for tick in range(count*2):
+				var tile:=view.art(u)
+				valid=valid and view.sheet_for(u)==view.stations and atlas.encloses(tile)
+				valid=valid and tile==Rect2(46*(tick%count),46*(4*owner+kind-54),46,46)
+				sim.step_units()
+			valid=valid and u.alive and u.station_frame==0
+		check(valid,"station animation %d loops twice for all owners"%kind)
+	view.free()
+
 func test_idle_turrets():
 	var sim:=Mission.new()
 	var base:=sim.find_type(53)
@@ -685,6 +705,7 @@ func _initialize():
 	test_droids()
 	test_defenders()
 	test_blockade()
+	test_station_animation()
 	test_idle_turrets()
 	test_clock()
 	test_systems()
