@@ -85,12 +85,18 @@ func advance(dt:float):
 	while fraction+0.0000001>=DT:
 		fraction-=DT
 		sim.time+=DT
+		if ended:
+			# Let the last explosion finish without resolving another hit.
+			battle.advance_effects()
+			if battle.flashes.is_empty() and not battle.destruction.active():
+				running=false
+				break
+			continue
 		sim.step_units()
 		battle.update()
 		if sim.selected.is_empty(): sim.selected.assign(sim.explorers)
 		if not opponent.alive or sim.explorers.is_empty():
 			ended=true
+			battle.shots.clear()
+			battle.repairs.clear()
 			for u in sim.explorers: u.course.clear()
-			if battle.flashes.is_empty():
-				running=false
-				break

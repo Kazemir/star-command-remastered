@@ -57,7 +57,6 @@ class Spark:
 class Flash:
 	var pos:Vector2
 	var age:=0.0
-	var destroyed:bool
 	var wave:=0
 
 var blast:=PackedInt32Array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/blast.json")))
@@ -75,6 +74,7 @@ var effects_rng:=RandomNumberGenerator.new()
 var beams:Array[Beam]=[]
 var sparks:Array[Spark]=[]
 var flashes:Array[Flash]=[]
+var destruction:=preload("destruction.gd").new()
 var targets:Dictionary={}
 # Separate pointers in DOS: current firing target and destination (+4).
 var pursuit:Dictionary={}
@@ -498,10 +498,6 @@ func hit_feedback(v:Sim.Unit):
 	if v.alive:
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 		return
-	var f:=Flash.new()
-	f.destroyed=true
-	f.pos=v.pos
-	flashes.append(f)
 	sim.sound.emit(LOSS_SOUND)
 
 # CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
@@ -526,11 +522,15 @@ func turn_head(u:Sim.Unit,goal:=-1):
 	elif goal<0 and idle_rng.randi()%100==0:
 		u.head_goal=idle_rng.randi()%16
 
-func update():
+func advance_effects():
+	destruction.advance()
 	advance_lasers()
 	for f in flashes:
 		f.age+=Sim.STEP_DT
-	flashes=flashes.filter(func(f): return f.age<(0.48 if f.destroyed else 0.2))
+	flashes=flashes.filter(func(f): return f.age<0.2)
+
+func update():
+	advance_effects()
 	for u in sim.units:
 		if not u.alive: continue
 		if u.kind==LASER:
@@ -663,11 +663,8 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 	for spark in sparks:
 		canvas.draw_texture_rect_region(SPARKS,Rect2(spark.pos-Vector2(11,11),Vector2(23,23)),
 				Rect2(spark.frame*23,spark.variant*23,23,23))
+	destruction.draw(canvas)
 	for fx in flashes:
-		if fx.wave!=0:
-			var progress:=fx.age/0.2
-			var col:=Color("65ffe1") if fx.wave<0 else Color("ffaa54")
-			canvas.draw_arc(fx.pos,absf(fx.wave)*(.35+progress),0,TAU,32,Color(col,1-progress),2)
-			continue
-		var idx:=mini(5,int(fx.age/0.08))
-		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-Vector2(23,23),Sim.SHIP),Rect2(46*idx,69,46,46))
+		var progress:=fx.age/0.2
+		var col:=Color("65ffe1") if fx.wave<0 else Color("ffaa54")
+		canvas.draw_arc(fx.pos,absf(fx.wave)*(.35+progress),0,TAU,32,Color(col,1-progress),2)

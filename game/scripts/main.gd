@@ -309,8 +309,10 @@ func _physics_process(dt):
 	if duel_view:
 		duel_view.duel.advance(dt)
 		return
-	if paused or sim.finished: return
+	if paused: return
+	if sim.finished and not sim.battle.destruction.active(): return
 	sim.tick(dt)
+	if sim.finished: sector.queue_redraw()
 
 func _process(dt):
 	if duel_view or paused or sim.finished: return

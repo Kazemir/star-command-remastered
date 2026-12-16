@@ -132,11 +132,15 @@ func _initialize():
 		d.advance(1.0)
 		check(d.sim.time==instant,"pause")
 		d.start()
+		var at_end:=-1
 		for i in 3600:
 			d.advance(Duel.DT)
+			if d.ended and at_end<0: at_end=d.battle.contacts
 			if not d.running: break
 		print("size ",size," elapsed ",d.sim.time," contacts ",d.battle.contacts," scouts ",d.sim.explorers.size()," base ",d.opponent.hp[0])
 		check(d.ended and not d.running and d.battle.shots.is_empty(),"round ends cleanly")
+		check(at_end==d.battle.contacts,"no hits during final explosion")
+		check(not d.battle.destruction.active(),"duel waits for final explosions")
 		check(d.opponent.alive==(size==1),"solo loss and group victory")
 		check(d.sim.resources.values().has(103) and d.sim.resources.values().has(106),"crystal and solinite")
 	print("Duel test failures: ",failures)

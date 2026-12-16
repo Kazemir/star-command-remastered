@@ -493,7 +493,7 @@ func _draw():
 		center(s,area,16,AMBER if left>0 else WHITE)
 	if app.paused or sim.finished:
 		buttons.clear()
-		dialog(sz)
+		if not sim.finished or not sim.battle.destruction.active(): dialog(sz)
 
 func button_at(pos:Vector2) -> String:
 	for k in buttons:

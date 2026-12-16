@@ -162,7 +162,7 @@ func _draw():
 	control("play",label,Rect2(sz.x/2-138,y+22,276,46),true)
 	center("ЛКМ по Bomb — взрыв, Matrix + ПКМ — ремонт" if duel.support else "ПКМ — движение или атака    ·    X — стоп",Rect2(0,y+77,sz.x,24),15,DIM)
 	center("2 — группа   ·   V — враг   ·   B — станции",Rect2(0,y+103,sz.x,22),14,DIM)
-	if duel.ended or (sim.time>0 and not duel.running):
+	if sim.time>0 and not duel.running:
 		var box:=Rect2(sz.x*.5-200,origin.y+28,400,60)
 		panel(box,BG,CYAN)
 		var message:="Победа   ·   Противник уничтожен" if not duel.opponent.alive else "Поражение   ·   Флот потерян"

@@ -71,7 +71,43 @@ func test_demolition():
 	check(not school.alive and school not in sim.units and school not in sim.schools and sim.selected.is_empty(),"one click removes academy and stops training")
 	sim.destroy(base)
 	check(not base.alive and sim.owned(73)==null and sim.charge_period()==37,"remove unselected base and recalculate production")
-	check(sim.battle.flashes.size()==2 and sim.battle.flashes.back().destroyed,"demolition explosions")
+	var fx=sim.battle.destruction
+	check(fx.blasts.size()==24 and fx.fragments.size()==72,"demolition of academy and main base")
+	check(fx.fragments[0].pos==school.pos-Vector2(11,0),"academy debris anchor")
+	for i in range(8,24,4):
+		var b=fx.blasts[i]
+		check(b.effect==119 and b.delay in [0,1] and b.frame>=1 and b.frame<=7,"secondary base fireball %d"%i)
+
+func test_destruction():
+	var sim:=Mission.new()
+	var fx=sim.battle.destruction
+	fx.rng.seed=1234
+	var damage:=PackedInt32Array([200,0,0,0,0,0,0,0])
+	sim.resolve_effect(sim.find_type(44),damage,0)
+	check(not fx.active(),"no ship explosion on solinite")
+	var droid:=sim.spawn(42,0,Vector2(400,200),"")
+	sim.resolve_effect(droid,damage,1)
+	check(fx.fragments.is_empty() and fx.blasts.size()==1 and fx.blasts[0].effect==120,"droid single small blast")
+	for i in 12: fx.advance()
+	check(fx.blasts[0].frame==13,"last visible explosion frame")
+	fx.advance()
+	check(not fx.active(),"droid blast expires")
+	var carrier:=sim.spawn(40,2,Vector2(600,280),"")
+	var state:=sim.rng.state
+	fx.spawn(carrier.kind,carrier.owner,carrier.bounds)
+	check(sim.rng.state==state and fx.blasts.size()==4 and fx.fragments.size()==12,"carrier explosion without combat RNG changes")
+	check(fx.blasts[0].pos==carrier.pos-Vector2(32,32) and fx.fragments.all(func(f): return f.row>=12 and f.row<18),"carrier centre and debris colour")
+	for i in 4:
+		var b=fx.blasts[i]
+		check(b.effect==[119,118,120,121][i] and b.delay>=i*2 and b.delay<=i*4,"DOS explosion order and delay %d"%i)
+	for i in 25: fx.advance()
+	check(not fx.active(),"last delayed blast expires")
+	sim.resolve_effect(sim.mother,damage,1)
+	var before:=sim.time
+	sim.tick(0.1)
+	check(sim.finished and fx.active() and fx.blasts[0].frame==3,"flagship explosion continues after defeat")
+	sim.tick(2.0)
+	check(not fx.active() and sim.time==before,"defeat animation finishes without advancing gameplay")
 
 func test_salvage():
 	var sim:=Mission.new()
@@ -882,6 +918,7 @@ func test_solinite():
 
 func _initialize():
 	test_demolition()
+	test_destruction()
 	test_salvage()
 	test_production()
 	test_terran_orders()

@@ -895,6 +895,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	explorers.erase(victim)
 	schools.erase(victim)
 	if not victim.alive:
+		battle.destruction.spawn(victim.kind,victim.owner,victim.bounds)
 		units.erase(victim)
 		if victim.kind==PACK:
 			scatter(victim.pos)
@@ -926,13 +927,16 @@ func step_units():
 		if u.navigating: move_ship(u)
 
 func tick(dt:float):
-	if finished: return
+	if finished and not battle.destruction.active(): return
 	step_fraction+=dt*STEP_HZ
 	var steps:=floori(step_fraction+0.000001)
 	step_fraction-=steps
 	for i in steps:
-		if finished: break
-		step_mission()
+		if finished:
+			if not battle.destruction.active(): break
+			battle.advance_effects()
+		else:
+			step_mission()
 
 func step_mission():
 	time+=STEP_DT

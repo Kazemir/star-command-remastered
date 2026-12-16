@@ -58,8 +58,7 @@ def combat_sheet():
                                    (650591,23,9,161),
                                    (655352,23,9,184),(664874,23,9,207),
                                    (585524,23,9,230),(599807,23,9,253),
-                                   (617793,23,16,276),(632605,23,9,299),
-                                   (923555,23,4,46),(965898,46,6,69)]:
+                                   (617793,23,16,276),(632605,23,9,299)]:
         for i in range(count):
             for row in range(size):
                 start = offset + (i*size+size-1-row)*size
@@ -80,6 +79,11 @@ def combat_sheet():
                 pixels.append(line)
         return pixels
 
+    # CD 0x166C..0x1764, effects 118..121. The small pair follows
+    # the large pair. Debris 59..88 has six strips per player colour.
+    write_atlas("explosions.png", strips(1829792,64,14,range(2)), palette)
+    write_atlas("explosions-small.png", strips(1944480,46,14,range(2)), palette)
+    write_atlas("debris.png", strips(669635,23,16,range(30)), palette)
     variants = [4*c+v for c in range(5) for v in range(3)]
     write_atlas("sparks.png", strips(923555,23,4,variants), palette)
     write_atlas("waves.png", strips(1440746,46,8,range(6)), palette)
