@@ -228,6 +228,27 @@ for speed, heading, side, expected in [(2,4,8,(19,138,2)),(3,12,0,(13,-135,-5)),
     assert (tick,get(impact+0x28),get(impact+0x2c)) == expected
 print("Guided flight: 16 vectors, sector boundaries and three trajectories OK")
 
+# Shuttle 33, fixed resource then a live mothership target.
+sx=sy=heading=0
+side=4
+put(target+0x10,1)
+put(target+0x24,-12,12)
+for inbound in (False,True):
+    put(impact,target if inbound else 0)
+    put(impact+0x1c,33,1)
+    put(impact+0x28,sx,sy,120,0,1,heading,0,side,3,4)
+    put(impact+0x78,0)
+    for tick in range(1,180):
+        draw=tick%5
+        put(stack,0x320000)
+        run(0x1e8bd,0x320000,eax=world,edx=impact)
+        if get(impact+0x78): break
+    sx,sy,heading,side=[get(impact+i) for i in (0x28,0x2c,0x3c,0x44)]
+    expected=(32,6,2,12,12) if inbound else (29,112,-3,4,4)
+    assert (tick,sx,sy,heading,side)==expected
+    side=(heading+8)%16
+print("CD shuttle: outbound 29 ticks, inbound 32 ticks with controlled turns")
+
 # Standard game speed and hull updates. Stop before the real wait.
 put(0xfe14,1,1)
 run(0x315a8,0x31618)
@@ -515,15 +536,15 @@ for draw in range(16):
         run(0x880a,0x8afd,esi=ship,ebp=world)
     assert frames==(list(range(draw,16,2))+list(range(0,16,2))*3)[:24]
 
-# 117 advances every tick. 112 uses its own rate divisor.
+# Resource effects 100..112 use a per-instance divisor, 117 advances every tick.
 put(world+0xc,0x270000)
 put(stack+4,stack+64,stack+68)
-for kind,period in [(117,1),(112,1),(112,2)]:
+for kind,period in [(117,1)]+[(k,p) for k in range(100,113) for p in (1,2)]:
     put(impact+8,kind)
     put(impact+0x20,0)
     put(impact+0x34,period)
     for tick in range(1,33):
         put(0xfe08,tick)
         run(0x1f73a,0x1f7d4,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
-        assert get(impact+0x20)==(tick//period)%16
-print("CD solinite: 16 pack phases, even cycle of 8 ticks, pickup cycles of 16 or 32 ticks")
+        assert get(impact+0x20)==(tick//period)%(8 if 106<=kind<=111 else 16)
+print("CD pack and resource cycles: 100..112 and 117 OK")

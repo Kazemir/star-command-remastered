@@ -14,6 +14,21 @@ class FlightProbe extends Duel.Combat:
 func test_guidance():
 	var d:=Duel.new()
 	var probe:=FlightProbe.new(d.sim)
+	# Same controlled turns as the two CD legs in tools/probe_combat.py.
+	var craft:=Duel.Combat.Sim.Shuttle.new()
+	craft.speed=1
+	craft.secondary=4
+	for inbound in [false,true]:
+		var goal:=Vector2.ZERO if inbound else Vector2(120,0)
+		var tick:=0
+		while tick<180:
+			tick+=1
+			probe.draw=tick%5
+			if probe.guide_to(craft,goal): break
+		var expected:=[32,Vector2(6,2),12,12] if inbound else [29,Vector2(112,-3),4,4]
+		check([tick,craft.pos,craft.primary,craft.secondary]==expected,"DOS shuttle leg %s"%str(expected))
+		craft.secondary=(craft.primary+8)%16
+		craft.locked=false
 	for sample in [[2,4,8,19,138,2],[3,12,0,13,-135,-5],[3,12,8,13,-135,7]]:
 		var shot:=Duel.Combat.Shot.new()
 		shot.speed=sample[0]
@@ -144,6 +159,7 @@ func _initialize():
 		check(at_end==d.battle.contacts,"no hits during final explosion")
 		check(not d.battle.destruction.active(),"duel waits for final explosions")
 		check(d.opponent.alive==(size==1),"solo loss and group victory")
-		check(d.sim.resources.values().has(103) and d.sim.resources.values().has(106),"crystal and solinite")
+		var codes:=d.sim.resources.values().map(func(item): return item.code)
+		check(codes.has(103) and codes.has(106),"crystal and solinite")
 	print("Duel test failures: ",failures)
 	quit(failures)

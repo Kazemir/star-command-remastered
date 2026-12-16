@@ -239,8 +239,9 @@ func selected_panel(y:float):
 	elif u.kind==34: status="ПКМ · Починить"
 	elif u.kind==35: status="ПКМ · Обменять"
 	elif u.kind>=50: status="Ctrl + ЛКМ · Снести"
-	elif u==sim.mother and sim.sample!=Vector2.ZERO:
-		status="Возврат с грузом" if sim.cargo else "Сбор ресурсов"
+	elif u==sim.mother and (sim.bay_goal==Sim.BAY_LAUNCH or not sim.shuttles.is_empty()):
+		status="Возврат с грузом" if not sim.shuttles.is_empty() and sim.shuttles[0].cargo else "Сбор ресурсов"
+		if sim.shuttles.size()>1: status="Шаттлов в полёте — %d"%sim.shuttles.size()
 	if u.threshold>0:
 		var rank:String=RANKS[u.level-1]
 		if u.level<Sim.State.MAX_LEVEL:

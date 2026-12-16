@@ -124,12 +124,16 @@ var mother: Unit
 var finished:bool:
 	get: return (mother!=null and not mother.alive)
 var academy: Unit
-var resources := {}
-# Wreck pickups keep their DOS quantity until delivery, even in transit.
-var salvage_amounts:Dictionary[Vector2,int]={}
-# Effect 112 (wreck salvage) chooses a divisor of 1 or 2. Effect 117
-# (shattered packs) always advances every tick, including on the shuttle.
-var solinite_period:Dictionary[Vector2,int]={}
+# Retain the size and animation clock of a pickup while it is in transit.
+class Deposit:
+	var code:int
+	var quantity:int
+	var period:int
+	var phase:int
+	var fragment:bool:
+		get: return code==106 and quantity==3 # CD effect 117
+
+var resources:Dictionary[Vector2,Deposit]={}
 var mineral_rng:=RandomNumberGenerator.new()
 var time := 0.0
 const Research = preload("research.gd")
@@ -165,19 +169,26 @@ var charge_ticks:=0
 var last_built:Unit
 var crystals: int:
 	get: return stock[103]
-var fragments := {}
-enum Flight { IDLE, OPENING, OUTBOUND, RETURNING, DOCKING }
-var flight := Flight.IDLE
 const BAY_LAUNCH:=7
 const BAY_FULL:=15
 var bay_frame:=0
 var bay_goal:=0
-var cargo := 0
-var shuttle_angle := 0.0
-var launch_pos := Vector2.ZERO
-var shuttle := Vector2.ZERO
-var flight_time := 0.0
-var sample := Vector2.ZERO
+
+class Guided:
+	var pos:Vector2
+	var direction:Vector2
+	var primary:int
+	var secondary:int
+	var speed:int
+	var locked:=false
+
+class Shuttle extends Guided:
+	var sample:Vector2
+	var cargo:Deposit
+	var cargo_offset:Vector2
+
+var shuttles:Array[Shuttle]=[]
+
 func _init():
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
 	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/ship_stats.json"))
@@ -200,7 +211,12 @@ func _init():
 		if int(r[2])==107:
 			spawn(PACK,-1,pos+nav.offset,"Скопление солинита")
 		else:
-			resources[pos+Vector2(12,12)]=int(r[2])
+			# CD 0x286A5..0x28784, jitter within the cell and pick a size.
+			var jitter:=Vector2(mineral_rng.randi_range(-6,5),mineral_rng.randi_range(-6,5))
+			var point:=pos+Vector2(11,13)+jitter
+			var code:=int(r[2])
+			var quantity:=3 if code==106 else mineral_rng.randi_range(1,3)
+			add_deposit(point,code,quantity,mineral_rng.randi_range(0,7))
 	for o in data.objects:
 		var u := spawn(int(o.type), int(o.owner), Vector2(o.x,o.y)*CELL, o.name, o.raw)
 		# DOS anchors the left edge at the column and the bottom at row*24+23.
@@ -746,11 +762,9 @@ func transfer(portal:Unit,u:Unit) -> bool:
 	u.moving=false
 	u.waiting=0
 	if u==mother:
-		if cargo: resources[sample]=cargo
-		cargo=0
-		sample=Vector2.ZERO
-		flight=Flight.IDLE
-		flight_time=0
+		for craft in shuttles:
+			if craft.cargo: resources[craft.sample]=craft.cargo
+		shuttles.clear()
 	var departure:=u.bounds
 	u.pos=dest
 	battle.show_transfer(departure,u.bounds)
@@ -918,7 +932,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		else:
 			drop_salvage(victim)
 		if victim==mother:
-			flight=Flight.IDLE
+			shuttles.clear()
 			selected.clear()
 			sound.emit(3)
 	elif victim.mobile and victim.kind in [0,33]:
@@ -942,7 +956,7 @@ func step_units():
 		# CD 0x8C97: advance once per tick, independent of charge and targeting.
 		if u.kind in STATION_FRAMES:
 			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]
-		if u.readiness<State.READY: u.recharge(rng.randi())
+		if u!=mother and u.readiness<State.READY: u.recharge(rng.randi())
 		if u.navigating: move_ship(u)
 
 func tick(dt:float):
@@ -964,24 +978,30 @@ func step_mission():
 	if battle:
 		battle.update()
 		if finished: return
-	mine(STEP_DT)
+	mine()
 	train()
 
 func free_pickup(point:Vector2) -> Vector2:
-	while resources.has(point) or point==sample:
+	while resources.has(point) or shuttles.any(func(craft:Shuttle): return craft.sample==point):
 		point.x+=1
 	return point
 
 func drop_item(point:Vector2,code:int,quantity:int):
-	var p:=free_pickup(point)
-	resources[p]=code
-	salvage_amounts[p]=quantity
-	if code==106: solinite_period[p]=mineral_rng.randi_range(1,2)
+	add_deposit(free_pickup(point),code,quantity,0)
 
-func solinite_frame(point:Vector2) -> int:
-	var period:int=solinite_period.get(point,1)
+func add_deposit(point:Vector2,code:int,quantity:int,phase:int):
+	var entry:=Deposit.new()
+	entry.code=code
+	entry.quantity=quantity
+	entry.period=1 if entry.fragment else mineral_rng.randi_range(1,2)
+	# CD 0x1FC9E and 0x1FB82 advance on global ticks divisible by the period.
+	entry.phase=phase-floori(roundi(time*STEP_HZ)/float(entry.period))
+	resources[point]=entry
+
+func resource_frame(entry:Deposit) -> int:
 	var tick:=roundi(time*STEP_HZ)
-	return (absi(hash(point))+floori(float(tick)/period))%16
+	var frame:=entry.phase+floori(float(tick)/entry.period)
+	return posmod(frame,8 if entry.code in [104,105] else 16)
 
 # CD 0x14551 dispatches by hull class, independently of who destroyed it.
 func drop_salvage(u:Unit):
@@ -998,24 +1018,10 @@ func drop_salvage(u:Unit):
 	drop_item(u.pos+spread,MATERIALS[1+race],1)
 
 func scatter(origin:Vector2):
-	# CD 0x14499 produces fifteen type-117 pickups per pack.
+	# 0x1449A..0x1453D creates 15 immediately available type-117 pickups.
 	for i in 15:
-		var ray:=Vector2.from_angle(i*2.4+packs)*float(34+(i*43)%109)
-		var p:=free_pickup((origin+ray).round())
-		fragments[p]=origin
-		resources[p]=106
-
-# CD 0x15C1F, entries 100..111 credit the size variant, 117 credits three.
-func amount(code:int,point:Vector2) -> int:
-	if salvage_amounts.has(point): return salvage_amounts[point]
-	return 3 if code==106 else 1+absi(hash(point))%3
-
-func deliver():
-	stock[cargo]+=amount(cargo,sample)
-	salvage_amounts.erase(sample)
-	solinite_period.erase(sample)
-	cargo=0
-	sound.emit(4)
+		var offset:=Vector2(mineral_rng.randi_range(-100,99),mineral_rng.randi_range(-100,99))
+		add_deposit(free_pickup(origin+offset),106,3,mineral_rng.randi_range(0,15))
 
 # CD 0x89BF: production and the shuttle share a single target (+0xB4).
 # Each simulation tick moves the current frame (+0xAC) one step toward it.
@@ -1023,63 +1029,67 @@ func advance_bay():
 	bay_frame+=signi(bay_goal-bay_frame)
 	if bay_frame==bay_goal: bay_goal=0
 
-func mine(dt:float):
+func mine():
 	advance_bay()
-	for p:Vector2 in fragments.keys():
-		fragments[p]=fragments[p].move_toward(p,dt*165)
-		if fragments[p]==p: fragments.erase(p)
-	flight_time+=dt
-	match flight:
-		Flight.IDLE:
-			if flight_time<0 or mother.readiness<State.READY: return
-			var best:=float(8*CELL)
-			for p:Vector2 in resources:
-				if p in fragments: continue
-				var d:=mother.pos.distance_to(p)
-				if d<best:
-					best=d
-					sample=p
-			if sample==Vector2.ZERO or not mother.spend_charge(): return
-			bay_goal=BAY_LAUNCH
-			flight=Flight.OPENING
-			flight_time=0
-		Flight.OPENING:
-			# 0xDC88 requests frame 7 until the shuttle can launch.
-			if bay_frame!=BAY_LAUNCH:
-				bay_goal=BAY_LAUNCH
-			else:
-				bay_goal=0
-				launch_pos=mother.pos
-				shuttle=launch_pos
-				flight_time=0
-				flight=Flight.OUTBOUND
-		Flight.OUTBOUND:
-			var travel:=maxf(0.35,launch_pos.distance_to(sample)/100)
-			var k:=minf(1,flight_time/travel)
-			var bend:=(sample-launch_pos).orthogonal()*0.43
-			var next:=launch_pos.lerp(sample,k)+bend*4*k*(1-k)
-			shuttle_angle=shuttle.angle_to_point(next)
-			shuttle=next
-			if k>=1:
-				cargo=resources[sample]
-				resources.erase(sample)
-				flight=Flight.RETURNING
-				flight_time=0
-		Flight.RETURNING:
-			var delta:=(shuttle-mother.pos).abs()
-			var dist:=delta.length()
-			# 0x1EA58 uses the larger axis distance, strictly below 50.
-			if maxf(delta.x,delta.y)<50: bay_goal=BAY_FULL
-			var dir:=shuttle.direction_to(mother.pos).rotated(-0.65*minf(1,dist/90))
-			shuttle_angle=dir.angle()
-			if dist<=maxf(3,dt*145):
-				deliver()
-				sample=Vector2.ZERO
-				flight=Flight.DOCKING
-				flight_time=0
-			else:
-				shuttle+=dir*dt*145
-		Flight.DOCKING:
-			if bay_frame==0:
-				flight=Flight.IDLE
-				flight_time=-1.6
+	try_launch()
+	if mother.readiness<State.READY: mother.recharge(rng.randi())
+	var active:Array[Shuttle]=[]
+	for craft in shuttles:
+		if craft.cargo:
+			var distance:=anchor_distance(craft.pos)
+			if distance>0 and distance<50: bay_goal=BAY_FULL
+			if battle.guide_to(craft,mother.pos,mineral_rng):
+				bay_goal=BAY_FULL
+				# CD 0x15C1F credits the size variant on delivery.
+				stock[craft.cargo.code]+=craft.cargo.quantity
+				sound.emit(4)
+				continue
+		elif battle.guide_to(craft,craft.sample,mineral_rng):
+			collect_nearby(craft)
+			if not craft.cargo: continue
+		active.append(craft)
+	shuttles=active
+
+# CD 0xC953 compares lower-left anchors of 46x46 and 23x23 sprites.
+func anchor_distance(point:Vector2) -> float:
+	var delta:=(point-mother.pos+Vector2(12,-12)).abs()
+	return maxf(delta.x,delta.y)
+
+# CD 0xDBF0..0xDD45 rescans while opening and charges only at frame 7.
+func try_launch():
+	if mother.readiness<State.READY: return
+	var best:=float(mother.stats[10])
+	var sample:=Vector2.INF
+	for p:Vector2 in resources:
+		var distance:=anchor_distance(p)
+		if distance>=mother.stats[10]: continue
+		# Each eligible item requests 7. Only a new nearest item clears it.
+		bay_goal=BAY_LAUNCH
+		if distance<=best:
+			if bay_frame==BAY_LAUNCH: bay_goal=0
+			best=distance
+			sample=p
+	if sample==Vector2.INF:
+		if bay_goal==BAY_LAUNCH: bay_goal=0
+		return
+	if bay_frame!=BAY_LAUNCH or not mother.spend_charge(): return
+	var shuttle:=Shuttle.new()
+	shuttle.sample=sample
+	shuttle.pos=mother.pos
+	shuttle.speed=1
+	shuttle.primary=posmod(roundi(mother.heading*8/PI),16)
+	shuttle.secondary=(shuttle.primary+4)%16
+	shuttles.append(shuttle)
+
+# CD 0x15982 searches the list again at the actual point of arrival.
+func collect_nearby(shuttle:Shuttle):
+	for point:Vector2 in resources:
+		var delta:=(point-shuttle.pos).abs()
+		if maxf(delta.x,delta.y)>=20 or delta==Vector2.ZERO: continue
+		shuttle.sample=point
+		shuttle.cargo=resources[point]
+		resources.erase(point)
+		shuttle.cargo_offset=point-shuttle.pos
+		shuttle.secondary=(shuttle.primary+8)%16
+		shuttle.locked=false
+		return

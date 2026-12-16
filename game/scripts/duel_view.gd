@@ -93,8 +93,8 @@ func draw_field():
 	draw_rect(field,Color("07172050"))
 	draw_rect(field,LINE,false,1)
 	for p:Vector2 in sim.resources:
-		var tick:=sim.solinite_frame(p) if sim.resources[p]==106 else int(sim.time*14)
-		var frame:Rect2=app.sector.mineral_frame(sim.resources[p],0,tick)
+		var entry:Sim.Deposit=sim.resources[p]
+		var frame:Rect2=app.sector.mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
 		draw_texture_rect_region(app.sector.minerals,Rect2(p-Vector2(11,11),Vector2(23,23)),frame)
 	for u in sim.units:
 		var col:=CYAN if u.owner==0 else END

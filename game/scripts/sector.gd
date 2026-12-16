@@ -183,25 +183,23 @@ func mineral_frame(code:int, variant:int, tick:int) -> Rect2:
 		106: index=144+tick%16
 	return Rect2(index%16*23,floori(index/16.0)*23,23,23)
 
-func draw_resources():
-	var tick:=int(sim.time*10)
-	for p:Vector2 in sim.resources:
-		var code:int=sim.resources[p]
-		var frame:=sim.solinite_frame(p) if code==106 else absi(hash(p))%48+tick
-		var pos:Vector2=sim.fragments.get(p,p)
-		var src:=mineral_frame(code,sim.amount(code,p)-1,frame)
-		draw_texture_rect_region(minerals,Rect2(pos-Vector2(12,12),src.size),src)
+func draw_mineral(entry:Sim.Deposit,pos:Vector2):
+	var src:=mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
+	draw_texture_rect_region(minerals,Rect2(pos-Vector2(11,11),src.size),src)
 
-func draw_shuttle():
-	var angle:=wrapf(sim.shuttle_angle+PI/2,-PI,PI)
-	var frame:=roundi(absf(angle)*8/PI)
-	draw_set_transform(sim.shuttle,0,Vector2(-1 if angle<0 else 1,1))
+func draw_resources():
+	for p:Vector2 in sim.resources:
+		draw_mineral(sim.resources[p],p)
+
+func draw_shuttle(craft:Sim.Shuttle):
+	if craft.cargo and not craft.cargo.fragment:
+		draw_mineral(craft.cargo,craft.pos+craft.cargo_offset)
+	var frame:=mini(craft.primary,16-craft.primary)
+	draw_set_transform(craft.pos,0,Vector2(-1 if craft.primary>8 else 1,1))
 	draw_texture_rect_region(shuttle_sprite,Rect2(-11,-11,23,23),Rect2(frame*23,0,23,23))
 	draw_set_transform(Vector2.ZERO)
-	if sim.cargo:
-		var cargo_frame:=sim.solinite_frame(sim.sample) if sim.cargo==106 else int(sim.time*10)
-		var src:=mineral_frame(sim.cargo,sim.amount(sim.cargo,sim.sample)-1,cargo_frame)
-		draw_texture_rect_region(minerals,Rect2(sim.shuttle-Vector2(12,12)-Vector2.from_angle(sim.shuttle_angle)*9,src.size),src)
+	if craft.cargo and craft.cargo.fragment:
+		draw_mineral(craft.cargo,craft.pos+craft.cargo_offset)
 
 func _draw():
 	if not sim: return
@@ -216,7 +214,7 @@ func _draw():
 			var tint:=Color("65ffe1") if u.owner==0 else Color("ff856f")
 			draw_rect(bar,Color("ffc071") if u.kind==Sim.PACK else tint)
 	if sim.battle: sim.battle.draw_effects(self,effects,Vector2.ZERO,1.0)
-	if sim.flight in [Sim.Flight.OUTBOUND,Sim.Flight.RETURNING]: draw_shuttle()
+	for craft in sim.shuttles: draw_shuttle(craft)
 	for u in sim.selected: draw_selection(u.bounds)
 	for n in range(pulses.size()-1,-1,-1):
 		var pulse: Array = pulses[n]

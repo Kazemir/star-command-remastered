@@ -21,15 +21,9 @@ const FIGHTER_SHOT_ROW:={7:230,18:253,29:276,40:299,56:207}
 const HIT_SOUND:=13
 const LOSS_SOUND:=16
 
-class Shot:
+class Shot extends Sim.Guided:
 	var source:Sim.Unit
 	var target:Sim.Unit
-	var pos:Vector2
-	var direction:Vector2
-	var primary:int
-	var secondary:int
-	var speed:int
-	var locked:=false
 	var endpoint:Vector2
 	var remaining:=0
 	var age:=0.0
@@ -626,21 +620,25 @@ static func step_vector(n:int) -> Vector2:
 func turn_draw() -> int:
 	return sim.rng.randi()
 
-func steer(n:int,goal:int,period:int) -> int:
-	if n==goal or (period>1 and turn_draw()%period!=0): return n
+func steer(n:int,goal:int,period:int,source:RandomNumberGenerator=null) -> int:
+	if n==goal: return n
+	if period>1 and (source.randi() if source else turn_draw())%period!=0: return n
 	return posmod(n+(1 if posmod(goal-n,16)<=8 else -1),16)
 
 # Guided mode 1, 0x1E8BD. Both headings contribute to the displacement.
 func guide(s:Shot) -> bool:
-	var delta:=(s.target.pos-s.pos).abs()
-	if maxf(delta.x,delta.y)<50: s.locked=true
-	var goal:=sector(s.target.pos-s.pos)
-	for i in 2: s.primary=steer(s.primary,goal,1 if s.locked else 3)
-	s.secondary=steer(s.secondary,s.primary,1 if s.locked else 4)
+	return guide_to(s,s.target.pos)
+
+func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null) -> bool:
+	var delta:=(destination-s.pos).abs()
+	if delta!=Vector2.ZERO and maxf(delta.x,delta.y)<50: s.locked=true
+	var goal:=sector(destination-s.pos)
+	for i in 2: s.primary=steer(s.primary,goal,1 if s.locked else 3,source)
+	s.secondary=steer(s.secondary,s.primary,1 if s.locked else 4,source)
 	s.direction=step_vector(s.primary)
 	s.pos+=(s.direction+step_vector(s.secondary))*s.speed
-	delta=(s.target.pos-s.pos).abs()
-	return maxf(delta.x,delta.y)<10
+	delta=(destination-s.pos).abs()
+	return delta!=Vector2.ZERO and maxf(delta.x,delta.y)<10
 
 func fly():
 	fly_repairs()

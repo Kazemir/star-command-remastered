@@ -111,22 +111,24 @@ func test_destruction():
 
 func test_salvage():
 	var sim:=Mission.new()
+	sim.mineral_rng.seed=99
+	sim.rng.seed=1234
 	sim.resources.clear()
 	var stock:=sim.stock.duplicate()
 	sim.destroy(sim.academy)
 	check(sim.stock==stock and sim.resources.size()==2,"demolition leaves two pickups without refund")
 	for i in 400:
 		sim.step_units()
-		sim.mine(Mission.STEP_DT)
-		if sim.cargo!=0: break
-	check(sim.cargo!=0 and sim.stock==stock,"salvage in flight is not spendable")
+		sim.mine()
+		if not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null: break
+	check(not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null and sim.stock==stock,"salvage in flight is not spendable")
 	for i in 400:
 		sim.step_units()
-		sim.mine(Mission.STEP_DT)
-		if sim.resources.is_empty() and not sim.cargo: break
+		sim.mine()
+		if sim.resources.is_empty() and sim.shuttles.is_empty(): break
 	stock[106]+=2
 	stock[103]+=1
-	check(sim.stock==stock and sim.salvage_amounts.is_empty(),"academy delivery gives two solinite and one crystal")
+	check(sim.stock==stock and sim.resources.is_empty() and sim.shuttles.is_empty(),"academy delivery gives two solinite and one crystal")
 	var totals:={}
 	for kind in [54,51,52,53,33,20,6]:
 		var u:=sim.find_type(kind)
@@ -135,8 +137,8 @@ func test_salvage():
 		var expected:=0 if kind==20 else (25 if kind==6 else 2)
 		check(sim.resources.size()==before+expected,"combat pickup count %d"%kind)
 	for point in sim.resources:
-		var code:int=sim.resources[point]
-		totals[code]=totals.get(code,0)+sim.amount(code,point)
+		var code:int=sim.resources[point].code
+		totals[code]=totals.get(code,0)+sim.resources[point].quantity
 	check(totals=={106:20,104:16,102:16,105:16,103:17},"race-specific wrecks and flagship amounts")
 	check(sim.stock==stock,"combat never credits stock immediately")
 
@@ -165,22 +167,76 @@ func test_paths():
 
 func test_harvest():
 	var sim:=Mission.new()
+	sim.mineral_rng.seed=1234
 	for code in range(102,107):
 		var before:int=sim.stock[code]
 		var point:=sim.mother.pos+Vector2(120,0)
 		sim.resources.clear()
-		sim.resources[point]=code
-		for i in 360:
+		var quantity:=3 if code==106 else 2
+		sim.add_deposit(point,code,quantity,5)
+		var item:=sim.resources[point]
+		for i in 600:
 			sim.tick(1.0/60)
-			if sim.cargo!=0: break
-		check(sim.cargo==code and not sim.resources.has(point) and sim.stock[code]==before,"pickup %d before credit"%code)
+			if not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null: break
+		check(not sim.shuttles.is_empty() and sim.shuttles[0].cargo==item and not sim.resources.has(point) and sim.stock[code]==before,"pickup %d before credit"%code)
 		sim.mother.pos+=Vector2(0,-24)
-		for i in 240: sim.tick(1.0/60)
-		check(sim.cargo==0 and sim.stock[code]==before+sim.amount(code,point) and sim.bay_frame==0,"delivery %d follows mothership"%code)
+		for i in 480: sim.tick(1.0/60)
+		check(sim.shuttles.is_empty() and sim.stock[code]==before+quantity and sim.bay_frame==0,"delivery %d follows mothership"%code)
 	var pack:=sim.find_type(Mission.PACK)
 	sim.mother.pos=pack.pos+Vector2.LEFT*72
 	for i in 240: sim.tick(1.0/60)
-	check(sim.sample==Vector2.ZERO and pack.alive and sim.resources.is_empty(),"shuttle ignores intact packs")
+	check(sim.shuttles.is_empty() and pack.alive and sim.resources.is_empty(),"shuttle ignores intact packs")
+
+func test_launch_interval():
+	var sim:=Mission.new()
+	sim.resources.clear()
+	sim.mineral_rng.seed=91
+	sim.mother.readiness=10
+	sim.drop_item(sim.mother.pos+Vector2(64,0),103,1)
+	sim.drop_item(sim.mother.pos+Vector2(96,0),103,3)
+	var launches:=[]
+	for tick in range(1,180):
+		sim.mine()
+		if sim.mother.readiness==-149: launches.append(tick)
+	check(launches==[8,175],"167 ticks between launches including recharge and bay opening")
+
+func test_shuttle_rules():
+	var sim:=Mission.new()
+	sim.resources.clear()
+	sim.mineral_rng.seed=123
+	sim.mother.readiness=10
+	var base:=sim.mother.pos
+	sim.drop_item(base+Vector2(138,0),103,1)
+	sim.mine()
+	check(sim.bay_goal==0,"150 pixels between lower-left anchors is out of range")
+	var point:=base+Vector2(137,161)
+	sim.drop_item(point,102,2)
+	sim.mine()
+	check(sim.bay_goal==7,"diagonal at 149 pixels is in range")
+	sim.mother.pos-=Vector2(1,1)
+	sim.mine()
+	check(sim.bay_goal==0 and sim.mother.readiness==10,"moving out of range cancels opening for free")
+	sim.mother.pos=base
+	sim.mother.heading=PI/2
+	sim.bay_frame=7
+	sim.try_launch()
+	var craft:=sim.shuttles[0]
+	check(craft.sample==point and craft.primary==4 and craft.secondary==8 and sim.mother.readiness==-150,"launch uses flagship facing and spends charge")
+	craft.pos=point-Vector2(20,0)
+	sim.collect_nearby(craft)
+	check(not craft.cargo,"pickup excludes 20 pixels")
+	craft.pos+=Vector2.RIGHT
+	sim.collect_nearby(craft)
+	check(craft.cargo.code==102 and craft.cargo_offset==Vector2(19,0) and craft.secondary==12,"pickup preserves offset and sets opposite heading")
+	var before:=sim.stock.duplicate()
+	sim.mother.readiness=10
+	sim.drop_item(base+Vector2(110,0),104,1)
+	sim.try_launch()
+	check(sim.shuttles.size()==2,"a charged flagship launches during a long return")
+	for i in 150: sim.mine()
+	before[102]+=2
+	before[104]+=1
+	check(sim.stock==before and sim.shuttles.is_empty(),"overlapping flights credit each cargo once")
 
 func test_academy():
 	var sim:=Mission.new()
@@ -229,11 +285,11 @@ func test_systems():
 	check(mother.hp==PackedInt32Array([88,50,0,90]) and mother.maximum[0]==98,"flagship takes independent subsystem damage")
 	check(mother.speed==20 and mother.divisor(2)==14,"engine and Tech penalties")
 	mother.readiness=0
-	sim.mine(0.5)
-	check(sim.flight==Mission.Flight.IDLE,"shuttle waits for Tech readiness")
+	sim.mine()
+	check(sim.shuttles.is_empty(),"shuttle waits for Tech readiness")
 	mother.readiness=10
-	sim.mine(0.5)
-	check(sim.flight==Mission.Flight.OPENING and mother.readiness==-150,"launch consumes flagship charge")
+	sim.mine()
+	check(sim.bay_goal==Mission.BAY_LAUNCH and sim.shuttles.is_empty() and mother.readiness==10,"opening preserves flagship charge")
 	sim.tick(0.25)
 	check(sim.terran.waves==1,"research still progresses with damaged Tech")
 	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,4,0,0,0]))
@@ -749,7 +805,7 @@ func test_build_bay():
 	for tick in range(1,31):
 		sim.tick(Mission.STEP_DT)
 		frames=frames and sim.bay_frame==15-absi(15-tick)
-	check(frames and sim.flight==Mission.Flight.IDLE and sim.bay_goal==0,"build animation 0..15..0 without shuttle")
+	check(frames and sim.shuttles.is_empty() and sim.bay_goal==0,"build animation 0..15..0 without shuttle")
 	sim.production=15
 	check(not sim.build(57,sim.mother.pos) and sim.bay_goal==0,"blocked placement leaves bay closed")
 	check(sim.build(57,Vector2(407,336)) and sim.bay_goal==15,"Missile Base opens bay")
@@ -760,16 +816,17 @@ func test_build_bay():
 	check(sim.bay_frame==10,"repeat order reverses closing direction")
 	sim.tick(1.0)
 	sim.mother.readiness=Mission.State.READY
-	sim.resources[sim.mother.pos+Vector2(144,0)]=106
+	sim.mineral_rng.seed=17
+	sim.drop_item(sim.mother.pos+Vector2(132,0),106,3)
 	sim.tick(8*Mission.STEP_DT)
-	check(sim.flight==Mission.Flight.OUTBOUND and sim.bay_frame==7,"shuttle launches at frame 7")
+	check(sim.shuttles.size()==1 and not sim.shuttles[0].cargo and sim.bay_frame==7,"shuttle launches at frame 7")
 	sim.production=15
 	check(sim.build(49),"build while shuttle is away")
 	sim.tick(8*Mission.STEP_DT)
-	check(sim.flight==Mission.Flight.OUTBOUND and sim.bay_frame==15,"outbound shuttle does not erase build animation")
+	check(sim.shuttles.size()==1 and not sim.shuttles[0].cargo and sim.bay_frame==15,"outbound shuttle does not erase build animation")
 	var stock:int=sim.stock[106]
 	sim.tick(6.0)
-	check(sim.flight==Mission.Flight.IDLE and sim.bay_frame==0 and sim.stock[106]==stock+3,"overlapping order keeps delivery and closes bay")
+	check(sim.shuttles.is_empty() and sim.bay_frame==0 and sim.stock[106]==stock+3,"overlapping order keeps delivery and closes bay")
 
 func test_production():
 	var sim:=Mission.new()
@@ -959,18 +1016,32 @@ func test_solinite_timing():
 		pack.hull_frame=13
 		var fragment:=Vector2(2000,2400)
 		var wreck:=fragment+Vector2.RIGHT
-		sim.solinite_period[wreck]=2
-		var start:=sim.solinite_frame(fragment)
-		var slow:=sim.solinite_frame(wreck)
+		sim.add_deposit(fragment,106,3,7)
+		sim.drop_item(wreck,106,2)
+		sim.resources[wreck].period=2
+		var start:=sim.resource_frame(sim.resources[fragment])
+		var slow:=sim.resource_frame(sim.resources[wreck])
 		var synced:=true
+		var minerals:=true
+		var samples:=[]
+		for code in range(102,106):
+			for period in [1,2]:
+				var p:=Vector2(code,period)
+				sim.add_deposit(p,code,2,7)
+				sim.resources[p].period=period
+				samples.append(p)
 		for i in range(2*fps):
 			var tick:=floori(i*Mission.STEP_HZ/fps)
 			var frame:=13+tick*2 if tick<2 else ((tick-2)*2)%16
 			var tile:=Vector2(frame%8,floori(frame/8.0))*46
+			for p:Vector2 in samples:
+				var count:=16 if p.x<104 else 8
+				minerals=minerals and sim.resource_frame(sim.resources[p])==(7+floori(tick/p.y))%count
 			synced=synced and sector.art(pack).position==tile
-			synced=synced and sim.solinite_frame(fragment)==(start+tick)%16
-			synced=synced and sim.solinite_frame(wreck)==(slow+floori(tick/2.0))%16
+			synced=synced and sim.resource_frame(sim.resources[fragment])==(start+tick)%16
+			synced=synced and sim.resource_frame(sim.resources[wreck])==(slow+floori(tick/2.0))%16
 			sim.tick(1.0/fps)
+		check(minerals,"eight DOS resource clocks at %d FPS"%fps)
 		check(synced,"solinite 13,15,0 then 400 ms cycle and independent pickups at %d FPS"%fps)
 	sector.free()
 
@@ -991,6 +1062,7 @@ func test_solinite():
 	var hits:=0
 	var saw_flight:=false
 	var previous:=100
+	var existing:=sim.resources.keys()
 	for i in 400:
 		sim.tick(Mission.STEP_DT)
 		if not sim.battle.shots.is_empty() and pack.hp[0]==100: saw_flight=true
@@ -1001,7 +1073,9 @@ func test_solinite():
 		previous=pack.hp[0]
 		if not pack.alive: break
 	check(saw_flight and hits==4 and scout.xp==4 and not pack.alive,"four guided hits and combat credit")
-	check(sim.packs==1 and sim.fragments.size()==15 and other.hp[0]==100 and pack not in sim.units,"only targeted pack bursts")
+	var drops:=sim.resources.keys().filter(func(p): return p not in existing)
+	check(drops.all(func(p): return sim.resources[p].fragment and sim.resources[p].period==1),"pack drops immediately collectible three-unit fragments")
+	check(sim.packs==1 and drops.size()==15 and other.hp[0]==100 and pack not in sim.units,"only targeted pack bursts")
 	check(not sim.nav.is_point_solid(cell),"pack destruction releases its cells")
 	sim.tick(4)
 	check(other.hp[0]==100 and not sim.battle.pursuit.has(scout),"no retarget to next pack")
@@ -1038,6 +1112,8 @@ func _initialize():
 	test_paths()
 	test_group()
 	test_harvest()
+	test_shuttle_rules()
+	test_launch_interval()
 	check(m.units.size()==48 and m.resources.size()==138 and m.explorers.size()==4,"load BASIC")
 	# Subtract the DOS camera origin to compare with the 640x480 reference.
 	var camera:=Vector2(129,142)
