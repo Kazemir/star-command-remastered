@@ -69,6 +69,8 @@ func test_targets():
 	check(not battle.targets.has(enemy) and battle.rescan.has(enemy),"computer scout resets lock on hit")
 	var chase:=Duel.new(1,true)
 	chase.sim.rng.seed=123
+	# Idle turns also affect time to acquire a firing angle.
+	chase.battle.idle_rng.seed=123
 	chase.start()
 	chase.halt()
 	var scout:=chase.sim.explorers[0]
