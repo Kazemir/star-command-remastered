@@ -6,6 +6,9 @@ const PURSUERS:=[0,5,7,9,10,14,15,18,20,21,29,31,32,EXPLORER,36,37,38,40,42,43]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
+const SPARKS:=preload("res://assets/sparks.png")
+const LASER_COLORS:=[Color("33ffff"),Color("ff0066")] # palette 111 and 222
+const LASER_ORIGIN:=Vector2(0,-19)
 const CARRIERS:=preload("res://assets/carriers.png")
 const OMNI:=56
 const FIXED:={36:32,38:34,43:38,5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
@@ -39,6 +42,18 @@ class Fighter extends Shot:
 	var ammo:int
 	var cooldown:=0
 
+class Beam:
+	var start:Vector2
+	var shot:Shot
+	var color:Color
+
+class Spark:
+	var pos:Vector2
+	var velocity:Vector2
+	var ticks:int
+	var frame:=0
+	var variant:int
+
 class Flash:
 	var pos:Vector2
 	var age:=0.0
@@ -56,7 +71,9 @@ var heat:Dictionary={}
 var cooling:Dictionary={}
 var shots:Array[Shot]=[]
 var fighters:Array[Fighter]=[]
-var beams:Dictionary={}
+var effects_rng:=RandomNumberGenerator.new()
+var beams:Array[Beam]=[]
+var sparks:Array[Spark]=[]
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
 # Separate pointers in DOS: current firing target and destination (+4).
@@ -212,6 +229,38 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,row:int):
 		u.head_goal=u.head_dir
 	shots.append(s)
 
+# 0xE84F chooses the beam colour once per simulation tick. The impact
+# fragments (0x1F1CF) are visual only and cannot be intercepted themselves.
+func laser_effect(u:Sim.Unit,shot:Shot):
+	var beam:=Beam.new()
+	beam.start=u.pos+LASER_ORIGIN
+	beam.shot=shot
+	beam.color=LASER_COLORS[effects_rng.randi()%2]
+	beams.append(beam)
+
+func scatter_sparks(point:Vector2):
+	for i in 12:
+		var spark:=Spark.new()
+		spark.pos=point
+		var delta:=Vector2(effects_rng.randi_range(-35,34),effects_rng.randi_range(-35,34))
+		var speed:=effects_rng.randi_range(4,6)
+		var distance:=maxf(absf(delta.x),absf(delta.y))
+		spark.ticks=floori(distance/speed)
+		spark.velocity=delta*speed/maxf(distance,1.0)
+		spark.variant=effects_rng.randi()%3
+		sparks.append(spark)
+
+func advance_lasers():
+	beams.clear()
+	for i in range(sparks.size()-1,-1,-1):
+		var spark:=sparks[i]
+		if spark.ticks==0:
+			sparks.remove_at(i)
+			continue
+		spark.ticks-=1
+		spark.pos+=spark.velocity
+		spark.frame=(spark.frame+1)%4
+
 # CD 0xE6E8. Each tick affects only the first eligible object.
 func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
@@ -221,7 +270,7 @@ func intercept(u:Sim.Unit):
 			if s is Fighter and (s.source.kind==OMNI or s.ammo==0): continue
 			var d:=(s.pos-u.pos).abs()
 			if maxf(d.x,d.y)>=u.stats[10]: continue
-			beams[u]=s.pos
+			laser_effect(u,s)
 			if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND)
 			s.durability-=2+int(u.level>=4)+int(u.level>=7)
 			if s.durability<=0:
@@ -455,11 +504,17 @@ func hit_flash(v:Sim.Unit,point:Vector2):
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 
 # CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
-func idle_turret(u:Sim.Unit):
-	if u.turret_goal>=0 and posmod(roundi(u.heading*8/PI),16)!=u.turret_goal:
-		u.turn_to(u.turret_goal)
+func idle_turn(u:Sim.Unit):
+	# Classes 0, 3 and 4 turn the body independently from the head.
+	if u.has_head: turn_head(u)
+	if not u.is_turret and (u.kind>=44 or u.is_flagship or not u.pads.is_empty()): return
+	if u.moving or u.turned or not u.course.is_empty():
+		u.idle_goal=-1
+		return
+	if u.idle_goal>=0 and posmod(roundi(u.heading*8/PI),16)!=u.idle_goal:
+		u.turn_to(u.idle_goal)
 	elif idle_rng.randi()%100==0:
-		u.turret_goal=idle_rng.randi()%16
+		u.idle_goal=idle_rng.randi()%16
 
 # CD 0xBD99: the head has its own direction and goal, independent of the hull.
 func turn_head(u:Sim.Unit,goal:=-1):
@@ -471,19 +526,18 @@ func turn_head(u:Sim.Unit,goal:=-1):
 		u.head_goal=idle_rng.randi()%16
 
 func update():
-	beams.clear()
+	advance_lasers()
 	for f in flashes:
 		f.age+=Sim.STEP_DT
 	flashes=flashes.filter(func(f): return f.age<(0.48 if f.destroyed else 0.2))
 	for u in sim.units:
 		if not u.alive: continue
 		if u.kind==LASER:
-			turn_head(u)
+			idle_turn(u)
 			intercept(u)
 			continue
 		if u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
-			if u.has_head: turn_head(u)
-			if u.is_turret: idle_turret(u)
+			idle_turn(u)
 			continue
 		if cooling.has(u):
 			heat[u]-=1
@@ -501,10 +555,9 @@ func update():
 			sortie(u,v)
 			continue
 		if not v:
-			if u.has_head: turn_head(u)
-			if u.is_turret: idle_turret(u)
+			idle_turn(u)
 			continue
-		if u.is_turret: u.turret_goal=-1
+		u.idle_goal=-1
 		if u.kind==DRIVER:
 			fire_driver(u,v)
 			continue
@@ -522,6 +575,8 @@ func update():
 		else: launch(u,v)
 	fly_fighters()
 	fly()
+	# Both effects must meet the craft or projectile at its rendered position.
+	for beam in beams: scatter_sparks(beam.shot.pos)
 
 # CD 0x1EC45 and 0x1EBA4. The diagonal steps deliberately aren't normalized.
 static func sector(delta:Vector2) -> int:
@@ -602,8 +657,11 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 			var row:=shot.row
 			canvas.draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,row,23,23))
 	canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
-	for u in beams:
-		canvas.draw_line(u.pos,beams[u],Color("ff5845"),1.0)
+	for beam in beams:
+		canvas.draw_line(beam.start,beam.shot.pos,beam.color,1.0)
+	for spark in sparks:
+		canvas.draw_texture_rect_region(SPARKS,Rect2(spark.pos-Vector2(11,11),Vector2(23,23)),
+				Rect2(spark.frame*23,spark.variant*23,23,23))
 	for fx in flashes:
 		if fx.wave!=0:
 			var progress:=fx.age/0.2

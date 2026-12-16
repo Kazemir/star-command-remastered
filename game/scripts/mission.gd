@@ -53,7 +53,7 @@ class Unit extends "res://scripts/ship_state.gd":
 			if not moving or course.is_empty(): return bounds
 			return bounds.merge(Rect2(course[0]-frame.size/2,frame.size))
 	var heading := 0.0
-	var turret_goal:=-1
+	var idle_goal:=-1
 	var head_dir:=0
 	var head_goal:=0
 	var has_head:bool:

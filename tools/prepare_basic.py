@@ -66,6 +66,16 @@ def combat_sheet():
                 pixels[y+row][i*size:(i+1)*size] = raw[start:start+size]
 
     write_atlas("combat.png",pixels,palette)
+    # CD 0x1F1CF, effects 89..91. Three strips of four 23x23 frames.
+    sparks = []
+    for variant in range(3):
+        for y in reversed(range(23)):
+            line = bytearray()
+            for frame in range(4):
+                start = 923555 + (variant*4+frame)*529 + y*23
+                line.extend(raw[start:start+23])
+            sparks.append(line)
+    write_atlas("sparks.png",sparks,palette)
 
 def write_atlas(name,pixels,palette):
     def chunk(tag, data):

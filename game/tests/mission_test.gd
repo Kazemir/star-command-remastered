@@ -341,9 +341,20 @@ func test_defenders():
 	var first=battle.shots[0]
 	first.pos=scout.pos
 	battle.intercept(laser)
-	check(first.durability==10,"laser radius excludes the boundary")
+	check(first.durability==10 and battle.beams.is_empty() and battle.sparks.is_empty(),"laser radius excludes the boundary")
 	first.pos.x-=1
-	for tick in 4: battle.intercept(laser)
+	var roster:=sim.units.duplicate()
+	sim.units.assign([laser,scout])
+	var before:Vector2=first.pos
+	battle.update()
+	sim.units.assign(roster)
+	check(first.pos!=before and battle.beams.size()==1 and battle.beams[0].start==laser.pos+Vector2(0,-19)
+		and battle.beams[0].shot==first and battle.beams[0].color in battle.LASER_COLORS,
+		"Point Laser beam starts at the emitter")
+	check(battle.sparks.size()==12 and battle.sparks.all(func(s): return s.pos==first.pos and s.variant in [0,1,2]),"12 sparks at interception")
+	for i in 10: battle.advance_lasers()
+	check(battle.beams.is_empty() and battle.sparks.is_empty(),"beam and impact animation expire")
+	for tick in 3: battle.intercept(laser)
 	check(first.durability==2 and laser.readiness==10 and laser.xp==0,"partial interception keeps charge")
 	battle.intercept(laser)
 	battle.fly()
@@ -485,11 +496,39 @@ func test_ship_heads():
 	var laser:=sim.find_type(16)
 	sim.units.assign([laser])
 	battle.idle_rng.seed=1234
-	var rotated:=false
+	var head_only:=false
+	var hull_only:=false
+	var smooth:=true
+	var start:=laser.pos
 	for tick in 1000:
+		var old_dir:=laser.head_dir
+		var old_angle:=laser.heading
+		sim.step_units()
 		battle.update()
-		if laser.head_dir!=0: rotated=true
-	check(rotated and laser.heading==0,"Point Laser scans without moving its hull")
+		var head_step:=posmod(laser.head_dir-old_dir,16)
+		var hull_step:=absf(angle_difference(old_angle,laser.heading))
+		head_only=head_only or (head_step!=0 and hull_step==0)
+		hull_only=hull_only or (head_step==0 and hull_step>0)
+		smooth=smooth and head_step in [0,1,15] and hull_step<=PI/8+0.00001
+	check(head_only and hull_only and smooth and laser.pos==start,"Point Laser turns head and hull independently in place")
+	laser.idle_goal=2
+	laser.heading=0
+	laser.head_dir=0
+	laser.head_goal=14
+	laser.course.append(laser.pos+Vector2.RIGHT*24)
+	battle.update()
+	check(laser.heading==0 and laser.idle_goal==-1 and laser.head_dir==15,"movement takes priority over idle hull turn only")
+	for kind in [0,1,2,3,4,5,14,15,16,66]:
+		var idle:=sim.spawn(kind,0,start,"idle")
+		sim.units.assign([idle])
+		var turned:=false
+		for i in 1000:
+			sim.step_units()
+			battle.update()
+			if idle.head_dir!=0:
+				turned=true
+				break
+		check(turned and idle.pos==start and (kind!=66 or idle.heading==0),"idle head scans %d"%kind)
 	for kind in [0,5,14,15]:
 		sim.units.clear()
 		var u:=sim.spawn(kind,0,Vector2(359,240),"head")
@@ -526,7 +565,7 @@ func test_idle_turrets():
 			smooth=smooth and is_equal_approx(delta,PI/8)
 	check(moved and smooth and base.pos==start and battle.shots.is_empty(),"idle turret turns one sector per tick without firing")
 	base.heading=0
-	base.turret_goal=14
+	base.idle_goal=14
 	sim.step_units()
 	battle.update()
 	check(is_equal_approx(base.heading,15*PI/8),"idle turret takes shortest path through north")
@@ -536,7 +575,7 @@ func test_idle_turrets():
 	base.readiness=10
 	sim.step_units()
 	battle.update()
-	check(base.turret_goal==-1 and is_zero_approx(base.heading) and battle.shots.is_empty(),"target interrupts idle turn before launch")
+	check(base.idle_goal==-1 and is_zero_approx(base.heading) and battle.shots.is_empty(),"target interrupts idle turn before launch")
 	for i in 4:
 		sim.step_units()
 		battle.update()
