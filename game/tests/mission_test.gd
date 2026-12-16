@@ -374,6 +374,42 @@ func test_defenders():
 		for tick in 10: battle.fly_fighters()
 		check(battle.fighters.is_empty(),"fighter docks after recall or target loss")
 
+func test_idle_turrets():
+	var sim:=Mission.new()
+	var base:=sim.find_type(53)
+	var foe:=sim.find_type(15)
+	sim.units.assign([base])
+	var battle=sim.battle
+	battle.idle_rng.seed=1234
+	var start:=base.pos
+	var moved:=false
+	var smooth:=true
+	for i in 1000:
+		var old:=base.heading
+		sim.step_units()
+		battle.update()
+		var delta:=absf(angle_difference(old,base.heading))
+		if delta>0:
+			moved=true
+			smooth=smooth and is_equal_approx(delta,PI/8)
+	check(moved and smooth and base.pos==start and battle.shots.is_empty(),"idle turret turns one sector per tick without firing")
+	base.heading=0
+	base.turret_goal=14
+	sim.step_units()
+	battle.update()
+	check(is_equal_approx(base.heading,15*PI/8),"idle turret takes shortest path through north")
+	foe.pos=base.pos+Vector2.RIGHT*180
+	sim.units.append(foe)
+	battle.targets[base]=foe
+	base.readiness=10
+	sim.step_units()
+	battle.update()
+	check(base.turret_goal==-1 and is_zero_approx(base.heading) and battle.shots.is_empty(),"target interrupts idle turn before launch")
+	for i in 4:
+		sim.step_units()
+		battle.update()
+	check(is_equal_approx(base.heading,PI/2) and battle.shots.size()==2,"aligned Missile Base fires both missiles")
+
 func test_clock():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
@@ -502,6 +538,7 @@ func _initialize():
 	test_droids()
 	test_defenders()
 	test_blockade()
+	test_idle_turrets()
 	test_clock()
 	test_systems()
 	test_academy()

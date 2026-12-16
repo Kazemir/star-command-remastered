@@ -30,6 +30,10 @@ class Unit extends "res://scripts/ship_state.gd":
 			if not moving or course.is_empty(): return bounds
 			return bounds.merge(Rect2(course[0]-frame.size/2,frame.size))
 	var heading := 0.0
+	var turret_goal:=-1
+	var is_turret:bool:
+		get: return kind>=50 and kind<=53
+
 	func turn_to(goal:int):
 		# 0xBCC3: clockwise on an exact half-turn, including sector wrap.
 		if turned: return

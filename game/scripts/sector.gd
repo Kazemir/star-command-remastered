@@ -6,10 +6,12 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
+var turrets:=preload("res://assets/turrets.png")
 var structures:=preload("res://assets/structures.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
 	if u.owner==0 and u.kind in [54,70]: return structures
+	if u.is_turret: return turrets
 	if u.kind==Sim.PACK: return solinite
 	if u.kind==0: return patrol
 	return atlas
@@ -80,6 +82,9 @@ func make_grid():
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
+	if u.is_turret:
+		var direction:=posmod(roundi(u.heading*8/PI),16)
+		return Rect2(direction*46,(u.owner*4+u.kind-50)*46,46,46)
 	match u.kind:
 		Sim.PACK:
 			var frame:=(absi(hash(u.pos))%48+int(sim.time*10)*2)%16

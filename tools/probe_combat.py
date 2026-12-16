@@ -429,3 +429,20 @@ for kind in range(44):
     for owner in (0,2,3):
         assert salvage(kind,owner)==expected,(kind,owner,pickups)
 print('CD demolition and combat: 24 structures and 40 ships, owners 0/2/3, credit only on delivery')
+
+# Stationary turret (class 4). The RNG stub returns the same draw twice.
+# 100 passes the %100 check and selects sector 4 via %16.
+put(ship+0x10,4)
+for draw in range(1,201):
+    put(ship,0)
+    put(ship+0x84,3,3)
+    run(0xbcc3,0xbd99,esi=ship)
+    assert get(ship+0x84)==3
+    assert get(ship+0x88)==(draw%16 if draw%100==0 else 3)
+draw=100
+for locked,current,goal,after in [(target,3,3,3),(0,15,0,0),(0,0,14,15)]:
+    put(ship,locked)
+    put(ship+0x84,current,goal)
+    run(0xbcc3,0xbd99,esi=ship)
+    assert (get(ship+0x84),get(ship+0x88))==(after,goal)
+print("Idle turret: 1/100 roll when aligned and untargeted, no reroll on the turning tick")

@@ -65,14 +65,6 @@ def combat_sheet():
                 start = offset + (i*size+size-1-row)*size
                 pixels[y+row][i*size:(i+1)*size] = raw[start:start+size]
 
-    # Player 1 Missile Base has nine upper halves and one common lower half.
-    station = (CD/'cd/STARCOM/DATA/SHIPS1.HRM').read_bytes()
-    for i in range(9):
-        for row in range(46):
-            frame = i if row<23 else 9
-            start = 1402*529+(frame*23+22-row%23)*46
-            pixels[115+row][46*i:46*(i+1)] = station[start:start+46]
-
     write_atlas("combat.png",pixels,palette)
 
 def write_atlas(name,pixels,palette):
@@ -83,6 +75,23 @@ def write_atlas(name,pixels,palette):
     png = (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'PLTE',palette)
            +chunk(b'tRNS',b'\0')+chunk(b'IDAT',body)+chunk(b'IEND',b''))
     (OUT/name).write_bytes(png)
+
+def turret_sheet():
+    # CD 0x8729: only the upper strip is mirrored. Lower frame 9 stays fixed.
+    pixels = []
+    for owner in range(4):
+        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
+        for tower in range(4):
+            start = (1342+tower*20)*529
+            for y in range(46):
+                line = bytearray()
+                for direction in range(16):
+                    frame = min(direction,16-direction) if y<23 else 9
+                    offset = start + (frame*23+22-y%23)*46
+                    row = raw[offset:offset+46]
+                    line.extend(row[::-1] if y<23 and direction>8 else row)
+                pixels.append(line)
+    write_atlas("turrets.png", pixels, (CD/'palette.rgb').read_bytes())
 
 def patrol_sheet():
     # Nine directions, mirrored horizontally by sector.gd.
@@ -127,6 +136,7 @@ def production_sheet():
 
 production_sheet()
 combat_sheet()
+turret_sheet()
 patrol_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
 assert len(missiles[115]) == 16

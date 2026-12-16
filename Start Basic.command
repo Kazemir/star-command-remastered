@@ -6,7 +6,7 @@ if [[ ! -x "$godot" ]]; then
     echo "Нужен Godot 4.8 в /Applications/Godot.app"
     exit 1
 fi
-assets=(ship_stats.json basic.json blast.json traits.json selection.png production.png structures.png combat.png patrol.png fx-{005,007,008,017,018,019,020,030,031,032,033,065,021,035,045,047,048,049,115,059,067,068,079,090,101}.wav)
+assets=(ship_stats.json basic.json blast.json traits.json selection.png production.png structures.png combat.png patrol.png turrets.png fx-{005,007,008,017,018,019,020,030,031,032,033,065,021,035,045,047,048,049,115,059,067,068,079,090,101}.wav)
 for asset in $assets; do
     if [[ ! -f game/assets/$asset ]]; then
         python3 tools/prepare_basic.py

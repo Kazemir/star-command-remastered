@@ -5,7 +5,9 @@ var app
 var failed := false
 
 func snap(id, crop:=Rect2i()):
-	await RenderingServer.frame_post_draw
+	# A covered macOS window can skip drawing while the simulation advances.
+	await get_tree().process_frame
+	RenderingServer.force_draw()
 	var img:=get_viewport().get_texture().get_image()
 	if crop.has_area(): img=img.get_region(crop)
 	var file:=OS.get_environment("TMPDIR").path_join("scr-"+id+".png")

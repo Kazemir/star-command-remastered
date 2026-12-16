@@ -46,6 +46,8 @@ var repairs:Array[Shot]=[]
 var model_ref:WeakRef
 var sim:Sim:
 	get: return model_ref.get_ref()
+# Idle turns should not perturb the seeded combat rolls.
+var idle_rng:=RandomNumberGenerator.new()
 var heat:Dictionary={}
 var cooling:Dictionary={}
 var shots:Array[Shot]=[]
@@ -199,7 +201,7 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,row:int):
 	var distance:=maxf(absf(delta.x),absf(delta.y))
 	s.direction=delta/maxf(distance,1.0)
 	s.remaining=floori(distance/s.speed)
-	if u.kind in [DRIVER,52]: u.heading=sector(delta)*PI/8
+	if u.kind==DRIVER: u.heading=sector(delta)*PI/8
 	shots.append(s)
 
 # CD 0xE6E8. Each tick affects only the first eligible object.
@@ -364,6 +366,13 @@ func hit_flash(v:Sim.Unit,point:Vector2):
 	else:
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 
+# CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
+func idle_turret(u:Sim.Unit):
+	if u.turret_goal>=0 and posmod(roundi(u.heading*8/PI),16)!=u.turret_goal:
+		u.turn_to(u.turret_goal)
+	elif idle_rng.randi()%100==0:
+		u.turret_goal=idle_rng.randi()%16
+
 func update():
 	beams.clear()
 	for f in flashes:
@@ -374,7 +383,9 @@ func update():
 		if u.kind==LASER:
 			intercept(u)
 			continue
-		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER]: continue
+		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER]:
+			if u.is_turret: idle_turret(u)
+			continue
 		if cooling.has(u):
 			heat[u]-=1
 			if heat[u]<=0: cooling.erase(u)
@@ -390,8 +401,11 @@ func update():
 		if u.kind in [CARRIER,OMNI]:
 			sortie(u,v)
 			continue
-		if not v: continue
-		if u.kind in [DRIVER,52]:
+		if not v:
+			if u.is_turret: idle_turret(u)
+			continue
+		if u.is_turret: u.turret_goal=-1
+		if u.kind==DRIVER:
 			fire_driver(u,v)
 			continue
 		var goal:=sector(v.pos-u.pos)

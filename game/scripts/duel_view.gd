@@ -102,12 +102,9 @@ func draw_field():
 			draw_dashed_line(p,u.course[-1],Color(CYAN,.5),1,4)
 			draw_arc(u.course[-1],5,0,TAU,18,CYAN,1)
 		var src:Rect2=app.sector.art(u)
-		var flip:=wrapf(u.heading,-PI,PI)<0
-		if u.kind==53:
-			var frame:=roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
-			src=Rect2(frame*46,115,46,46)
+		var flip:=not u.is_turret and wrapf(u.heading,-PI,PI)<0
 		draw_set_transform(origin+p*scale_factor,0,Vector2(-1 if flip else 1,1)*scale_factor)
-		draw_texture_rect_region(effects if u.kind==53 else app.sector.atlas,Rect2(-u.frame.size*.5,u.frame.size),src)
+		draw_texture_rect_region(app.sector.sheet_for(u),Rect2(-u.frame.size*.5,u.frame.size),src)
 		draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 		if u in sim.selected:
 			for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
