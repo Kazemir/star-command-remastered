@@ -394,6 +394,19 @@ func test_station_animation():
 		check(valid,"station animation %d loops twice for all owners"%kind)
 	view.free()
 
+func test_station_timing():
+	# Sample the two original BASIC stations through the full mission clock.
+	for fps in [20,30,60,144]:
+		var sim:=Mission.new()
+		var portal:=sim.find_type(54)
+		var bomb:=sim.find_type(55)
+		var synced:=true
+		for i in range(1,6*fps+1):
+			sim.tick(1.0/fps)
+			var steps:=floori(i*20.0/fps)
+			synced=synced and portal.station_frame==steps%8 and bomb.station_frame==steps%3
+		check(synced,"Teleportal 400 ms and Bomb 150 ms at %d FPS"%fps)
+
 func test_idle_turrets():
 	var sim:=Mission.new()
 	var base:=sim.find_type(53)
@@ -706,6 +719,7 @@ func _initialize():
 	test_defenders()
 	test_blockade()
 	test_station_animation()
+	test_station_timing()
 	test_idle_turrets()
 	test_clock()
 	test_systems()
