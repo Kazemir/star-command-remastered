@@ -78,6 +78,8 @@ def combat_sheet():
         count = 3 if model in (1,7,11,17,22,31) else 16 if model in (4,12,15,28,29,34) else 9
         offset = append_strip(offset,23,count)
     assert offset == 669658
+    # CD 0xAE4 and 0xB47: four debris banks, then six production strips.
+    write_atlas("particles.png",strips(offset,23,16,range(30)),palette)
     offset = 1195290
     for model in range(114,118):
         offset = append_strip(offset,46,9)
@@ -105,7 +107,6 @@ def combat_sheet():
     # the large pair. Debris 59..88 has six strips per player colour.
     write_atlas("explosions.png", strips(1829792,64,14,range(2)), palette)
     write_atlas("explosions-small.png", strips(1944480,46,14,range(2)), palette)
-    write_atlas("debris.png", strips(669635,23,16,range(30)), palette)
     variants = [4*c+v for c in range(5) for v in range(3)]
     write_atlas("sparks.png", strips(923555,23,4,variants), palette)
     write_atlas("waves.png", strips(1440746,46,8,range(6)), palette)

@@ -4,7 +4,8 @@ extends RefCounted
 # lower-left anchor even though the last two are smaller.
 const LARGE:=preload("res://assets/explosions.png")
 const SMALL:=preload("res://assets/explosions-small.png")
-const DEBRIS:=preload("res://assets/debris.png")
+const PARTICLES:=preload("res://assets/particles.png")
+const PRODUCTION_BANK:=4
 const ORDER:=[119,118,120,121]
 
 class Blast:
@@ -41,7 +42,7 @@ func active() -> bool:
 func offset(radius:int) -> Vector2:
 	return Vector2(rng.randi_range(-radius,radius-1),rng.randi_range(-radius,radius-1))
 
-func scatter(center:Vector2,owner:int):
+func scatter(center:Vector2,bank:int):
 	# 0x1F0EB. Each axis is pushed away from the origin by 35 pixels.
 	for i in 12:
 		var part:=Fragment.new()
@@ -53,9 +54,19 @@ func scatter(center:Vector2,owner:int):
 		part.velocity=delta*speed/distance
 		part.endpoint=center+delta
 		part.ticks=floori(distance/speed)
-		part.row=owner*6+rng.randi_range(0,5)
+		part.row=bank*6+rng.randi_range(0,5)
 		part.pos=center
 		fragments.append(part)
+
+# 0x7A04 and 0x7A32 call 0x1F289 at the same anchor. Models 83..88
+# use the same motion as debris, independently of the player's colour.
+func production(bounds:Rect2):
+	# 0x1220C / 0x12254 return lower-left offsets for a 23px sprite.
+	var center:=bounds.get_center()
+	if bounds.size.x==92: center.x+=1
+	if bounds.size.y==92: center.y-=1
+	if bounds.size.x==144: center+=Vector2(-1,1)
+	for burst in 2: scatter(center,PRODUCTION_BANK)
 
 func group_at(center:Vector2,extra:bool):
 	var anchor:=center+Vector2(-32,32)
@@ -101,7 +112,7 @@ func advance():
 
 func draw(canvas:CanvasItem):
 	for part in fragments:
-		canvas.draw_texture_rect_region(DEBRIS,Rect2(part.pos.floor()-Vector2(11,11),Vector2(23,23)),
+		canvas.draw_texture_rect_region(PARTICLES,Rect2(part.pos.floor()-Vector2(11,11),Vector2(23,23)),
 				Rect2(part.frame*23,part.row*23,23,23))
 	for b in blasts:
 		if b.delay>0: continue

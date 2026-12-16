@@ -338,6 +338,7 @@ func region_for(start:Vector2i) -> int:
 # simulator fixtures use spawn directly, without a production order.
 func produce(kind:int,owner:int,pos:Vector2,label:String) -> Unit:
 	var u:=spawn(kind,owner,pos,label)
+	if kind!=PACK: battle.destruction.production(u.bounds)
 	if mother and mother.alive and mother.owner==owner: bay_goal=BAY_FULL
 	return u
 
@@ -829,7 +830,6 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 			for slot in Research.START:
 				if slot not in research[race].slots: research[race].slots.append(slot)
 		update_routes(last_built)
-	pulse.emit(pos,Color("62eedd"))
 	sound.emit(1)
 	return true
 

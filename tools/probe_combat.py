@@ -178,11 +178,13 @@ for kind in range(44):
     print(f'{kind}: {count if count<51 else "excluded"}',end='  ')
 print()
 
-# Count Explorer projectile creation requests without running rendering or allocation.
+# Capture projectile and particle requests before allocation.
+request_args=[]
 def count_request(machine, addr, size, _):
     requests.append(machine.reg_read(x.UC_X86_REG_EBX))
     sp = machine.reg_read(x.UC_X86_REG_ESP)
     machine.reg_write(x.UC_X86_REG_EIP, get(sp))
+    request_args.append(struct.unpack("<10i",machine.mem_read(sp+4,40)))
     machine.reg_write(x.UC_X86_REG_ESP, sp+44)
 
 cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
@@ -477,29 +479,41 @@ for kind,count in [(54,8),(55,3),(56,3),(57,3)]:
         assert get(ship+0xac)==tick%count
 print("CD station animation: Teleportal 8 frames, Bomb/Omni-Fighter/Target 3 each")
 
-# Production in CD 1.0. Supply the newly allocated record, omit placement
-# and particle creation, then run the actual class dispatch and bay update.
+# Supply the allocated record and omit placement. Execute both production
+# bursts, intercepting only the final request to allocate each particle.
 def skip_creation_service(machine, addr, size, _):
     sp = machine.reg_read(x.UC_X86_REG_ESP)
     machine.reg_write(x.UC_X86_REG_EIP, get(sp))
     machine.reg_write(x.UC_X86_REG_ESP, sp + (8 if addr == 0xc4a4 else 4))
 
-for addr in (0x6bc3, 0x1f289, 0xc4a4):
+for addr in (0x6bc3, 0xc4a4):
     cpu.hook_add(UC_HOOK_CODE, skip_creation_service, begin=addr, end=addr)
 
 # The carrier deck setup writes to the most recently created effect.
 put(world+0xc, 0x270000)
 put(0x270004, 0x280000)
 
-def build_bay(kind, owner, current):
+def build_bay(kind, owner, current, loading=0):
+    requests.clear()
+    request_args.clear()
     cpu.mem_write(target, bytes(0x22a))
     put(world+4, target)
     put(world+0x7f56, ship)
     put(world+0x7f56+2*0x34, impact)
     put(ship+0xac, current, 0, 0)
     put(impact+0xb4, 0)
-    put(stack+4, 12, 0)
+    put(stack+4, 12, loading)
     run(0x6de8, 0x7d4f, eax=world, edx=owner, ebx=kind, ecx=15)
+    if loading:
+        assert not requests
+    else:
+        dx,dy=[(12,-12),(12,-12),(36,-12),(0,0),(12,-12),(12,-12),
+               (12,-36),(36,-36),(60,-60)][get(target+0x10)]
+        sx,sy=get(target+0x24)+dx,get(target+0x28)+dy
+        step=draw%120-60
+        step+=35 if step>0 else -35
+        assert requests==[83+draw%6]*24,(kind,requests)
+        assert request_args==[(sx,sy,sx+step,sy+step,2+draw%4,0,0,0,0,0)]*24,(kind,request_args[:1])
     assert get(ship+0xac)==current
     assert (get(ship+0xb4),get(impact+0xb4))==((15,0) if owner==0 else (0,15))
 
@@ -507,14 +521,17 @@ def bay_step():
     run(0x89bf, 0x8a05, esi=ship)
     return get(ship+0xac)
 
-for kind in (0,33,34,35,36,37,38,40,42,43,53,54,57,58,61,65,69,70,73):
+for draw in (0,1,2,3,4,5,60,61,119):
+    build_bay(33,0,0)
+build_bay(33,0,0,loading=1)
+for kind in (0,33,34,35,36,37,38,40,42,43,53,54,57,58,61,65,68,69,70,73):
     for owner in (0,2):
         build_bay(kind,owner,0)
 build_bay(33,0,0)
 assert [bay_step() for _ in range(30)]==list(range(1,16))+list(range(14,-1,-1))
 build_bay(53,0,9)
 assert [bay_step() for _ in range(7)]==[10,11,12,13,14,15,14]
-print("CD production: 19 types, owners 0/2, bay opens to 15 and closes in 30 ticks")
+print("CD production: 20 types, 24 construction particles each, owners 0/2, bay opens to 15 and closes in 30 ticks")
 
 # Pack 44: intercept only the blit. Tag the 16 sprite pointers with their
 # indices to check the frame actually submitted, including odd start phases.
@@ -609,3 +626,13 @@ for kind,effect in effects.items():
     run(0x16833,0x16a12,edi=world,ebp=impact)
     assert pickups==[effect],(kind,pickups)
 print("CD projectile frames and impact effects OK")
+
+
+# CD 0x1DEAC: advance before drawing, retire after frame 15.
+for kind in range(83,89):
+    put(impact+0x1c,kind)
+    put(impact+0x74,0,0)
+    for tick in range(1,17):
+        run(0x1de12,0x1e100,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
+        assert (get(impact+0x74),get(impact+0x78))==(min(tick,15),int(tick>15))
+print("CD production: particle models 83..88, frames 1..15 OK")

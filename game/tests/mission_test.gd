@@ -833,6 +833,43 @@ func test_support_orders():
 	sim.production=15
 	check(sim.build(47,Vector2(200,300)) and sim.stock[105]==0 and sim.production==0 and sim.battle.repairs.size()==1,"Matrix and one launch consume five gas")
 
+func test_production_particles():
+	var sim:=Mission.new()
+	var fx=sim.battle.destruction
+	fx.rng.seed=1234
+	var pulses:=[]
+	sim.pulse.connect(func(point,_color): pulses.append(point))
+	check(not fx.active(),"no production particles for preplaced BASIC objects")
+	sim.production=15
+	check(not sim.build(57,sim.mother.pos) and not fx.active(),"blocked construction produces no burst")
+	var before:=sim.rng.state
+	check(sim.build(49) and fx.fragments.size()==24 and fx.blasts.is_empty(),"ship production emits two bursts without an explosion")
+	var ship:=sim.last_built
+	var valid:=true
+	var rows:={}
+	for part in fx.fragments:
+		var delta:Vector2=(part.endpoint-ship.pos).abs()
+		var speed:float=maxf(absf(part.velocity.x),absf(part.velocity.y))
+		valid=valid and part.pos==ship.pos and part.frame==1 and speed>=2 and speed<=5
+		valid=valid and minf(delta.x,delta.y)>=35 and maxf(delta.x,delta.y)<=95
+		rows[part.row]=true
+	check(valid and rows.size()==6 and rows.keys().all(func(row): return row>=24 and row<30),"production uses six CD variants, launch anchor and speed")
+	check(before==sim.rng.state and pulses.is_empty(),"production neither changes combat rolls nor emits a command ring")
+	ship.pos+=Vector2.RIGHT*120
+	for i in 3: fx.advance()
+	check(fx.fragments[0].pos.distance_to(ship.pos)>100,"particles stay at the exit when the ship leaves")
+	sim.production=15
+	check(sim.build(57,Vector2(407,336)) and fx.fragments.size()==48 and pulses.is_empty(),"tower placement overlaps the first burst")
+	for i in 12: fx.advance()
+	check(not fx.fragments.is_empty() and fx.fragments.all(func(p): return p.frame==13),"only the second burst remains after 15 ticks")
+	for i in 3: fx.advance()
+	check(not fx.active(),"production particles expire without lingering flashes")
+	for kind in [40,42,61,68,73]:
+		var u:=sim.produce(kind,2,Vector2(800,600),"")
+		var shift:Vector2={40:Vector2(1,0),42:Vector2.ZERO,61:Vector2(0,-1),68:Vector2(1,-1),73:Vector2(-1,1)}[kind]
+		check(fx.fragments.size()==24 and fx.fragments.all(func(p): return p.pos==u.pos+shift and p.row>=24),"production anchor and neutral palette for type %d"%kind)
+		for i in 15: fx.advance()
+
 func test_build_bay():
 	var sim:=Mission.new()
 	sim.resources.clear()
@@ -1133,6 +1170,7 @@ func _initialize():
 	test_destruction()
 	test_salvage()
 	test_build_bay()
+	test_production_particles()
 	test_support_orders()
 	test_production()
 	test_terran_orders()
