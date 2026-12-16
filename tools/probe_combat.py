@@ -371,3 +371,61 @@ assert [(a-50,b-50) for a,b in cells]==[
     (1,1),(0,1),(-1,1),(-1,0),(-1,-1),(-1,-2),(-1,-3),(-1,-4)]
 assert cpu.reg_read(x.UC_X86_REG_EAX)==0
 print("Droid release: all 16 adjacent cells checked in CD order")
+
+# Command 6, destruction and shuttle delivery in BASIC. Intercept only
+# creation of the map pickups, then feed their IDs to the delivery switch.
+pickups=[]
+def log_pickup(machine,addr,size,_):
+    pickups.append(machine.reg_read(x.UC_X86_REG_EDX))
+    sp=machine.reg_read(x.UC_X86_REG_ESP)
+    machine.reg_write(x.UC_X86_REG_EIP,get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP,sp+4)
+
+cpu.hook_add(UC_HOOK_CODE,log_pickup,begin=0x1f3df,end=0x1f3df)
+put(world,ship,ship,0x240000)
+put(world+0x44b02,0)
+put(ship+0xdc,42)
+put(ship+0xe8,-1)
+put(ship+0x226,0)
+put(stack+0x1c,impact)
+put(impact,6,42)
+draw=7
+
+def salvage(kind,owner,demolish=False):
+    pickups.clear()
+    run(0x6e11,0x6e52,esi=world,ebp=owner,ebx=kind,edi=kind)
+    put(ship+0x14,kind)
+    put(ship+0x21d,-1 if demolish else 3-owner)
+    put(ship+0x64,0)  # isolate the wreck from Bomb Droid's secondary blast
+    put(world+0x7ffa,0,0,0,0,0)
+    if demolish:
+        put(ship+0x4c,100)
+        run(0x182ab,0x173ac,ebp=world)
+        assert get(ship+0x4c)==-100
+    else:
+        put(ship+0x4c,0)
+    run(0x143ed,0x14e02,edi=world,ebp=ship)
+    assert bytes(cpu.mem_read(world+0x7ffa,20))==bytes(20)
+    # Use player zero's shuttle to collect even a hostile wreck.
+    put(ship+0xc,0)
+    for code in pickups:
+        put(impact+8,code)
+        run(0x15c10,0x15a84,edi=world,ebp=world,eax=impact)
+    return struct.unpack('<5i',cpu.mem_read(world+0x7ffa,20))
+
+for kind in range(50,74):
+    race=(kind-50)%4
+    amounts=salvage(kind,0,True)
+    assert pickups==[112,(106,100,109,103)[race]],(kind,pickups)
+    assert amounts==(2,*(int(i==race) for i in range(4))),(kind,amounts)
+    for owner in (0,2,3):
+        assert salvage(kind,owner)==amounts
+for kind in range(44):
+    slot=kind%11
+    if slot==8: continue  # unused
+    expected=(2,*(int(i==kind//11) for i in range(4)))
+    if slot==6: expected=(10,15,15,15,15)
+    if slot in (9,10): expected=(0,)*5
+    for owner in (0,2,3):
+        assert salvage(kind,owner)==expected,(kind,owner,pickups)
+print('CD demolition and combat: 24 structures and 40 ships, owners 0/2/3, credit only on delivery')

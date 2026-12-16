@@ -73,6 +73,37 @@ func test_demolition():
 	check(not base.alive and sim.owned(73)==null and sim.charge_period()==37,"remove unselected base and recalculate production")
 	check(sim.battle.flashes.size()==2 and sim.battle.flashes.back().destroyed,"demolition explosions")
 
+func test_salvage():
+	var sim:=Mission.new()
+	sim.resources.clear()
+	var stock:=sim.stock.duplicate()
+	sim.destroy(sim.academy)
+	check(sim.stock==stock and sim.resources.size()==2,"demolition leaves two pickups without refund")
+	for i in 400:
+		sim.step_units()
+		sim.mine(Mission.STEP_DT)
+		if sim.cargo!=0: break
+	check(sim.cargo!=0 and sim.stock==stock,"salvage in flight is not spendable")
+	for i in 400:
+		sim.step_units()
+		sim.mine(Mission.STEP_DT)
+		if sim.resources.is_empty() and not sim.cargo: break
+	stock[106]+=2
+	stock[103]+=1
+	check(sim.stock==stock and sim.salvage_amounts.is_empty(),"academy delivery gives two solinite and one crystal")
+	var totals:={}
+	for kind in [54,51,52,53,33,20,6]:
+		var u:=sim.find_type(kind)
+		var before:=sim.resources.size()
+		sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+		var expected:=0 if kind==20 else (25 if kind==6 else 2)
+		check(sim.resources.size()==before+expected,"combat pickup count %d"%kind)
+	for point in sim.resources:
+		var code:int=sim.resources[point]
+		totals[code]=totals.get(code,0)+sim.amount(code,point)
+	check(totals=={106:20,104:16,102:16,105:16,103:17},"race-specific wrecks and flagship amounts")
+	check(sim.stock==stock,"combat never credits stock immediately")
+
 func test_paths():
 	var sim:=Mission.new()
 	var origin:=Vector2i(20,14)
@@ -109,7 +140,7 @@ func test_harvest():
 		check(sim.cargo==code and not sim.resources.has(point) and sim.stock[code]==before,"pickup %d before credit"%code)
 		sim.mother.pos+=Vector2(0,-24)
 		for i in 240: sim.tick(1.0/60)
-		check(sim.cargo==0 and sim.stock[code]==before+Mission.amount(code,point) and sim.bay_frame==0,"delivery %d follows mothership"%code)
+		check(sim.cargo==0 and sim.stock[code]==before+sim.amount(code,point) and sim.bay_frame==0,"delivery %d follows mothership"%code)
 	var pack:=sim.find_type(Mission.PACK)
 	sim.mother.pos=pack.pos+Vector2.LEFT*72
 	for i in 240: sim.tick(1.0/60)
@@ -465,6 +496,7 @@ func test_solinite():
 
 func _initialize():
 	test_demolition()
+	test_salvage()
 	test_production()
 	test_effects()
 	test_droids()

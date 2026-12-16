@@ -360,9 +360,6 @@ func hit_flash(v:Sim.Unit,point:Vector2):
 	f.pos=v.pos if f.destroyed else point
 	flashes.append(f)
 	if f.destroyed:
-		if v.kind in [EXPLORER,BASE]:
-			sim.resources[v.pos]=106
-			sim.resources[v.pos+Vector2(sim.rng.randi_range(-12,12),12)]=103
 		sim.sound.emit(LOSS_SOUND)
 	else:
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))

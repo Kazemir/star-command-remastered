@@ -74,6 +74,8 @@ var finished:bool:
 	get: return (mother!=null and not mother.alive)
 var academy: Unit
 var resources := {}
+# Wreck pickups keep their DOS quantity until delivery, even in transit.
+var salvage_amounts:Dictionary[Vector2,int]={}
 var time := 0.0
 const Research = preload("research.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
@@ -734,6 +736,8 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
 		if victim.kind==PACK:
 			scatter(victim.pos)
 			packs+=1
+		else:
+			drop_salvage(victim)
 		if victim==mother:
 			flight=Flight.IDLE
 			selected.clear()
@@ -770,20 +774,46 @@ func step_mission():
 	mine(STEP_DT)
 	train()
 
+func free_pickup(point:Vector2) -> Vector2:
+	while resources.has(point) or point==sample:
+		point.x+=1
+	return point
+
+func drop_item(point:Vector2,code:int,quantity:int):
+	var p:=free_pickup(point)
+	resources[p]=code
+	salvage_amounts[p]=quantity
+
+# CD 0x14551 dispatches by hull class, independently of who destroyed it.
+func drop_salvage(u:Unit):
+	if u.is_flagship:
+		for code in [106,105,102,103,104]:
+			for i in 5:
+				var offset:=Vector2(rng.randi_range(-40,39),rng.randi_range(-40,39))
+				drop_item(u.pos+offset,code,2 if code==106 else 3)
+		return
+	if u.kind<44 and u.kind%11 in [8,9,10]: return
+	var race:=(u.kind-50)%4 if u.kind>=50 else floori(u.kind/11.0)
+	drop_item(u.pos,106,2)
+	var spread:=Vector2(rng.randi_range(-12,12),rng.randi_range(-12,12))
+	drop_item(u.pos+spread,MATERIALS[1+race],1)
+
 func scatter(origin:Vector2):
 	# CD 0x14499 produces fifteen type-117 pickups per pack.
 	for i in 15:
 		var ray:=Vector2.from_angle(i*2.4+packs)*float(34+(i*43)%109)
-		var p:Vector2=(origin+ray).round()
+		var p:=free_pickup((origin+ray).round())
 		fragments[p]=origin
 		resources[p]=106
 
 # CD 0x15C1F, entries 100..111 credit the size variant, 117 credits three.
-static func amount(code:int,point:Vector2) -> int:
+func amount(code:int,point:Vector2) -> int:
+	if salvage_amounts.has(point): return salvage_amounts[point]
 	return 3 if code==106 else 1+absi(hash(point))%3
 
 func deliver():
 	stock[cargo]+=amount(cargo,sample)
+	salvage_amounts.erase(sample)
 	cargo=0
 	sound.emit(4)
 

@@ -253,10 +253,11 @@ func run(scene):
 	app.update_camera()
 	await step(0)
 	click(app.project(station.pos))
+	var before_drops:int=m.resources.size()
 	key(KEY_E)
-	check(station in m.units,"follow does not demolish")
+	check(m.selected==[station] and app.follow==station and station.alive and m.resources.size()==before_drops,"E follows selected Missile Base without demolition")
 	click(app.project(station.pos),MOUSE_BUTTON_LEFT,false,true)
-	check(station not in m.units,"decommission")
+	check(station not in m.units and m.resources.size()==before_drops+2,"Ctrl-click leaves two pickups at Missile Base")
 	# Place four ships in the open corridor and drive the real mouse handlers.
 	var pack=m.point_unit(Vector2(1583,504),0)
 	app.focus=pack.pos+Vector2.LEFT*70

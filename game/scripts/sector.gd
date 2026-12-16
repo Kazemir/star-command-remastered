@@ -136,7 +136,7 @@ func draw_resources():
 		var code:int=sim.resources[p]
 		var phase:=absi(hash(p))%48
 		var pos:Vector2=sim.fragments.get(p,p)
-		var src:=mineral_frame(code,Sim.amount(code,p)-1,phase+tick*(2 if code==106 else 1))
+		var src:=mineral_frame(code,sim.amount(code,p)-1,phase+tick*(2 if code==106 else 1))
 		draw_texture_rect_region(minerals,Rect2(pos-Vector2(12,12),src.size),src)
 
 func draw_shuttle():
@@ -146,7 +146,7 @@ func draw_shuttle():
 	draw_texture_rect_region(shuttle_sprite,Rect2(-11,-11,23,23),Rect2(frame*23,0,23,23))
 	draw_set_transform(Vector2.ZERO)
 	if sim.cargo:
-		var src:=mineral_frame(sim.cargo,Sim.amount(sim.cargo,sim.sample)-1,int(sim.time*10))
+		var src:=mineral_frame(sim.cargo,sim.amount(sim.cargo,sim.sample)-1,int(sim.time*10))
 		draw_texture_rect_region(minerals,Rect2(sim.shuttle-Vector2(12,12)-Vector2.from_angle(sim.shuttle_angle)*9,src.size),src)
 
 func _draw():
