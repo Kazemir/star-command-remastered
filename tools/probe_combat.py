@@ -494,3 +494,36 @@ assert [bay_step() for _ in range(30)]==list(range(1,16))+list(range(14,-1,-1))
 build_bay(53,0,9)
 assert [bay_step() for _ in range(7)]==[10,11,12,13,14,15,14]
 print("CD production: 19 types, owners 0/2, bay opens to 15 and closes in 30 ticks")
+
+# Pack 44: intercept only the blit. Tag the 16 sprite pointers with their
+# indices to check the frame actually submitted, including odd start phases.
+frames=[]
+def record_pack(machine, addr, size, _):
+    sp=machine.reg_read(x.UC_X86_REG_ESP)
+    frames.append(get(sp+4))
+    machine.reg_write(x.UC_X86_REG_EIP,get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP,sp+4)
+
+cpu.hook_add(UC_HOOK_CODE,record_pack,begin=0x3ca1a,end=0x3ca1a)
+put(world+0x449d6,*range(16))
+put(0x13d98,ship)
+put(ship+0x14,44)
+for draw in range(16):
+    run(0x289b5,0x289d9)
+    frames.clear()
+    for _ in range(24):
+        run(0x880a,0x8afd,esi=ship,ebp=world)
+    assert frames==(list(range(draw,16,2))+list(range(0,16,2))*3)[:24]
+
+# 117 advances every tick. 112 uses its own rate divisor.
+put(world+0xc,0x270000)
+put(stack+4,stack+64,stack+68)
+for kind,period in [(117,1),(112,1),(112,2)]:
+    put(impact+8,kind)
+    put(impact+0x20,0)
+    put(impact+0x34,period)
+    for tick in range(1,33):
+        put(0xfe08,tick)
+        run(0x1f73a,0x1f7d4,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
+        assert get(impact+0x20)==(tick//period)%16
+print("CD solinite: 16 pack phases, even cycle of 8 ticks, pickup cycles of 16 or 32 ticks")

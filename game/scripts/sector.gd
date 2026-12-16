@@ -103,7 +103,7 @@ func art(u:Sim.Unit) -> Rect2:
 		return Rect2(direction*46,(u.owner*4+u.kind-50)*46,46,46)
 	match u.kind:
 		Sim.PACK:
-			var frame:=(absi(hash(u.pos))%48+int(sim.time*10)*2)%16
+			var frame:=u.hull_frame
 			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
 		6:
 			region.position.x = region.size.x*sim.bay_frame
@@ -187,9 +187,9 @@ func draw_resources():
 	var tick:=int(sim.time*10)
 	for p:Vector2 in sim.resources:
 		var code:int=sim.resources[p]
-		var phase:=absi(hash(p))%48
+		var frame:=sim.solinite_frame(p) if code==106 else absi(hash(p))%48+tick
 		var pos:Vector2=sim.fragments.get(p,p)
-		var src:=mineral_frame(code,sim.amount(code,p)-1,phase+tick*(2 if code==106 else 1))
+		var src:=mineral_frame(code,sim.amount(code,p)-1,frame)
 		draw_texture_rect_region(minerals,Rect2(pos-Vector2(12,12),src.size),src)
 
 func draw_shuttle():
@@ -199,7 +199,8 @@ func draw_shuttle():
 	draw_texture_rect_region(shuttle_sprite,Rect2(-11,-11,23,23),Rect2(frame*23,0,23,23))
 	draw_set_transform(Vector2.ZERO)
 	if sim.cargo:
-		var src:=mineral_frame(sim.cargo,sim.amount(sim.cargo,sim.sample)-1,int(sim.time*10))
+		var cargo_frame:=sim.solinite_frame(sim.sample) if sim.cargo==106 else int(sim.time*10)
+		var src:=mineral_frame(sim.cargo,sim.amount(sim.cargo,sim.sample)-1,cargo_frame)
 		draw_texture_rect_region(minerals,Rect2(sim.shuttle-Vector2(12,12)-Vector2.from_angle(sim.shuttle_angle)*9,src.size),src)
 
 func _draw():

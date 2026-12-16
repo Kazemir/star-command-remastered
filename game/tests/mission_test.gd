@@ -950,6 +950,30 @@ func test_terran_roles():
 			if attacker.xp>0: break
 		check(attacker.xp>0,"unit %d scores a hit"%kind)
 
+func test_solinite_timing():
+	var sector:=preload("res://scripts/sector.gd").new()
+	for fps in [20,30,60,144]:
+		var sim:=Mission.new()
+		sector.sim=sim
+		var pack:=sim.find_type(Mission.PACK)
+		pack.hull_frame=13
+		var fragment:=Vector2(2000,2400)
+		var wreck:=fragment+Vector2.RIGHT
+		sim.solinite_period[wreck]=2
+		var start:=sim.solinite_frame(fragment)
+		var slow:=sim.solinite_frame(wreck)
+		var synced:=true
+		for i in range(2*fps):
+			var tick:=floori(i*Mission.STEP_HZ/fps)
+			var frame:=13+tick*2 if tick<2 else ((tick-2)*2)%16
+			var tile:=Vector2(frame%8,floori(frame/8.0))*46
+			synced=synced and sector.art(pack).position==tile
+			synced=synced and sim.solinite_frame(fragment)==(start+tick)%16
+			synced=synced and sim.solinite_frame(wreck)==(slow+floori(tick/2.0))%16
+			sim.tick(1.0/fps)
+		check(synced,"solinite 13,15,0 then 400 ms cycle and independent pickups at %d FPS"%fps)
+	sector.free()
+
 func test_solinite():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
@@ -1040,6 +1064,7 @@ func _initialize():
 	check(clear,"scouts stop clear of buildings and one another")
 	check(m.best_level()==4 and m.crystals>=3 and m.terran.treaty,"1 / research, mining and training")
 	check(not clipped,"movement around Academy")
+	test_solinite_timing()
 	test_solinite()
 	print("Mission test failures: ", failures)
 	quit(failures)

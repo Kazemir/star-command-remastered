@@ -127,6 +127,10 @@ var academy: Unit
 var resources := {}
 # Wreck pickups keep their DOS quantity until delivery, even in transit.
 var salvage_amounts:Dictionary[Vector2,int]={}
+# Effect 112 (wreck salvage) chooses a divisor of 1 or 2. Effect 117
+# (shattered packs) always advances every tick, including on the shuttle.
+var solinite_period:Dictionary[Vector2,int]={}
+var mineral_rng:=RandomNumberGenerator.new()
 var time := 0.0
 const Research = preload("research.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
@@ -328,6 +332,7 @@ func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[]) -> U
 	u.title = NAMES.get(kind,label.replace("_"," "))
 	var sprite:Array = data.sprites[str(kind)]
 	u.frame = Rect2(0,sprite[0],sprite[1],sprite[2])
+	if kind==PACK: u.hull_frame=mineral_rng.randi_range(0,15) # CD 0x289D3
 	if kind in PADS:
 		for anchor in PADS[kind]: u.pads.append(Pad.new(anchor,kind==56))
 	units.append(u)
@@ -925,7 +930,11 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 func step_units():
 	for u in units:
 		u.turned=false
-		if u.kind==PACK: continue
+		if u.kind==PACK:
+			# 0x8816..0x8847: two increments, then reset (15 goes to 0).
+			u.hull_frame+=2
+			if u.hull_frame>15: u.hull_frame=0
+			continue
 		# CD 0x8A97: move toward the current goal, then alternate 0 and 2.
 		if not u.pads.is_empty() and u.kind!=56:
 			u.hull_frame+=signi(u.hull_goal-u.hull_frame)
@@ -967,6 +976,12 @@ func drop_item(point:Vector2,code:int,quantity:int):
 	var p:=free_pickup(point)
 	resources[p]=code
 	salvage_amounts[p]=quantity
+	if code==106: solinite_period[p]=mineral_rng.randi_range(1,2)
+
+func solinite_frame(point:Vector2) -> int:
+	var period:int=solinite_period.get(point,1)
+	var tick:=roundi(time*STEP_HZ)
+	return (absi(hash(point))+floori(float(tick)/period))%16
 
 # CD 0x14551 dispatches by hull class, independently of who destroyed it.
 func drop_salvage(u:Unit):
@@ -998,6 +1013,7 @@ func amount(code:int,point:Vector2) -> int:
 func deliver():
 	stock[cargo]+=amount(cargo,sample)
 	salvage_amounts.erase(sample)
+	solinite_period.erase(sample)
 	cargo=0
 	sound.emit(4)
 
