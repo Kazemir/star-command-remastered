@@ -112,8 +112,7 @@ func draw_field():
 		if u in sim.selected:
 			for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
 				draw_texture_rect_region(app.sector.selection,Rect2(u.bounds.position+corner*(u.frame.size-Vector2(5,5)),Vector2(5,5)),Rect2(corner*5,Vector2(5,5)))
-		var fx:=sim.academy_frame(u)
-		if fx>=8: draw_texture_rect_region(app.sector.academy_fx,u.bounds,Rect2((fx-8)*46,46,46,46))
+		app.sector.draw_waves(self,u,sim.time)
 		draw_rect(Rect2(p+Vector2(-20,-u.frame.size.y/2-2),Vector2(40,2)),LINE)
 		draw_rect(Rect2(p+Vector2(-20,-u.frame.size.y/2-2),Vector2(40.0*u.hp[0]/maxi(1,u.maximum[0]),2)),col)
 	duel.battle.draw_effects(self,effects,origin,scale_factor)

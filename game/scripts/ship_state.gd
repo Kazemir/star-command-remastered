@@ -98,15 +98,21 @@ static func roll_pairs(values:PackedInt32Array,start:int,rng:RandomNumberGenerat
 		effect.append(values[i+1]+int(rng.randi()%maxi(1,values[i])))
 	return effect
 
-func apply_effect(effect:PackedInt32Array, source_owner:int):
-	assert(effect.size()==8)
-	if not alive: return
+# CD 0x16062, evaluated before the impact changes subsystem health.
+func shield_damage(effect:PackedInt32Array) -> int:
 	var spill:=0
 	if hp[System.ENGINE]==0: spill+=effect[2]
 	if hp[System.TECH]==0: spill+=effect[4]
+	return effect[0]+spill
+
+func apply_effect(effect:PackedInt32Array, source_owner:int):
+	assert(effect.size()==8)
+	if not alive: return
+	var shield:=shield_damage(effect)
 	for i in 4:
 		maximum[i]=clampi(maximum[i]-effect[2*i+1],0,100)
-		hp[i]=clampi(hp[i]-effect[2*i]-(spill if i==System.SHIELD else 0),0,maximum[i])
+		var damage:=shield if i==System.SHIELD else effect[2*i]
+		hp[i]=clampi(hp[i]-damage,0,maximum[i])
 	if hp[System.CONTROL]==0 and source_owner>=0:
 		if threshold>0 or kind==54:
 			owner=source_owner

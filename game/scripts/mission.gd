@@ -40,6 +40,8 @@ const State=preload("ship_state.gd")
 # CD 1.0, 0x315EA: normal speed waits for a 50 ms loop.
 const STEP_HZ:=20.0
 const STEP_DT:=1.0/STEP_HZ
+enum Wave { GREEN, SHIELD, ENGINE, TECH, CONTROL, LEVEL }
+
 class Unit extends "res://scripts/ship_state.gd":
 	var pos: Vector2
 	var title: String
@@ -73,8 +75,22 @@ class Unit extends "res://scripts/ship_state.gd":
 		if diff!=0: current=posmod(current+(1 if diff<=8 else -1),16)
 		heading=current*PI/8
 		turned=diff!=0
-	var learning_at := -1.0
-	var promoted_at := -1.0
+
+	# CD +0x94..+0xA8. Animations overlap, but an active slot cannot restart.
+	var wave_start:=PackedInt32Array([-8,-8,-8,-8,-8,-8])
+
+	func wave_frame(channel:int,now:float) -> int:
+		var age:=roundi(now*STEP_HZ)-wave_start[channel]
+		return age if age>=0 and age<8 else -1
+
+	func start_wave(channel:int,now:float):
+		if kind==PACK or kind>=58: return
+		if wave_frame(channel,now)<0: wave_start[channel]=roundi(now*STEP_HZ)
+
+	func wave_bounds() -> Rect2:
+		if frame.size.x==92: return Rect2(bounds.position+Vector2(24,0),SHIP)
+		return bounds
+
 	var computer_pilot:=false
 	var repath_delay:=0
 	var navigating: bool:
@@ -590,7 +606,7 @@ func destroy(u:Unit):
 	if not u or u not in units or u.kind<50 or u.owner!=0 or not u.alive: return
 	resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
 	battle.forget(u)
-	battle.hit_flash(u,u.pos)
+	battle.hit_feedback(u)
 
 func owned(kind:int) -> Unit:
 	for u in units:
@@ -807,14 +823,6 @@ func can_train(u:Unit) -> bool:
 		if eligible(u,school): return true
 	return false
 
-func academy_frame(u:Unit) -> int:
-	var age:=time-u.promoted_at
-	if age<0.4: return 8+mini(7,int(age*20))
-	# Keep the last research wave visible even after the treaty.
-	age=time-u.learning_at
-	if age<0.4 and u.course.is_empty(): return mini(7,int(age*20))
-	return -1
-
 func study(kind:int):
 	var branch:Research=research[kind]
 	var discovered:=branch.learn()
@@ -830,26 +838,26 @@ func train():
 	var promoted:=false
 	for school in schools:
 		if eligible(mother,school):
-			mother.learning_at=time
+			mother.start_wave(Wave.GREEN,time)
 			pulse=true
 			study(school.kind)
 		for u in units:
 			if u==mother or not eligible(u,school): continue
 			pulse=true
 			if u.gain_credit(true):
-				u.promoted_at=time
+				u.start_wave(Wave.LEVEL,time)
 				promoted=true
 			else:
-				u.learning_at=time
+				u.start_wave(Wave.GREEN,time)
 	if pulse: sound.emit(LEARN_SOUND)
 	if promoted: sound.emit(LEVEL_SOUND)
 
 # Called once for each confirmed contact. Tests may supply a resolved effect.
-func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
+func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2.INF):
 	if finished or source not in units or victim not in units: return
 	if source.is_flagship or not source.alive or not victim.alive: return
 	if source.gain_credit():
-		source.promoted_at=time
+		source.start_wave(Wave.LEVEL,time)
 		sound.emit(LEVEL_SOUND)
 	if effect.is_empty():
 		effect=source.roll_effect(rng)
@@ -857,11 +865,26 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 		if victim.kind==PACK and source.kind in SCOUTS: effect[0]+=25
 		if source.kind==36 and victim.kind>=50: effect[0]+=10
 		if source.kind==43 and victim.kind<44 and victim.kind%11 in [9,10]: effect[0]+=10
-	resolve_effect(victim,effect,source.owner)
+	resolve_effect(victim,effect,source.owner,point)
 
-func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
+# CD 0x163BF. Any repair takes precedence, including repairs to a limit.
+# Ties in current damage favour the earlier subsystem.
+static func impact_wave(victim:Unit,effect:PackedInt32Array) -> int:
+	var damage:=victim.shield_damage(effect)
+	var channel:=Wave.SHIELD
+	for i in effect.size():
+		if effect[i]<0: return Wave.GREEN
+		if i%2==0 and effect[i]>damage:
+			damage=effect[i]
+			channel=Wave.SHIELD+(i>>1)
+	return channel
+
+func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2.INF):
 	if victim not in units or not victim.alive: return
 	var previous:=victim.owner
+	var channel:=impact_wave(victim,effect)
+	victim.start_wave(channel,time)
+	battle.scatter_sparks(victim.pos if point==Vector2.INF else point,channel)
 	victim.apply_effect(effect,owner)
 	if victim.alive and victim.owner==previous: return
 	victim.course.clear()

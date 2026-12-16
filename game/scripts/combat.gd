@@ -238,7 +238,9 @@ func laser_effect(u:Sim.Unit,shot:Shot):
 	beam.color=LASER_COLORS[effects_rng.randi()%2]
 	beams.append(beam)
 
-func scatter_sparks(point:Vector2):
+func scatter_sparks(point:Vector2,channel:=Sim.Wave.SHIELD):
+	# Spark strips are red, orange, purple, blue, green.
+	var bank:=4 if channel==Sim.Wave.GREEN else channel-Sim.Wave.SHIELD
 	for i in 12:
 		var spark:=Spark.new()
 		spark.pos=point
@@ -247,7 +249,7 @@ func scatter_sparks(point:Vector2):
 		var distance:=maxf(absf(delta.x),absf(delta.y))
 		spark.ticks=floori(distance/speed)
 		spark.velocity=delta*speed/maxf(distance,1.0)
-		spark.variant=effects_rng.randi()%3
+		spark.variant=bank*3+effects_rng.randi()%3
 		sparks.append(spark)
 
 func advance_lasers():
@@ -277,7 +279,7 @@ func intercept(u:Sim.Unit):
 				if s is Fighter: s.ammo=0
 				u.spend_charge()
 				if u.gain_credit():
-					u.promoted_at=sim.time
+					u.start_wave(Sim.Wave.LEVEL,sim.time)
 					sim.sound.emit(Sim.LEVEL_SOUND)
 			return
 
@@ -410,18 +412,18 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,repair:=false):
 		if maxf(distance.x,distance.y)>=extra+radius(v): continue
 		var owner:=v.owner
 		if not source:
-			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1)
+			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1,origin)
 		elif source.kind==55:
-			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner)
+			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
 		elif repair:
-			sim.resolve_effect(v,source.roll_effect(sim.rng),source.owner)
+			sim.resolve_effect(v,source.roll_effect(sim.rng),source.owner,origin)
 			continue
 		else:
-			sim.contact(source,v)
+			sim.contact(source,v,PackedInt32Array(),origin)
 		if not v.alive or v.owner!=owner: forget(v)
 		elif source: respond(v)
 		contacts+=1
-		hit_flash(v,origin)
+		hit_feedback(v)
 
 func droid_blast(point:Vector2):
 	# 0x14458: effect 115 has no living source and uses MISSSTAT.
@@ -487,21 +489,20 @@ func fly_repairs():
 		s.pos=s.pos.move_toward(s.endpoint,s.speed*4)
 		if s.pos==s.endpoint:
 			if s.target:
-				sim.resolve_effect(s.target,s.source.roll_effect(sim.rng),s.source.owner)
-				sim.pulse.emit(s.pos,Color("65ffe1"))
+				sim.resolve_effect(s.target,s.source.roll_effect(sim.rng),s.source.owner,s.pos)
 			else:
 				resolve_area(s.pos,50,s.source,s.source.kind==68)
 			repairs.erase(s)
 
-func hit_flash(v:Sim.Unit,point:Vector2):
-	var f:=Flash.new()
-	f.destroyed=not v.alive
-	f.pos=v.pos if f.destroyed else point
-	flashes.append(f)
-	if f.destroyed:
-		sim.sound.emit(LOSS_SOUND)
-	else:
+func hit_feedback(v:Sim.Unit):
+	if v.alive:
 		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
+		return
+	var f:=Flash.new()
+	f.destroyed=true
+	f.pos=v.pos
+	flashes.append(f)
+	sim.sound.emit(LOSS_SOUND)
 
 # CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
 func idle_turn(u:Sim.Unit):
@@ -668,6 +669,5 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 			var col:=Color("65ffe1") if fx.wave<0 else Color("ffaa54")
 			canvas.draw_arc(fx.pos,absf(fx.wave)*(.35+progress),0,TAU,32,Color(col,1-progress),2)
 			continue
-		var w:=46 if fx.destroyed else 23
-		var idx:=mini(5 if fx.destroyed else 3,int(fx.age/(0.08 if fx.destroyed else 0.05)))
-		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-Vector2.ONE*w*.5,Vector2.ONE*w),Rect2(w*idx,69 if fx.destroyed else 46,w,w))
+		var idx:=mini(5,int(fx.age/0.08))
+		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-Vector2(23,23),Sim.SHIP),Rect2(46*idx,69,46,46))

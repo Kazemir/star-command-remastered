@@ -28,7 +28,8 @@ var minerals: Texture2D
 var solinite: Texture2D
 var shuttle_sprite: Texture2D
 var selection: Texture2D
-var academy_fx: Texture2D
+const WAVES:=preload("res://assets/waves.png")
+const SMALL_WAVES:=preload("res://assets/waves-small.png")
 var glow: GradientTexture2D
 var mini: ImageTexture
 var hover: Sim.Unit
@@ -43,7 +44,6 @@ func setup(model:Sim):
 	solinite = load("res://assets/solinite.png")
 	shuttle_sprite = load("res://assets/shuttle.png")
 	selection = load("res://assets/selection.png")
-	academy_fx = load("res://assets/academy-fx.png")
 	glow = GradientTexture2D.new()
 	glow.width = 96
 	glow.height = 96
@@ -157,10 +157,17 @@ func draw_unit(u:Sim.Unit):
 	draw_head(self,u.kind,u.head_dir,tile,dest)
 	draw_deck(self,u,dest)
 	draw_set_transform(Vector2.ZERO)
-	# The original sweep always travels left to right, regardless of heading.
-	var fx:=sim.academy_frame(u)
-	if fx>=0:
-		draw_texture_rect_region(academy_fx,u.bounds,Rect2((fx%8)*46,46 if fx>=8 else 0,46,46))
+	draw_waves(self,u,sim.time)
+
+# Draw after restoring the transform so hull direction never mirrors the sweep.
+func draw_waves(canvas:CanvasItem,u:Sim.Unit,now:float):
+	for channel in u.wave_start.size():
+		var frame:=u.wave_frame(channel,now)
+		if frame<0: continue
+		var dest:=u.wave_bounds()
+		var size:=dest.size.x
+		canvas.draw_texture_rect_region(SMALL_WAVES if size==23 else WAVES,dest,
+				Rect2(frame*size,channel*size,size,size))
 
 func draw_selection(bounds:Rect2):
 	var patch:=Vector2(5,5)

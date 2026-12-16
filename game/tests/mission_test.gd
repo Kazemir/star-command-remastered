@@ -157,16 +157,16 @@ func test_academy():
 		sim.tick(sim.next_training-sim.time)
 		thresholds=thresholds and sim.terran.completed()==floori(wave/5.0) and scout.level==mini(4,1+floori(wave/5.0))
 		if wave==1:
-			check(sim.academy_frame(scout)==0 and sim.academy_frame(sim.mother)==0,"shared pulse")
-			check(sim.academy_frame(sim.academy)==-1 and sim.academy_frame(sim.explorers[0])==-1,"building and distant ship")
-		if wave==15: check(sim.academy_frame(scout)==8,"gold on final promotion")
-		if wave==16: check(sim.academy_frame(scout)==-1 and sim.academy_frame(sim.mother)==0,"only mother learning")
+			check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0 and sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==0,"shared pulse")
+			check(sim.academy.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and sim.explorers[0].wave_frame(Mission.Wave.GREEN,sim.time)==-1,"building and distant ship")
+		if wave==15: check(scout.wave_frame(Mission.Wave.LEVEL,sim.time)==0,"gold on final promotion")
+		if wave==16: check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==0,"only mother learning")
 		if wave==45: check(sim.terran.slots.size()==16 and sim.computron.slots.is_empty(),"all Terran buttons before treaty")
 	check(thresholds and sim.terran.treaty and sim.computron.slots==[0],"every fifth wave and treaty at 50")
 	check(events.count(Mission.LEARN_SOUND)==50 and events.count(Mission.LEVEL_SOUND)==3 and events.count(Mission.TECH_SOUND[61])==10,"shared sound and thresholds")
 	events.clear()
 	sim.tick(2.5)
-	check(sim.academy_frame(sim.mother)==-1 and not events.has(Mission.LEARN_SOUND),"silent at cap")
+	check(sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and not events.has(Mission.LEARN_SOUND),"silent at cap")
 	var other=Mission.new()
 	other.spawn(58,0,other.mother.pos-Vector2(48,0),"")
 	other.tick(0.25)
@@ -205,7 +205,7 @@ func test_systems():
 	sim.contact(enemy,mother,PackedInt32Array([-20,0,-10,0,0,0,0,0]))
 	check(mother.hp[0]==98 and mother.hp[1]==60,"repair respects permanent damage")
 	for i in 4: sim.contact(scout,enemy,zero)
-	check(scout.xp==0 and scout.level==2 and sim.academy_frame(scout)==8,"one wave and four contacts promote")
+	check(scout.xp==0 and scout.level==2 and scout.wave_frame(Mission.Wave.LEVEL,sim.time)==0,"one wave and four contacts promote")
 	scout.apply_effect(PackedInt32Array([0,0,10,0,0,0,0,0]),enemy.owner)
 	for i in 10: sim.contact(scout,enemy,zero)
 	check(scout.level==4 and scout.hp[1]==10 and scout.maximum[1]==20 and scout.step_size==3,"promotion preserves damage")
@@ -606,6 +606,40 @@ func test_clock():
 		sim.tick(0.2)
 		check(scout.course.is_empty() and scout.pos==origin+Vector2(48,48),"two diagonal cells in 24 ticks")
 
+func test_waves():
+	var sim:=Mission.new()
+	var u:=sim.mother
+	var impact:=u.pos+Vector2(9,4)
+	var rng_state:=sim.rng.state
+	for bank in 5:
+		var effect:=PackedInt32Array([0,0,0,0,0,0,0,0])
+		if bank==4: effect[7]=-1
+		else: effect[bank*2]=1
+		sim.resolve_effect(u,effect,1,impact)
+		var channel:=(bank+1)%5
+		var sparks:Array=sim.battle.sparks.slice(bank*12)
+		check(u.wave_frame(channel,sim.time)==0 and sparks.size()==12 and sparks.all(
+			func(s): return s.pos==impact and s.variant>=bank*3 and s.variant<bank*3+3
+		),"wave and matching spark bank %d"%bank)
+	check(sim.rng.state==rng_state,"impact visuals preserve combat RNG")
+	check(Mission.impact_wave(u,PackedInt32Array([0,9,2,0,2,0,1,0]))==Mission.Wave.ENGINE,"ties use first current damage")
+	check(Mission.impact_wave(u,PackedInt32Array([8,0,0,-1,0,0,0,0]))==Mission.Wave.GREEN,"limit repair takes precedence")
+	u.hp[Mission.State.System.ENGINE]=0
+	check(Mission.impact_wave(u,PackedInt32Array([1,0,3,0,0,0,0,0]))==Mission.Wave.SHIELD,"offline engine spill changes wave colour")
+	sim.time=7*Mission.STEP_DT
+	sim.resolve_effect(u,PackedInt32Array([1,0,0,0,0,0,0,0]),1)
+	check(sim.battle.sparks.size()==72 and u.wave_frame(Mission.Wave.SHIELD,sim.time)==7 and u.wave_frame(Mission.Wave.GREEN,sim.time)==7,"repeat impact adds sparks without restarting overlapping waves")
+	sim.time+=Mission.STEP_DT
+	check(u.wave_frame(Mission.Wave.SHIELD,sim.time)==-1,"eight ticks per wave")
+	u.start_wave(Mission.Wave.SHIELD,sim.time)
+	check(u.wave_frame(Mission.Wave.SHIELD,sim.time)==0,"expired wave can restart")
+	var carrier:=sim.spawn(40,0,Vector2(400,400),"")
+	var droid:=sim.spawn(42,0,Vector2(500,400),"")
+	check(carrier.wave_bounds()==Rect2(carrier.bounds.position+Vector2(24,0),Mission.SHIP) and droid.wave_bounds().size==Vector2(23,23),"native carrier and droid overlays")
+	for target in [sim.academy,sim.find_type(Mission.PACK)]:
+		target.start_wave(Mission.Wave.GREEN,sim.time)
+		check(target.wave_frame(Mission.Wave.GREEN,sim.time)==-1,"no overlay on class %d"%target.kind)
+
 func test_effects():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
@@ -631,6 +665,7 @@ func test_effects():
 	check(sim.order(scout.pos) and not sim.order(scout.pos) and scout.hp[0]==hp,"repair flight and cooldown")
 	for i in 100: sim.battle.fly_repairs()
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
+	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
 
 func test_production():
 	var sim:=Mission.new()
@@ -852,6 +887,7 @@ func _initialize():
 	test_terran_orders()
 	test_terran_roles()
 	test_terran_fleet()
+	test_waves()
 	test_effects()
 	test_droids()
 	test_defenders()

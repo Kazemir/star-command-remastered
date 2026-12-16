@@ -46,7 +46,7 @@ assert all(len(levels)==7 and all(len(row)==29 for row in levels) for levels in 
 (OUT / 'ship_stats.json').write_text(json.dumps(ships,separators=(',',':')),encoding='utf8')
 for bank in (1,2):
     copy(f'tiles/TERRAIN{bank}.png')
-for sheet in ['basic-units','resources','solinite','shuttle','academy-fx','selection']:
+for sheet in ['basic-units','resources','solinite','shuttle','selection']:
     copy(f'ships/{sheet}.png')
 # Decode the combat strips directly so that a previous CD extraction still works.
 def combat_sheet():
@@ -66,16 +66,24 @@ def combat_sheet():
                 pixels[y+row][i*size:(i+1)*size] = raw[start:start+size]
 
     write_atlas("combat.png",pixels,palette)
-    # CD 0x1F1CF, effects 89..91. Three strips of four 23x23 frames.
-    sparks = []
-    for variant in range(3):
-        for y in reversed(range(23)):
-            line = bytearray()
-            for frame in range(4):
-                start = 923555 + (variant*4+frame)*529 + y*23
-                line.extend(raw[start:start+23])
-            sparks.append(line)
-    write_atlas("sparks.png",sparks,palette)
+    # MISC.HRM stores bottom-up frames. Each spark colour has a fourth,
+    # unused variant (0x1F1CF picks 89 + 4*channel + random(3)).
+    def strips(offset, size, frames, rows):
+        pixels = []
+        for row in rows:
+            for y in reversed(range(size)):
+                line = bytearray()
+                for frame in range(frames):
+                    start = offset + ((row*frames+frame)*size+y)*size
+                    line.extend(raw[start:start+size])
+                assert len(line) == frames*size
+                pixels.append(line)
+        return pixels
+
+    variants = [4*c+v for c in range(5) for v in range(3)]
+    write_atlas("sparks.png", strips(923555,23,4,variants), palette)
+    write_atlas("waves.png", strips(1440746,46,8,range(6)), palette)
+    write_atlas("waves-small.png", strips(1542314,23,8,range(6)), palette)
 
 def write_atlas(name,pixels,palette):
     def chunk(tag, data):
