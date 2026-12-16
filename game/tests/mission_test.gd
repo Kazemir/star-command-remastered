@@ -739,6 +739,38 @@ func test_effects():
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
 
+func test_build_bay():
+	var sim:=Mission.new()
+	sim.resources.clear()
+	check(sim.bay_frame==0 and sim.bay_goal==0 and not sim.build(49) and sim.bay_goal==0,"no bay opening on load or rejected order")
+	sim.production=15
+	check(sim.build(49) and sim.bay_frame==0 and sim.bay_goal==15,"Explorer signals flagship bay")
+	var frames:=true
+	for tick in range(1,31):
+		sim.tick(Mission.STEP_DT)
+		frames=frames and sim.bay_frame==15-absi(15-tick)
+	check(frames and sim.flight==Mission.Flight.IDLE and sim.bay_goal==0,"build animation 0..15..0 without shuttle")
+	sim.production=15
+	check(not sim.build(57,sim.mother.pos) and sim.bay_goal==0,"blocked placement leaves bay closed")
+	check(sim.build(57,Vector2(407,336)) and sim.bay_goal==15,"Missile Base opens bay")
+	sim.tick(21*Mission.STEP_DT)
+	sim.production=15
+	check(sim.bay_frame==9 and sim.build(49) and sim.bay_frame==9,"repeat order preserves closing frame")
+	sim.tick(Mission.STEP_DT)
+	check(sim.bay_frame==10,"repeat order reverses closing direction")
+	sim.tick(1.0)
+	sim.mother.readiness=Mission.State.READY
+	sim.resources[sim.mother.pos+Vector2(144,0)]=106
+	sim.tick(8*Mission.STEP_DT)
+	check(sim.flight==Mission.Flight.OUTBOUND and sim.bay_frame==7,"shuttle launches at frame 7")
+	sim.production=15
+	check(sim.build(49),"build while shuttle is away")
+	sim.tick(8*Mission.STEP_DT)
+	check(sim.flight==Mission.Flight.OUTBOUND and sim.bay_frame==15,"outbound shuttle does not erase build animation")
+	var stock:int=sim.stock[106]
+	sim.tick(6.0)
+	check(sim.flight==Mission.Flight.IDLE and sim.bay_frame==0 and sim.stock[106]==stock+3,"overlapping order keeps delivery and closes bay")
+
 func test_production():
 	var sim:=Mission.new()
 	check(sim.stock[106]==40 and sim.stock[103]==35 and sim.production==0,"BASIC production and resources")
@@ -792,11 +824,13 @@ func test_terran_orders():
 		sim.production=15
 		var stock:=sim.stock.duplicate()
 		var count:=sim.units.size()
+		sim.bay_goal=0
 		var built:=sim.build(id)
 		var u:=sim.last_built
 		var kind:=Mission.Research.kind_for(id)
 		check(built and sim.units.size()==count+1 and u.kind==kind and u.mobile and u.owner==0,"produce %d as mobile unit %d"%[id,kind])
 		if not built: continue
+		check(sim.bay_goal==15,"ship or droid %d opens bay"%id)
 		var size:=Vector2(92,46) if id==55 else (Vector2(23,23) if id in [60,61] else Mission.SHIP)
 		check(u.frame.size==size and not sim.occupied(u.bounds,[u]),"free berth for %d"%kind)
 		var cost:Array=sim.data.costs[id]
@@ -819,7 +853,9 @@ func test_terran_orders():
 	var before:=sim.stock.duplicate()
 	check(not sim.build(61) and sim.production==15 and sim.stock==before,"no charge after HQ demolition")
 	var station:=sim.owned(69)
+	sim.bay_goal=0
 	check(sim.build(63,station.pos+Vector2.RIGHT*120) and sim.production==0 and sim.battle.repairs.size()==1,"Controller launches from StatCon")
+	check(sim.bay_goal==0,"Controller is not a production spawn")
 	sim=Mission.new()
 	for i in 45: sim.study(61)
 	sim.production=15
@@ -956,6 +992,7 @@ func _initialize():
 	test_demolition()
 	test_destruction()
 	test_salvage()
+	test_build_bay()
 	test_production()
 	test_terran_orders()
 	test_terran_roles()

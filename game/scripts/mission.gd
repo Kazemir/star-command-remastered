@@ -164,7 +164,10 @@ var crystals: int:
 var fragments := {}
 enum Flight { IDLE, OPENING, OUTBOUND, RETURNING, DOCKING }
 var flight := Flight.IDLE
-var bay_frame := 0
+const BAY_LAUNCH:=7
+const BAY_FULL:=15
+var bay_frame:=0
+var bay_goal:=0
 var cargo := 0
 var shuttle_angle := 0.0
 var launch_pos := Vector2.ZERO
@@ -280,7 +283,7 @@ func release_droid(factory:Unit,command:int) -> Unit:
 	var kind:=Research.kind_for(race*16+command)
 	var point:=droid_exit(factory)
 	if point==Vector2.INF: return null
-	return spawn(kind,factory.owner,point,Research.PANEL[58+race][command])
+	return produce(kind,factory.owner,point,Research.PANEL[58+race][command])
 
 func droid_exit(factory:Unit) -> Vector2:
 	var grid:=pursuit_grid(Vector2(23,23))
@@ -310,6 +313,13 @@ func region_for(start:Vector2i) -> int:
 			regions[n]=id
 			queue.append(n)
 	return id
+
+# CD 0x7D32: creation signals the owner's flagship. Map records and
+# simulator fixtures use spawn directly, without a production order.
+func produce(kind:int,owner:int,pos:Vector2,label:String) -> Unit:
+	var u:=spawn(kind,owner,pos,label)
+	if mother and mother.alive and mother.owner==owner: bay_goal=BAY_FULL
+	return u
 
 func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[]) -> Unit:
 	var u := Unit.new()
@@ -735,7 +745,6 @@ func transfer(portal:Unit,u:Unit) -> bool:
 		cargo=0
 		sample=Vector2.ZERO
 		flight=Flight.IDLE
-		bay_frame=0
 		flight_time=0
 	var departure:=u.bounds
 	u.pos=dest
@@ -776,7 +785,7 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 		battle.controller(owned(69),point)
 		sound.emit(1)
 		return true
-	last_built=spawn(PRODUCTS[id],0,pos,Research.PANEL[race][id%16])
+	last_built=produce(PRODUCTS[id],0,pos,Research.PANEL[race][id%16])
 	if last_built.kind in SCOUTS: explorers.append(last_built)
 	if not is_unit_order(id):
 		if id%16==0:
@@ -992,7 +1001,14 @@ func deliver():
 	cargo=0
 	sound.emit(4)
 
+# CD 0x89BF: production and the shuttle share a single target (+0xB4).
+# Each simulation tick moves the current frame (+0xAC) one step toward it.
+func advance_bay():
+	bay_frame+=signi(bay_goal-bay_frame)
+	if bay_frame==bay_goal: bay_goal=0
+
 func mine(dt:float):
+	advance_bay()
 	for p:Vector2 in fragments.keys():
 		fragments[p]=fragments[p].move_toward(p,dt*165)
 		if fragments[p]==p: fragments.erase(p)
@@ -1008,17 +1024,20 @@ func mine(dt:float):
 					best=d
 					sample=p
 			if sample==Vector2.ZERO or not mother.spend_charge(): return
+			bay_goal=BAY_LAUNCH
 			flight=Flight.OPENING
 			flight_time=0
 		Flight.OPENING:
-			bay_frame=mini(7,int(flight_time*20))
-			if bay_frame==7:
+			# 0xDC88 requests frame 7 until the shuttle can launch.
+			if bay_frame!=BAY_LAUNCH:
+				bay_goal=BAY_LAUNCH
+			else:
+				bay_goal=0
 				launch_pos=mother.pos
 				shuttle=launch_pos
 				flight_time=0
 				flight=Flight.OUTBOUND
 		Flight.OUTBOUND:
-			bay_frame=maxi(0,7-int(flight_time*20))
 			var travel:=maxf(0.35,launch_pos.distance_to(sample)/100)
 			var k:=minf(1,flight_time/travel)
 			var bend:=(sample-launch_pos).orthogonal()*0.43
@@ -1031,8 +1050,10 @@ func mine(dt:float):
 				flight=Flight.RETURNING
 				flight_time=0
 		Flight.RETURNING:
-			var dist:=shuttle.distance_to(mother.pos)
-			bay_frame=clampi(7-int(dist/6),0,7)
+			var delta:=(shuttle-mother.pos).abs()
+			var dist:=delta.length()
+			# 0x1EA58 uses the larger axis distance, strictly below 50.
+			if maxf(delta.x,delta.y)<50: bay_goal=BAY_FULL
 			var dir:=shuttle.direction_to(mother.pos).rotated(-0.65*minf(1,dist/90))
 			shuttle_angle=dir.angle()
 			if dist<=maxf(3,dt*145):
@@ -1043,7 +1064,6 @@ func mine(dt:float):
 			else:
 				shuttle+=dir*dt*145
 		Flight.DOCKING:
-			bay_frame=clampi(15-absi(8-int(flight_time*20)),0,15)
 			if bay_frame==0:
 				flight=Flight.IDLE
 				flight_time=-1.6

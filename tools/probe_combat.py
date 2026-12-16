@@ -455,3 +455,42 @@ for kind,count in [(54,8),(55,3),(56,3),(57,3)]:
         run(0x8c97,0x8afd,esi=ship)
         assert get(ship+0xac)==tick%count
 print("CD station animation: Teleportal 8 frames, Bomb/Omni-Fighter/Target 3 each")
+
+# Production in CD 1.0. Supply the newly allocated record, omit placement
+# and particle creation, then run the actual class dispatch and bay update.
+def skip_creation_service(machine, addr, size, _):
+    sp = machine.reg_read(x.UC_X86_REG_ESP)
+    machine.reg_write(x.UC_X86_REG_EIP, get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP, sp + (8 if addr == 0xc4a4 else 4))
+
+for addr in (0x6bc3, 0x1f289, 0xc4a4):
+    cpu.hook_add(UC_HOOK_CODE, skip_creation_service, begin=addr, end=addr)
+
+# The carrier deck setup writes to the most recently created effect.
+put(world+0xc, 0x270000)
+put(0x270004, 0x280000)
+
+def build_bay(kind, owner, current):
+    cpu.mem_write(target, bytes(0x22a))
+    put(world+4, target)
+    put(world+0x7f56, ship)
+    put(world+0x7f56+2*0x34, impact)
+    put(ship+0xac, current, 0, 0)
+    put(impact+0xb4, 0)
+    put(stack+4, 12, 0)
+    run(0x6de8, 0x7d4f, eax=world, edx=owner, ebx=kind, ecx=15)
+    assert get(ship+0xac)==current
+    assert (get(ship+0xb4),get(impact+0xb4))==((15,0) if owner==0 else (0,15))
+
+def bay_step():
+    run(0x89bf, 0x8a05, esi=ship)
+    return get(ship+0xac)
+
+for kind in (0,33,34,35,36,37,38,40,42,43,53,54,57,58,61,65,69,70,73):
+    for owner in (0,2):
+        build_bay(kind,owner,0)
+build_bay(33,0,0)
+assert [bay_step() for _ in range(30)]==list(range(1,16))+list(range(14,-1,-1))
+build_bay(53,0,9)
+assert [bay_step() for _ in range(7)]==[10,11,12,13,14,15,14]
+print("CD production: 19 types, owners 0/2, bay opens to 15 and closes in 30 ticks")
