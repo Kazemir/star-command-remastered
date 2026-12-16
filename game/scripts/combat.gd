@@ -2,7 +2,7 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const EXPLORER:=33
-const PURSUERS:=[0,5,7,9,10,14,15,18,20,21,29,31,32,EXPLORER,36,37,38,40,42,43]
+const PURSUERS:=[0,2,3,4,5,7,9,10,11,14,15,18,20,21,22,24,25,26,27,29,31,32,EXPLORER,36,37,38,40,42,43]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
@@ -11,15 +11,16 @@ const LASER_COLORS:=[Color("33ffff"),Color("ff0066")] # palette 111 and 222
 const LASER_ORIGIN:=Vector2(0,-19)
 const CARRIERS:=preload("res://assets/carriers.png")
 const OMNI:=56
-const FIXED:={36:32,38:34,43:38,5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
-const GUIDED:={37:33,42:37,0:11,9:28,EXPLORER:11,BASE:12,20:20,31:22}
+const FIXED:={2:42,3:43,4:44,5:27,10:29,14:3,15:18,21:21,24:51,25:52,26:53,27:54,
+	32:23,36:32,38:34,43:38,DRIVER:17,52:24,66:46}
+const GUIDED:={0:11,9:28,11:47,20:20,22:49,31:22,EXPLORER:11,37:33,42:37,50:45,BASE:12}
 const INTERCEPT_SOUND:=19
 const HANGAR_SOUND:=26
 const FIGHTER_SOUND:={7:39,18:20,29:40,40:35,56:25}
 const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
 # 0x16833 maps missile IDs to MISC.HRM effects, independently of the shooter.
-const IMPACT:={0:10,5:3,8:8,9:8,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
-	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,35:8,36:16,37:21,38:42,
+const IMPACT:={0:10,1:0,2:1,3:2,4:27,5:3,6:10,7:7,8:8,9:8,10:10,11:13,12:14,13:15,14:16,15:26,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
+	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,34:2,35:8,36:16,37:21,38:42,
 	114:84,115:85,116:86,117:87}
 const HIT_SOUND:=13
 const LOSS_SOUND:=16
@@ -40,7 +41,8 @@ class Shot extends Sim.Guided:
 		var frame:=mini(primary,16-primary)
 		match model:
 			1,7,11,17,22,31: frame=ticks%3
-			4,12,29,34: frame=ticks%16
+			4,29,34: frame=ticks%16
+			12: frame=primary
 			15,28: frame=ticks if ticks<16 else 13+(ticks-13)%3
 		if model>=114: return Rect2(frame*46,39*23+(model-114)*46,46,46)
 		return Rect2(frame*23,model*23,23,23)
@@ -163,7 +165,7 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
-	if u.kind in [34,35]: return v.alive and v!=u and u.owner==v.owner
+	if u.kind in Sim.REPAIRS or u.kind==35: return v.alive and v!=u and u.owner==v.owner
 	if v.kind==57 and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
 	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
 	if v.kind==32 and u.kind<44: return false
@@ -262,8 +264,13 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if cooling.has(u) or not u.spend_charge(): return
 	var origin:=u.pos
 	if u.kind>=44: origin.y-=8
-	for i in (3 if u.kind==52 else 1):
-		fixed_shot(u,v,origin,u.stats[6])
+	if u.kind==2:
+		for target in sim.units:
+			if target.kind!=Sim.PACK and (target.owner!=u.owner or target==v) and in_range(u,target):
+				fixed_shot(u,target,origin,u.stats[6])
+	else:
+		for i in u.volley_size:
+			fixed_shot(u,v,origin,u.stats[6])
 	if u.kind in [DRIVER,14]:
 		heat[u]=heat.get(u,0)+5
 		if heat[u]>50: cooling[u]=true
@@ -447,12 +454,12 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		if u.kind==37:
 			offset=[4,2,-2][i] if i<count-1 else -4
 		elif count==2:
-			offset=(4 if i==0 else -4) if u.kind==BASE else (-4 if i==0 else 4)
+			offset=(4 if i==0 else -4) if u.kind in [50,BASE] else (-4 if i==0 else 4)
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
 		s.pos=u.pos
-		if u.kind==BASE: s.pos.y-=8
-		if u.kind==BASE or i==count-1: s.pos+=s.direction*s.speed
+		if u.kind in [50,BASE]: s.pos.y-=8
+		if u.kind in [50,BASE] or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
 	sim.sound.emit(GUIDED[u.kind])
 
@@ -476,7 +483,7 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
 		else:
 			sim.contact(source,v,PackedInt32Array(),origin)
-			if model in [17,116]: continue
+			if model in [1,7,11,17,116]: continue
 		if not v.alive or v.owner!=owner: forget(v)
 		elif source: respond(v)
 		contacts+=1
@@ -492,25 +499,26 @@ func detonate(u:Sim.Unit) -> bool:
 	resolve_area(u.pos,40,u,115)
 	return true
 
-func repair_tech(u:Sim.Unit,v:Sim.Unit) -> bool:
+func request_repair(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if not in_range(u,v):
-		sim.notice.emit("Подведи Tech Repair ближе")
+		sim.notice.emit("Подведи ремонтный корабль ближе")
 		return false
-	if v.hp[Sim.State.System.TECH]>=v.maximum[Sim.State.System.TECH]:
-		sim.notice.emit("Технологии исправны")
+	var system:int=Sim.REPAIRS[u.kind]
+	if v.hp[system]>=v.maximum[system]:
+		sim.notice.emit("Подсистема исправна")
 		return false
 	targets[u]=v
 	return true
 
 # 0x1C50B selects the last damaged ally unless the preferred one is found.
 func auto_repair(u:Sim.Unit):
-	const TECH:=Sim.State.System.TECH
+	var system:int=Sim.REPAIRS[u.kind]
 	var ally:Sim.Unit=targets.get(u)
-	if not ally or not in_range(u,ally) or ally.hp[TECH]>=ally.maximum[TECH]:
+	if not ally or not in_range(u,ally) or ally.hp[system]>=ally.maximum[system]:
 		targets.erase(u)
 		if u.readiness==Sim.State.READY:
 			for v in sim.units:
-				if v.kind!=Sim.PACK and v.hp[TECH]<v.maximum[TECH] and in_range(u,v):
+				if v.kind!=Sim.PACK and v.hp[system]<v.maximum[system] and in_range(u,v):
 					targets[u]=v
 		if not targets.has(u): idle_turn(u)
 		return
@@ -528,9 +536,9 @@ func auto_repair(u:Sim.Unit):
 	s.secondary=goal
 	s.pos=u.pos+Vector2(0,-8)+step_vector(goal)*s.speed
 	repairs.append(s)
-	sim.sound.emit(30)
+	sim.sound.emit({1:41,12:48,23:50,34:30}[u.kind])
 
-# Both station orders use the same launch at 0x17FC8. A 46px projectile
+# Three station orders use the same launch at 0x17FC8. A 46px projectile
 # starts at (+46,-70) relative to the 92px station's lower-left corner.
 func launch_station_charge(station:Sim.Unit,point:Vector2):
 	var s:=Shot.new()
@@ -547,10 +555,10 @@ func fly_repairs():
 			repairs.erase(s)
 			continue
 		s.ticks+=1
-		var tech:=s.model==17
-		if tech: s.endpoint=s.target.pos
+		var tracking:=s.target!=null
+		if tracking: s.endpoint=s.target.pos
 		if guide_to(s,s.endpoint,null,3):
-			resolve_area(s.pos,5 if tech else 50,s.source,s.model)
+			resolve_area(s.pos,5 if tracking else 50,s.source,s.model)
 			repairs.erase(s)
 
 func hit_feedback(v:Sim.Unit):
@@ -601,7 +609,7 @@ func update():
 	advance_effects()
 	for u in sim.units:
 		if not u.alive: continue
-		if u.kind==34:
+		if u.kind in Sim.REPAIRS:
 			auto_repair(u)
 			continue
 		if u.kind==LASER:
@@ -702,7 +710,7 @@ func fly():
 				active.append(s)
 			else:
 				s.pos=s.endpoint
-				resolve_area(s.pos,45 if s.source.kind==36 else 5,s.source,s.model)
+				resolve_area(s.pos,45 if s.source.kind in [4,36,66] else 5,s.source,s.model)
 			continue
 		if guide(s):
 			resolve_area(s.pos,5,s.source,s.model)

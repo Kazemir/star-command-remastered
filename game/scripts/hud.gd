@@ -157,7 +157,7 @@ func minimap(y:float):
 	panel(mini.grow(3),BG,LINE)
 	draw_texture_rect(app.sector.mini,mini,false)
 	for u in sim.units:
-		if u.kind==Sim.PACK: continue
+		if u.kind==Sim.PACK or (u.kind==25 and u.owner!=0): continue
 		var p := mini.position+mini.size*u.pos/Sim.WORLD
 		draw_circle(p,2.2 if u.owner==0 else 1.4,CYAN if u.owner==0 else Color("eb937c"))
 
@@ -239,7 +239,8 @@ func selected_panel(y:float):
 					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
 					break
 	elif u.kind==54: status="ПКМ по своему кораблю"
-	elif u.kind==34: status="ПКМ · Починить"
+	elif u.kind in Sim.REPAIRS: status="ПКМ · Починить"
+	elif u.kind==13: status="ПКМ · Высадить дроида" if u.payload else "ПКМ · Принять дроида"
 	elif u.kind==35: status="ПКМ · Обменять"
 	elif u.kind>=50: status="Ctrl + ЛКМ · Снести"
 	elif u==sim.mother and (sim.bay_goal==Sim.BAY_LAUNCH or not sim.shuttles.is_empty()):
@@ -301,12 +302,11 @@ func production_panel(x:float,y:float,width:float):
 		var hot:=rect.has_point(mouse)
 		if hot: hovered=id
 		var known:=sim.unlocked(id)
-		var supported:=id in Sim.PRODUCTS
-		var col:=Color.WHITE if known and supported else Color("8896a7" if known or hot else "39495b")
+		var col:=Color.WHITE if known else Color("8896a7" if hot else "39495b")
 		panel(rect,PANEL)
 		var size:=Vector2(1,.8)*minf(65,rect.size.x)
 		draw_texture_rect_region(INDUSTRY,Rect2(rect.get_center()-size/2,size),Rect2(slot%8*50,128+floori(id/8.0)*40,50,40),col)
-		if known and supported and sim.restriction(id).is_empty():
+		if known and sim.restriction(id).is_empty():
 			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),CYAN)
 		if hot or app.placing==id: draw_rect(rect,AMBER if hot else CYAN,false,2)
 	if hovered>=0:
@@ -400,14 +400,14 @@ func build_card(id:int,anchor:Vector2):
 	var available:=note.is_empty()
 	if available:
 		if slot==15: note="ЛКМ — выбрать цель "+Sim.Research.PANEL[58+race][slot]
-		elif slot in [12,13]: note="ЛКМ — выпустить дроида из Droid HQ"
+		elif slot in [12,13]: note="ЛКМ — выпустить дроида из "+Sim.Research.PANEL[58+race][11]
 		elif Sim.is_unit_order(id): note="ЛКМ — заказать корабль"
 		else: note="ЛКМ — выбрать место постройки"
 	text(note,p+Vector2(0,65),15,CYAN if available else AMBER,true)
 
 func preview(y:float):
 	var id:int=app.placing
-	if id in [47,63]:
+	if id%16==15 and id!=15:
 		var ability:String=Sim.Research.PANEL[58+floori(id/16.0)][15]
 		var reach:float=50*app.zoom
 		draw_rect(Rect2(mouse-Vector2.ONE*reach,Vector2.ONE*reach*2),CYAN if id==47 else AMBER,false,2)
@@ -415,12 +415,13 @@ func preview(y:float):
 		return
 	var area:=sim.site(id,app.unproject(mouse))
 	var problem:=sim.restriction(id)
-	if problem.is_empty(): problem=sim.site_issue(area)
+	if problem.is_empty(): problem=sim.site_issue(area,id)
 	var col:=CYAN if problem.is_empty() else TINTS[0]
 	var rect:=Rect2(app.project(area.position),area.size*app.zoom)
 	var bounds:=Rect2(0,TOP,get_viewport_rect().size.x,y-TOP)
 	var reach:float=sim.mother.stats[10]*app.zoom
 	var zone:=Rect2(app.project(sim.mother.pos)-Vector2.ONE*reach,Vector2.ONE*2*reach)
+	if id==15: zone=Rect2()
 	if zone.intersects(bounds): draw_rect(zone.intersection(bounds),Color(CYAN,.05))
 	for edge in [zone.position,zone.end]:
 		if not zone.intersects(bounds): break
@@ -428,18 +429,17 @@ func preview(y:float):
 			draw_line(Vector2(edge.x,maxf(TOP,zone.position.y)),Vector2(edge.x,minf(y,zone.end.y)),Color(CYAN,.45))
 		if edge.y>=TOP and edge.y<=y:
 			draw_line(Vector2(zone.position.x,edge.y),Vector2(zone.end.x,edge.y),Color(CYAN,.45))
-	var sprite:Array=sim.data.sprites[str(Sim.PRODUCTS[id])]
+	var sprite:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
 	var sheet:Texture2D=app.sector.atlas
-	var kind:int=Sim.PRODUCTS[id]
+	var kind:int=Sim.Research.kind_for(id)
 	if kind in Sim.PADS: sheet=app.sector.carriers
 	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
-	if kind in [65,69]: sheet=app.sector.terran
+	if kind>=50 and kind<=53: sheet=app.sector.turrets
 	if Sim.is_facility(kind): sheet=app.sector.facilities
-	if kind==68 or kind in Sim.STATION_FRAMES:
+	if kind in Sim.STATION_FRAMES:
 		sheet=app.sector.stations
-		if kind in Sim.STATION_FRAMES:
-			src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])
+		src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])
 	var hull:=src
 	var clip:=rect.intersection(bounds)
 	src.position+=(clip.position-rect.position)/app.zoom

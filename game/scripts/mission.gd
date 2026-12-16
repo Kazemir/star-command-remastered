@@ -37,6 +37,7 @@ const NAMES := {
 	53:"Ракетная база", 54:"Телепорт", 58:"Университет"
 }
 const State=preload("ship_state.gd")
+const REPAIRS:={1:State.System.SHIELD,12:State.System.ENGINE,23:State.System.CONTROL,34:State.System.TECH}
 # CD 1.0, 0x315EA: normal speed waits for a 50 ms loop.
 const STEP_HZ:=20.0
 const STEP_DT:=1.0/STEP_HZ
@@ -60,6 +61,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var head_goal:=0
 	var has_head:bool:
 		get: return kind in HEAD_OFFSETS
+	var payload:Unit
 	var pads:Array[Pad]=[]
 	var hull_frame:=0
 	var hull_goal:=0
@@ -96,7 +98,9 @@ class Unit extends "res://scripts/ship_state.gd":
 	var navigating: bool:
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
-		get: return alive and owner == 0 and kind in [0,6,7,18,29,33,34,35,36,37,38,40,42,43]
+		get: return alive and owner==0 and kind<44 and kind%11!=8
+	var can_attack:bool:
+		get: return mobile and not is_flagship and kind not in REPAIRS and kind not in [13,16,35]
 	var speed: float:
 		get: return step_size * STEP_HZ / divisor(System.ENGINE)
 	var frame: Rect2
@@ -156,15 +160,11 @@ var packs := 0
 # COSTSTAT and BASIC use Solinite, plasma, asteroids, gas, crystals.
 const MATERIALS:=[106,104,102,105,103]
 const CAPACITY:=15
-const PRODUCTS:={0:70,1:0,8:58,10:54,16:71,24:59,32:72,40:60,46:68,47:68,
-	48:73,49:33,50:34,51:35,52:36,53:37,54:38,55:40,
-	56:61,57:53,58:57,59:65,60:42,61:43,62:69,63:69}
-
 static func is_facility(kind:int) -> bool:
-	return kind in Research.PANEL or (kind>=70 and kind<=73)
+	return (kind>=58 and kind<=65) or (kind>=67 and kind<=73)
 
 static func is_unit_order(id:int) -> bool:
-	return id in PRODUCTS and PRODUCTS[id]<44
+	return id>=0 and id<64 and Research.kind_for(id)<44
 
 var stock:Dictionary={}
 var production:=0
@@ -228,7 +228,7 @@ func _init():
 		u.pos += Vector2(u.frame.size.x*0.5,23-u.frame.size.y*0.5)
 		if u.kind == 6: mother = u
 		if u.kind == 61: academy = u
-		if u.kind == 33 and u.owner==0: explorers.append(u)
+		if u.kind in SCOUTS and u.owner==0: explorers.append(u)
 	rebuild_paths()
 	selected.assign([mother])
 	battle=load("res://scripts/combat.gd").new(self)
@@ -303,7 +303,7 @@ func pursue(u:Unit,point:Vector2):
 
 # CD 0x12D62, after the production order has been paid for.
 func release_droid(factory:Unit,command:int) -> Unit:
-	if factory not in units or factory.kind not in [63,64,65] or command not in [12,13]: return null
+	if factory not in units or factory.kind not in [62,63,64,65] or command not in [12,13]: return null
 	var race:=factory.kind-62
 	var kind:=Research.kind_for(race*16+command)
 	var point:=droid_exit(factory)
@@ -422,6 +422,40 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 				score = d
 	return best
 
+# CD 0xE2A8 accepts a friendly class-3 unit. The loaded droid keeps its
+# level and damage, but does not occupy a second cell or acquire targets.
+func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
+	var delta:=(point-launcher.pos).abs()
+	if maxf(delta.x,delta.y)>launcher.stats[10]:
+		notice.emit("Вне радиуса Droid Launcher")
+		return false
+	if not launcher.payload:
+		if not droid or droid.owner!=launcher.owner or droid.frame.size!=Vector2(23,23):
+			notice.emit("Выбери своего дроида")
+			return false
+		battle.forget(droid)
+		droid.course.clear()
+		droid.moving=false
+		units.erase(droid)
+		launcher.payload=droid
+	else:
+		var cargo:=launcher.payload
+		var grid:=pursuit_grid(cargo.frame.size)
+		var dest:=grid.get_point_position(Vector2i(((point-grid.offset)/CELL).round()).clamp(Vector2i.ZERO,GRID-Vector2i.ONE))
+		var area:=Rect2(dest-cargo.frame.size/2,cargo.frame.size)
+		if occupied(area):
+			notice.emit("Место занято")
+			return false
+		if not launcher.spend_charge():
+			notice.emit("Droid Launcher перезаряжается")
+			return false
+		launcher.payload=null
+		cargo.pos=dest
+		units.append(cargo)
+		pulse.emit(dest,Color("65ffe1"))
+	sound.emit(55)
+	return true
+
 func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.size()==1 and selected[0].kind==54 and selected[0].owner==0:
 		return transfer(selected[0],point_unit(point,0))
@@ -442,6 +476,8 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 		notice.emit("Выбери корабль или группу")
 		return false
 	var enemy:=point_unit(point,0) if battle else null
+	if selected.size()==1 and selected[0].kind==13 and (selected[0].payload or (enemy and enemy.owner==0)):
+		return launcher_order(selected[0],point,enemy)
 	var group_units:=selected
 	if enemy and enemy.kind==PACK:
 		# A mixed box selection may include the unarmed flagship.
@@ -452,12 +488,12 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if enemy and enemy.owner==0 and selected.size()==1:
 		var actor:=selected[0]
 		if actor.kind==35 and enemy!=actor: return switch_places(actor,enemy)
-		if actor.kind==34 and enemy!=actor: return battle.repair_tech(actor,enemy)
+		if actor.kind in REPAIRS and enemy!=actor: return battle.request_repair(actor,enemy)
 	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==57) and enemy.kind!=54
 	if attack:
-		group_units=group_units.filter(func(u): return u.kind not in [6,34,35] and battle.can_target(u,enemy))
+		group_units=group_units.filter(func(u): return u.can_attack and battle.can_target(u,enemy))
 		if group_units.is_empty():
-			if selected.any(func(u): return u.kind not in [6,34,35]):
+			if selected.any(func(u): return u.can_attack):
 				notice.emit("Корабли не могут атаковать эту цель")
 				return false
 			attack=false
@@ -688,18 +724,17 @@ func unlocked(id:int) -> bool:
 
 func restriction(id:int) -> String:
 	if not unlocked(id):
-		if id in PRODUCTS and id%16==0:
+		if id>=0 and id<64 and id%16==0:
 			for branch:Research in research.values():
 				if branch.next_university==58+floori(id/16.0):
 					return "Получи договор у "+Research.PANEL[branch.university][8]+" на 50-й волне"
 		return "Технология закрыта"
-	if id not in PRODUCTS: return "Пока недоступно в этой сборке"
 	var base:=owned(70+floori(id/16.0))
 	if id%16==0 and base: return "База уже построена"
 	if id%16!=0 and not base: return "Сначала построй базу этой расы"
-	if id in [60,61] and not owned(65): return "Сначала построй Droid HQ"
-	if id==47 and not owned(68): return "Сначала построй Repair Matrix"
-	if id==63 and not owned(69): return "Сначала построй StatCon"
+	var race:=floori(id/16.0)
+	if id%16 in [12,13] and not owned(62+race): return "Сначала построй "+Research.PANEL[58+race][11]
+	if id%16==15 and not owned(66+race): return "Сначала построй "+Research.PANEL[58+race][14]
 	return payment_issue(id)
 
 func payment_issue(id:int) -> String:
@@ -709,9 +744,9 @@ func payment_issue(id:int) -> String:
 	return ""
 
 func site(id:int,point:Vector2) -> Rect2:
-	var frame:Array=data.sprites[str(PRODUCTS[id])]
+	var frame:Array=data.sprites[str(Research.kind_for(id))]
 	var size:=Vector2(frame[1],frame[2])
-	var pos:=nav.get_point_position(cell_at(point))
+	var pos:=Vector2(cell_at(point))*nav.cell_size+nav.offset
 	if size.x==144: pos+=Vector2(1,-1)
 	elif size.y==92: pos+=Vector2(1 if size.x==92 else 0,-23)
 	return Rect2(pos-size/2,size)
@@ -727,7 +762,8 @@ func occupied(area:Rect2,ignore:Array=[]) -> bool:
 		if u not in ignore and area.intersects(u.reserved): return true
 	return false
 
-func site_issue(area:Rect2) -> String:
+func site_issue(area:Rect2,order_id:=-1) -> String:
+	if order_id==15: return "Место занято" if occupied(area,[owned(66)]) else ""
 	var delta:=(area.get_center()-mother.pos).abs()
 	if maxf(delta.x,delta.y)>mother.stats[10]: return "Слишком далеко от флагмана"
 	if occupied(area): return "Место занято"
@@ -807,33 +843,41 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 	var problem:=restriction(id)
 	var pos:=Vector2.ZERO
 	if problem.is_empty():
-		if id in [47,63]:
+		if id%16==15 and id!=15:
 			if not Rect2(Vector2.ZERO,WORLD).has_point(point): return false
-		elif id in [60,61]:
+		elif id%16 in [12,13]:
 			pos=Vector2.INF
 			for factory in units:
-				if factory.kind!=65 or factory.owner!=0: continue
+				if factory.kind!=62+floori(id/16.0) or factory.owner!=0: continue
 				pos=droid_exit(factory)
 				if pos!=Vector2.INF: break
-			if pos==Vector2.INF: problem="Нет свободного выхода из Droid HQ"
+			if pos==Vector2.INF: problem="Нет свободного выхода из "+Research.PANEL[58+floori(id/16.0)][11]
 		elif is_unit_order(id):
-			var sprite:Array=data.sprites[str(PRODUCTS[id])]
+			var sprite:Array=data.sprites[str(Research.kind_for(id))]
 			pos=berth(owned(70+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
 			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
 		else:
 			var area:=site(id,point)
-			problem=site_issue(area)
+			problem=site_issue(area,id)
 			pos=area.get_center()
 	if not problem.is_empty():
 		notice.emit(problem)
 		return false
 	pay(id)
 	var race:=58+floori(id/16.0)
-	if id in [47,63]:
-		battle.launch_station_charge(owned(PRODUCTS[id]),point)
+	if id==15:
+		var station:=owned(66)
+		var departure:=station.bounds
+		station.pos=pos
+		update_routes(station)
+		battle.show_transfer(departure,station.bounds)
+		sound.emit(2)
+		return true
+	if id%16==15:
+		battle.launch_station_charge(owned(Research.kind_for(id)),point)
 		sound.emit(1)
 		return true
-	last_built=produce(PRODUCTS[id],0,pos,Research.PANEL[race][id%16])
+	last_built=produce(Research.kind_for(id),0,pos,Research.PANEL[race][id%16])
 	if last_built.kind in SCOUTS: explorers.append(last_built)
 	if not is_unit_order(id):
 		if id%16==0:
@@ -920,7 +964,11 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2
 		# 0x15E7B: all four scout types add 25 to the rolled shield hit.
 		if victim.kind==PACK and source.kind in SCOUTS: effect[0]+=25
 		if source.kind==36 and victim.kind>=50: effect[0]+=10
-		if source.kind==43 and victim.kind<44 and victim.kind%11 in [9,10]: effect[0]+=10
+		if victim.kind<44 and victim.kind%11 in [9,10]:
+			if source.kind==43: effect[0]+=10
+			if source.kind==4: effect[4]+=10 # CD 0x15E6A
+		if source.kind==27 and victim.owner==source.owner and victim.kind!=57:
+			effect=PackedInt32Array([0,0,0,0,0,0,0,-1]) # CD 0x15EB2
 	resolve_effect(victim,effect,source.owner,point)
 
 # CD 0x163BF. Any repair takes precedence, including repairs to a limit.
@@ -947,6 +995,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.moving=false
 	victim.waiting=0
 	victim.convoy=false
+	if victim.payload: victim.payload.owner=victim.owner # CD 0x162EE
 	selected.erase(victim)
 	explorers.erase(victim)
 	schools.erase(victim)
@@ -962,7 +1011,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 			shuttles.clear()
 			selected.clear()
 			sound.emit(3)
-	elif victim.mobile and victim.kind in [0,33]:
+	elif victim.mobile and victim.kind in SCOUTS:
 		explorers.append(victim)
 	rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:

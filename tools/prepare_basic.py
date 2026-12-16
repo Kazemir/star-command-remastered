@@ -122,6 +122,8 @@ def write_atlas(name,pixels,palette):
     (OUT/name).write_bytes(png)
 
 def turret_sheet():
+    for kind in range(50,54):
+        level['sprites'][str(kind)] = [(kind-50)*46,46,46]
     # CD 0x8729: only the upper strip is mirrored. Lower frame 9 stays fixed.
     pixels = []
     for owner in range(4):
@@ -138,24 +140,26 @@ def turret_sheet():
                 pixels.append(line)
     write_atlas("turrets.png", pixels, (CD/'palette.rgb').read_bytes())
 
-def terran_sheet():
-    raw = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
-    # Ship bank 4, two droid strips and station halves.
-    strips = [(34+i,902+i*36,46,46,9) for i in range(5)]
-    strips += [(42,1126,23,23,9),(43,1135,23,23,9),
-               (65,1484,23,92,1),(69,1560,46,92,1)]
+def fleet_sheet():
+    # Nine directions for ships without a separate swivel and for all droids.
     pixels = []
-    for kind,block,w,h,count in strips:
-        level['sprites'][str(kind)] = [len(pixels),w*2 if count==1 else w,h]
-        for y in reversed(range(h)):
-            line = bytearray()
-            for i in range(count):
-                start = block*529 + (i*h+y)*w
-                line.extend(raw[start:start+w])
-            if count==1:
-                line.extend(line[::-1])
-            pixels.append(line.ljust(414,b'\0'))
-    write_atlas("terran.png",pixels,(CD/'palette.rgb').read_bytes())
+    banks = [(CD/f'cd/STARCOM/DATA/SHIPS{i}.HRM').read_bytes() for i in range(4)]
+    for race,start in enumerate([0,310,588,866]):
+        for slot in (0,1,2,3,4,5,9,10):
+            kind = race*11+slot
+            if kind in SWIVELS:
+                continue
+            size = 23 if slot>=9 else 46
+            block = 292+278*race+9*(slot-9) if size==23 else start+36*slot
+            level['sprites'][str(kind)] = [len(pixels),size,size]
+            for raw in banks:
+                for y in reversed(range(size)):
+                    line = bytearray()
+                    for i in range(9):
+                        offset = block*529+(i*size+y)*size
+                        line.extend(raw[offset:offset+size])
+                    pixels.append(line.ljust(414,b'\0'))
+    write_atlas("fleet.png",pixels,(CD/'palette.rgb').read_bytes())
 
 def carrier_sheet():
     # CD 0x7382..0x76FD. Each mobile hull has three pads sharing a sprite bank.
@@ -191,11 +195,13 @@ def carrier_sheet():
         level['wings'].setdefault('56',[]).append([None,deck,flight])
     write_atlas("carriers.png",pixels,(CD/'palette.rgb').read_bytes())
 
+SWIVELS = [0,1,2,3,4,5,13,14,15,16,66]
+
 def swivel_sheet():
     # CD 0x942B draws a 46x23 overlay independently of the hull.
     banks = [(CD/f'cd/STARCOM/DATA/SHIPS{i}.HRM').read_bytes() for i in range(4)]
     pixels = []
-    for index,kind in enumerate([0,1,2,3,4,5,13,14,15,16,66]):
+    for index,kind in enumerate(SWIVELS):
         height = 92 if kind==66 else 46
         level['sprites'][str(kind)] = [len(pixels),height,height]
         hull = 1488 if kind==66 else (0 if kind<6 else 310) + (kind%11)*36
@@ -213,20 +219,6 @@ def swivel_sheet():
                             break
                     pixels.append(line.ljust(16*46,b'\0'))
     write_atlas("swivels.png",pixels,(CD/'palette.rgb').read_bytes())
-
-def patrol_sheet():
-    # Nine directions, mirrored horizontally by sector.gd.
-    pixels = []
-    for owner, start, size in [(2,570,23),(2,579,23),(3,848,23),(3,857,23),
-                               (2,292,23),(2,301,23)]:
-        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
-        for row in reversed(range(size)):
-            line = bytearray(9*46)
-            for i in range(9):
-                src = start*529+(i*size+row)*size
-                line[i*size:(i+1)*size] = raw[src:src+size]
-            pixels.append(line)
-    write_atlas("patrol.png", pixels, (CD/'palette.rgb').read_bytes())
 
 def production_sheet():
     raw = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
@@ -259,24 +251,17 @@ def station_sheet():
                     half = raw[start:start+23]
                     line.extend(half+half[::-1])
                 pixels.append(line.ljust(8*46,b'\0'))
-    # Repair Matrix halves are in block 1536 of each player's bank.
-    level['sprites']['68'] = [len(pixels),92,92]
-    for owner in range(4):
-        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
-        for y in reversed(range(92)):
-            start = 1536*529+y*46
-            half = raw[start:start+46]
-            pixels.append((half+half[::-1]).ljust(8*46,b'\0'))
     write_atlas("stations.png",pixels,(CD/'palette.rgb').read_bytes())
 
 def facility_sheet():
     # HRM stores bottom-up, mirrored halves. Keep four player colours per type.
     banks = [(CD/f'cd/STARCOM/DATA/SHIPS{i}.HRM').read_bytes() for i in range(4)]
     pixels = []
-    for first,width,height,block in [(58,23,92,1456),(70,72,144,1620)]:
-        for kind in range(first,first+4):
+    for first,count,width,height,block in [(58,8,23,92,1456),(67,3,46,92,1512),(70,4,72,144,1620)]:
+        for kind in range(first,first+count):
             level['sprites'][str(kind)] = [len(pixels),width*2,height]
-            offset = block*529+(kind-first)*width*height
+            stride = 24*529 if first==67 else width*height
+            offset = block*529+(kind-first)*stride
             for raw in banks:
                 for y in reversed(range(height)):
                     start = offset+y*width
@@ -286,19 +271,18 @@ def facility_sheet():
     write_atlas("facilities.png",pixels,(CD/'palette.rgb').read_bytes())
 
 facility_sheet()
+turret_sheet()
 production_sheet()
 station_sheet()
 carrier_sheet()
 swivel_sheet()
-terran_sheet()
+fleet_sheet()
 (OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 combat_sheet()
-turret_sheet()
-patrol_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
 assert len(missiles[115]) == 16
 (OUT/'blast.json').write_text(json.dumps(missiles[115]))
-for n in [5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
+for n in [15,1,2,3,4,9,11,13,14,23,24,25,26,27,28,5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:

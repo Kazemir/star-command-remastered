@@ -6,8 +6,7 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
-const TERRAN_STRIPS:=[34,35,36,37,38,42,43]
-var terran:=preload("res://assets/terran.png")
+var fleet:=preload("res://assets/fleet.png")
 var carriers:=preload("res://assets/carriers.png")
 var swivels:=preload("res://assets/swivels.png")
 var turrets:=preload("res://assets/turrets.png")
@@ -16,16 +15,14 @@ var stations:=preload("res://assets/stations.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
 	if Sim.is_facility(u.kind): return facilities
-	if u.kind==68 or u.kind in Sim.STATION_FRAMES: return stations
+	if u.kind in Sim.STATION_FRAMES: return stations
 	if not u.pads.is_empty(): return carriers
-	if u.kind in TERRAN_STRIPS or u.kind in [65,69]: return terran
 	if u.is_turret: return turrets
 	if u.kind==Sim.PACK: return solinite
 	if u.has_head: return swivels
+	if u.kind<44 and not u.is_flagship: return fleet
 	return atlas
 
-const PATROL_ROWS:={20:0,21:23,31:46,32:69,9:92,10:115}
-var patrol:=preload("res://assets/patrol.png")
 var minerals: Texture2D
 var solinite: Texture2D
 var shuttle_sprite: Texture2D
@@ -97,9 +94,6 @@ func art(u:Sim.Unit) -> Rect2:
 		region.position.y+=u.owner*(region.size.y+23)
 		if u.kind!=66: region.position.x=46*posmod(roundi(u.heading*8/PI),16)
 		return region
-	if u.kind==68:
-		region.position.y+=u.owner*92
-		return region
 	if u.kind in Sim.STATION_FRAMES:
 		region.position+=Vector2(u.station_frame*46,u.owner*4*46)
 		return region
@@ -115,7 +109,8 @@ func art(u:Sim.Unit) -> Rect2:
 			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
 		6:
 			region.position.x = region.size.x*sim.bay_frame
-		33,34,35,36,37,38,42,43:
+		_ when u.kind<44 and not u.is_flagship:
+			region.position.y+=u.owner*region.size.y
 			var frame := roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
 			region.position.x = region.size.x*frame
 	return region
@@ -156,14 +151,12 @@ func draw_unit(u:Sim.Unit):
 	var tile := art(u)
 	var dest := Rect2(-size*.5,size)
 	var sheet:=sheet_for(u)
-	if u.kind in PATROL_ROWS:
-		sheet=patrol
-		tile.position=Vector2(size.x*roundi(absf(wrapf(u.heading,-PI,PI))*8/PI),PATROL_ROWS[u.kind])
-	var flip := (u.kind==33 or u.kind in TERRAN_STRIPS or u.kind in PATROL_ROWS) and wrapf(u.heading,-PI,PI)<0
+	var flip := sheet==fleet and wrapf(u.heading,-PI,PI)<0
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
 	draw_texture_rect_region(sheet,dest,tile)
 	draw_head(self,u.kind,u.head_dir,tile,dest)
 	draw_deck(self,u,dest)
+	if u.payload: draw_texture_rect_region(sheet_for(u.payload),Rect2(-11,-15,23,23),art(u.payload))
 	draw_set_transform(Vector2.ZERO)
 	draw_waves(self,u,sim.time)
 

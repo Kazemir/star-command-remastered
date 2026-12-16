@@ -105,8 +105,7 @@ func check_descriptions():
 		var stats:Dictionary=hud.build_stats(id)
 		complete=complete and not lines.is_empty() and lines.size()<=3
 		complete=complete and stats.is_empty()==(id%16==15)
-		if id in model.PRODUCTS:
-			complete=complete and model.Research.kind_for(id)==model.PRODUCTS[id]
+		complete=complete and str(model.Research.kind_for(id)) in model.data.sprites
 		for line in lines:
 			fits=fits and hud.regular.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x<=389
 		for label in stats:
@@ -283,6 +282,7 @@ func run(scene):
 	await step(3)
 	check(m.packs==1 and not pack.alive,"one group volley cracks targeted pack")
 	await terran_panel(m)
+	await other_panels(m)
 	app.quit_game(1 if failed else 0)
 
 func terran_panel(m):
@@ -307,12 +307,12 @@ func terran_panel(m):
 		app.pointer=app.project(spot)
 		await step(0)
 		click(app.pointer)
-		check(app.placing==-1 and m.owned(m.PRODUCTS[id])!=null,"panel places "+str(id))
+		check(app.placing==-1 and m.owned(m.Research.kind_for(id))!=null,"panel places "+str(id))
 	var fleet:Array=[]
 	for id in [50,51,52,53,54,55,60,61]:
 		m.production=15
 		click(app.hud.buttons["make"+str(id)].get_center())
-		check(app.placing==-1 and m.last_built.kind==m.PRODUCTS[id],"panel launches "+str(id))
+		check(app.placing==-1 and m.last_built.kind==m.Research.kind_for(id),"panel launches "+str(id))
 		fleet.append(m.last_built)
 	m.selected.assign(fleet)
 	await step(1)
@@ -325,3 +325,31 @@ func terran_panel(m):
 	await step(0)
 	click(app.view_center())
 	check(app.placing==-1 and m.production==0 and m.battle.repairs.size()==1,"Controller orders a launch, not a second station")
+
+func other_panels(m):
+	for code in m.MATERIALS: m.stock[code]=200
+	m.terrain_solid.clear()
+	m.selected.clear()
+	app.focus=Vector2(1008,816)
+	app.zoom=1.2
+	app.update_camera()
+	for race in 3:
+		m.units.clear()
+		m.units.append(m.mother)
+		m.mother.pos=Vector2(1007,816)
+		m.rebuild_paths()
+		m.research[58+race].slots.assign(range(16))
+		click(app.hud.buttons["race"+str(race)].get_center())
+		await step(0)
+		check(app.faction==race,"switch production tab %d"%race)
+		for slot in [0,11,14,2,12,15]:
+			var id:int=race*16+slot
+			m.production=15
+			click(app.hud.buttons["make"+str(id)].get_center())
+			if not m.is_unit_order(id):
+				var offset:Vector2={0:Vector2(-120,0),11:Vector2(48,-72),14:Vector2(120,72),15:Vector2(220,-72)}[slot]
+				app.pointer=app.project(m.mother.pos+offset)
+				await step(0)
+				click(app.pointer)
+			check(app.placing==-1 and m.production<15 and m.owned(m.Research.kind_for(id))!=null,"panel order %d"%id)
+		await snap("fleet-"+str(race))

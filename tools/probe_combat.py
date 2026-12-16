@@ -581,7 +581,7 @@ put(world+0x10,world)
 put(ship+0x10,1)
 run(0xfc5b,0xfd00,esi=ship,edi=world)
 assert [get(stack+i*4-40) for i in range(10)]==[112,180,0,0,3,4,4,3,3,target]
-for kind in (116,117):
+for kind in (115,116,117):
     put(world+8,0x240000)
     put(0x240000+0x20,0,0)
     put(stack+0x1c,0x250000)
@@ -602,11 +602,11 @@ for kind in (116,117):
         run(0x1e8bd,0x320000,eax=world,edx=impact)
         if get(impact+0x78): break
     assert (tick,get(impact+0x28),get(impact+0x2c))==(15,135,-3)
-print("Tech Repair, Matrix and Controller: launch parameters and station trajectories OK")
+print("Tech Repair, Torpedo, Matrix and Controller: launch parameters and station trajectories OK")
 
 # Dispatch for all projectile types used by the current mission and duel.
-effects={0:10,5:3,8:8,9:8,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
-         24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,35:8,36:16,
+effects={0:10,1:0,2:1,3:2,4:27,5:3,6:10,7:7,8:8,9:8,10:10,11:13,12:14,13:15,14:16,15:26,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
+         24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,34:2,35:8,36:16,
          37:21,38:42,114:84,115:85,116:86,117:87}
 for kind,effect in effects.items():
     put(impact+0x1c,kind)
@@ -617,9 +617,9 @@ for kind,effect in effects.items():
     for tick in range(1,20):
         run(0x1de12,0x1e100,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
         frame=11
-        if kind in (17,22,31): frame=tick%3
-        if kind==28: frame=tick if tick<16 else 13+(tick-13)%3
-        if kind==29: frame=tick%16
+        if kind in (1,7,11,17,22,31): frame=tick%3
+        if kind in (15,28): frame=tick if tick<16 else 13+(tick-13)%3
+        if kind in (4,29,34): frame=tick%16
         assert get(impact+0x74)==frame,(kind,tick)
         assert get(stack+56)==(46 if kind>=114 else 23)
     pickups.clear()

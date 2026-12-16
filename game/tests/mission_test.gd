@@ -238,6 +238,99 @@ func test_shuttle_rules():
 	before[104]+=1
 	check(sim.stock==before and sim.shuttles.is_empty(),"overlapping flights credit each cargo once")
 
+func test_all_panels():
+	var sector:=preload("res://scripts/sector.gd").new()
+	for race in 4:
+		var sim:=Mission.new()
+		sector.sim=sim
+		sim.units.clear()
+		sim.schools.clear()
+		sim.units.append(sim.mother)
+		sim.terrain_solid.clear()
+		sim.rebuild_paths()
+		for code in Mission.MATERIALS: sim.stock[code]=100
+		var branch:Mission.Research=sim.research[58+race]
+		branch.slots.assign(range(16))
+		var panel:=16*race
+		for slot in [0,8,9,10,11,14,1,2,3,4,5,6,7,12,13,15]:
+			var id:int=panel+slot
+			var kind:=Mission.Research.kind_for(id)
+			var point:=Vector2(503+slot*168,600)
+			sim.mother.pos=point+Vector2(0,120)
+			sim.production=15
+			if slot==11: check(not sim.build(panel+12),"factory required %d"%race)
+			if slot==14: check(not sim.build(panel+15,point),"station required %d"%race)
+			var before:=sim.stock.duplicate()
+			check(sim.build(id,point),"order %d"%id)
+			var cost:Array=sim.data.costs[id]
+			for i in Mission.MATERIALS.size(): before[Mission.MATERIALS[i]]-=int(cost[i])
+			check(sim.stock==before and sim.production==maxi(0,15-int(cost[5])),"cost %d"%id)
+			if slot==15:
+				if race==0:
+					check(sim.owned(66).pos.distance_to(point)<30 and sim.units.filter(func(u): return u.kind==66).size()==1,"fold repositions one station")
+				else:
+					check(sim.battle.repairs.back().model==114+race,"station projectile %d"%race)
+				continue
+			var unit:=sim.last_built
+			check(unit.kind==kind and unit.mobile==(kind<44),"type and player control %d"%kind)
+			var valid:=true
+			for owner in 4:
+				unit.owner=owner
+				var bounds:=Rect2(Vector2.ZERO,sector.sheet_for(unit).get_size())
+				for direction in 16:
+					unit.heading=direction*PI/8
+					valid=valid and bounds.encloses(sector.art(unit))
+			unit.owner=0
+			check(valid,"all colours and directions %d"%kind)
+	sector.free()
+
+func test_new_fleet():
+	for kind in Mission.REPAIRS:
+		var sim:=Mission.new()
+		sim.units.clear()
+		var healer:=sim.spawn(kind,0,Vector2(300,300),"")
+		var ally:=sim.spawn(33,0,Vector2(408,300),"")
+		var system:int=Mission.REPAIRS[kind]
+		ally.hp[system]=1
+		healer.readiness=10
+		healer.heading=PI/2
+		sim.select_unit(healer)
+		check(sim.order(ally.pos),"repair order %d"%kind)
+		sim.battle.auto_repair(healer)
+		for tick in 80: sim.battle.fly_repairs()
+		check(ally.hp[system]>1,"repair subsystem %d"%system)
+	var model:=Mission.new()
+	model.units.clear()
+	model.terrain_solid.clear()
+	model.rebuild_paths()
+	var launcher:=model.spawn(13,0,Vector2(400,600),"")
+	var droid:=model.spawn(20,0,Vector2(460,600),"")
+	launcher.readiness=10
+	model.select_unit(launcher)
+	check(model.order(droid.pos) and droid not in model.units and launcher.payload==droid,"load friendly droid")
+	check(not model.order(Vector2(1600,600)) and launcher.payload==droid,"out of range retains payload")
+	check(model.order(Vector2(700,600)) and droid in model.units and droid.pos.x>680 and not launcher.payload,"deploy same droid")
+	for kind in [2,3,4,11,22,24,25,26,27,50,66]:
+		var sim:=Mission.new()
+		sim.units.clear()
+		var unit:=sim.spawn(kind,0,Vector2(500,500),"")
+		var target:=sim.spawn(73,1,Vector2(660,500),"")
+		unit.readiness=10
+		sim.battle.focus(unit,target)
+		for tick in 12:
+			unit.turned=false
+			sim.battle.update()
+			if not sim.battle.shots.is_empty(): break
+		check(not sim.battle.shots.is_empty(),"fires %d"%kind)
+		for tick in 120: sim.battle.fly()
+		check(sim.battle.contacts>0,"impact %d"%kind)
+		if kind in [26,27]:
+			var counts: Array[int]=[]
+			for level in range(1,8):
+				unit.level=level
+				counts.append(unit.volley_size)
+			check(counts==[1,1,1,2,2,2,3],"Trium volley by level %d"%kind)
+
 func test_faction_progression():
 	var sim:=Mission.new()
 	sim.units.clear()
@@ -1227,6 +1320,8 @@ func _initialize():
 	test_systems()
 	test_academy()
 	test_faction_progression()
+	test_all_panels()
+	test_new_fleet()
 	test_paths()
 	test_group()
 	test_harvest()

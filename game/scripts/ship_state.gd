@@ -34,7 +34,10 @@ var volley_size:int:
 	get:
 		if is_flagship or not alive: return 0
 		if kind==37: return 1+int(level>=4)+int(level>=6)+int(level>=7)
-		return 2 if kind==53 or (kind==33 and level==MAX_LEVEL) else 1
+		# CD 0xF24F/0xF34B and 0xF5BF/0xF6CB compare zero-based ranks.
+		if kind in [26,27]: return 1+int(level>=4)+int(level>=7)
+		if kind==52: return 3
+		return 2 if kind in [50,53] or (kind in [0,11,22,33] and level==MAX_LEVEL) else 1
 
 func configure(model:int, player:int, levels:Array, record:Array=[]):
 	kind=model
