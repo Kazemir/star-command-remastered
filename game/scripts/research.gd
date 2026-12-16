@@ -9,6 +9,10 @@ const TELEPORTAL := 10
 const WAVES := 5
 const START := [0,1,8,9]
 const PROJECTS := [2,3,4,5,6,7,10,11,14]
+const TREATIES := {
+	COMPUTRON: "Договор с компьютронами", NOMAD: "Договор с кочевниками",
+	TRIUM: "Договор с Триум", TERRAN: "Договор с землянами"
+}
 const PANEL := {
 	COMPUTRON: ["Computron Base","XPLR","Shield DOC","Reflex Weapon","Tech Disruptor","EMP Launcher","Penetrator","Disruptor Carrier",
 		"Programming","Techpost","Teleportal","Droid Factory","ComDroid","Scrambler","Foldspacer","Foldspace"],
@@ -35,6 +39,13 @@ var remaining := PROJECTS.duplicate()
 var slots:Array = []
 var university:int
 var treaty := false
+var next_university:int:
+	get: return COMPUTRON+(university-COMPUTRON+1)%4
+# Shared with the next panel so an already unlocked base skips the treaty (CD 0x11EA3).
+var next_slots:Array
+
+func treaty_title() -> String:
+	return TREATIES[next_university]
 
 func _init(kind:int):
 	university=kind
@@ -42,8 +53,7 @@ func _init(kind:int):
 	if kind==TERRAN: slots=START.duplicate()
 
 func total() -> int:
-	# Only the first BASIC treaty has been verified.
-	return PROJECTS.size()+int(university==TERRAN)
+	return PROJECTS.size()+int(treaty or 0 not in next_slots)
 
 func completed() -> int:
 	return PROJECTS.size()-remaining.size()+int(treaty)
@@ -58,7 +68,8 @@ func learn() -> String:
 	waves=0
 	if remaining.is_empty():
 		treaty=true
-		return "Договор с компьютронами"
+		next_slots.append(0)
+		return treaty_title()
 	var slot:int=remaining.pop_back()
 	slots.append(slot)
 	if slot==11: slots.append_array([12,13])

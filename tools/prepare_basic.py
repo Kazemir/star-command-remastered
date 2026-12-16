@@ -259,13 +259,6 @@ def station_sheet():
                     half = raw[start:start+23]
                     line.extend(half+half[::-1])
                 pixels.append(line.ljust(8*46,b'\0'))
-    # The player's Computron Base is absent from the starting map.
-    raw = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
-    level['sprites']['70'] = [len(pixels),144,144]
-    for y in reversed(range(144)):
-        start = 1620*529+y*72
-        half = raw[start:start+72]
-        pixels.append((half+half[::-1]).ljust(8*46,b'\0'))
     # Repair Matrix halves are in block 1536 of each player's bank.
     level['sprites']['68'] = [len(pixels),92,92]
     for owner in range(4):
@@ -276,6 +269,23 @@ def station_sheet():
             pixels.append((half+half[::-1]).ljust(8*46,b'\0'))
     write_atlas("stations.png",pixels,(CD/'palette.rgb').read_bytes())
 
+def facility_sheet():
+    # HRM stores bottom-up, mirrored halves. Keep four player colours per type.
+    banks = [(CD/f'cd/STARCOM/DATA/SHIPS{i}.HRM').read_bytes() for i in range(4)]
+    pixels = []
+    for first,width,height,block in [(58,23,92,1456),(70,72,144,1620)]:
+        for kind in range(first,first+4):
+            level['sprites'][str(kind)] = [len(pixels),width*2,height]
+            offset = block*529+(kind-first)*width*height
+            for raw in banks:
+                for y in reversed(range(height)):
+                    start = offset+y*width
+                    half = raw[start:start+width]
+                    assert len(half)==width
+                    pixels.append((half+half[::-1]).ljust(144,b'\0'))
+    write_atlas("facilities.png",pixels,(CD/'palette.rgb').read_bytes())
+
+facility_sheet()
 production_sheet()
 station_sheet()
 carrier_sheet()

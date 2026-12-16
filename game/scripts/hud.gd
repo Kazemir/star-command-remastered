@@ -139,7 +139,10 @@ func topbar(w:float):
 			if slot not in Sim.Research.PROJECTS: continue
 			row+=1
 			text(Sim.Research.PANEL[branch.university][slot],area.position+Vector2(12,23+row*21),14)
-		var footer:="Договор с компьютронами" if branch.treaty else "Волны   %d / 5"%branch.waves
+		var footer:="Волны   %d / 5"%branch.waves
+		if branch.treaty: footer=branch.treaty_title()
+		elif branch.completed()==branch.total(): footer="Все технологии открыты"
+		elif branch.remaining.is_empty(): footer="%s   %d / 5"%[branch.treaty_title(),branch.waves]
 		text(footer,area.position+Vector2(12,area.size.y-10),14,AMBER)
 	text("%02d:%02d"%[floori(sim.time/60),int(sim.time)%60],Vector2(w-204,36),17,WHITE,true)
 	for i in 2:
@@ -432,7 +435,8 @@ func preview(y:float):
 	if kind in Sim.PADS: sheet=app.sector.carriers
 	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
 	if kind in [65,69]: sheet=app.sector.terran
-	if kind in [68,70] or kind in Sim.STATION_FRAMES:
+	if Sim.is_facility(kind): sheet=app.sector.facilities
+	if kind==68 or kind in Sim.STATION_FRAMES:
 		sheet=app.sector.stations
 		if kind in Sim.STATION_FRAMES:
 			src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])

@@ -238,6 +238,42 @@ func test_shuttle_rules():
 	before[104]+=1
 	check(sim.stock==before and sim.shuttles.is_empty(),"overlapping flights credit each cargo once")
 
+func test_faction_progression():
+	var sim:=Mission.new()
+	sim.units.clear()
+	sim.schools.clear()
+	sim.units.append(sim.mother)
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	for code in Mission.MATERIALS: sim.stock[code]=100
+	var period:=37
+	for race:int in [3,0,1,2]:
+		var base:=race*16
+		var branch:Mission.Research=sim.research[58+race]
+		sim.mother.pos=Vector2(503+race*600,600)
+		var site:=sim.mother.pos+Vector2(-120,0)
+		var campus:=sim.mother.pos+Vector2(48,24)
+		sim.production=15
+		check(not sim.build(base+8,campus),"school needs base %d"%race)
+		period-=4
+		check(sim.build(base,site) and sim.charge_period()==period and branch.slots==Mission.Research.START,"base opens starting panel %d"%race)
+		sim.production=15
+		check(not sim.build(base,site+Vector2.DOWN*144),"one base per faction %d"%race)
+		check(sim.build(base+8,campus) and sim.last_built in sim.schools and sim.can_train(sim.mother),"train at constructed school %d"%race)
+		var successor:Mission.Research=sim.research[58+(race+1)%4]
+		for wave in range(1,51):
+			sim.time=sim.next_training
+			sim.train()
+			if wave==45:
+				check(branch.slots.size()==16 and sim.can_train(sim.mother)==(race!=2),"skip known treaty %d"%race)
+			if wave==49 and race!=2: check(successor.slots.is_empty(),"base still locked %d"%race)
+		check(not sim.can_train(sim.mother) and branch.progress()==1.0 and branch.waves==0,"school finished %d"%race)
+		if race!=2: check(branch.treaty and successor.slots==[0],"treaty opens only next base %d"%race)
+		else: check(not branch.treaty and successor.slots.size()==16,"no second Terran treaty")
+		sim.destroy(sim.owned(70+race))
+		sim.production=15
+		check(sim.build(base,site) and branch.slots.size()==16,"rebuild preserves technology %d"%race)
+
 func test_academy():
 	var sim:=Mission.new()
 	var scout=sim.explorers.back()
@@ -1190,6 +1226,7 @@ func _initialize():
 	test_clock()
 	test_systems()
 	test_academy()
+	test_faction_progression()
 	test_paths()
 	test_group()
 	test_harvest()

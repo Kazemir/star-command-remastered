@@ -156,9 +156,12 @@ var packs := 0
 # COSTSTAT and BASIC use Solinite, plasma, asteroids, gas, crystals.
 const MATERIALS:=[106,104,102,105,103]
 const CAPACITY:=15
-const PRODUCTS:={0:70,1:0,8:58,10:54,46:68,47:68,
+const PRODUCTS:={0:70,1:0,8:58,10:54,16:71,24:59,32:72,40:60,46:68,47:68,
 	48:73,49:33,50:34,51:35,52:36,53:37,54:38,55:40,
 	56:61,57:53,58:57,59:65,60:42,61:43,62:69,63:69}
+
+static func is_facility(kind:int) -> bool:
+	return kind in Research.PANEL or (kind>=70 and kind<=73)
 
 static func is_unit_order(id:int) -> bool:
 	return id in PRODUCTS and PRODUCTS[id]<44
@@ -191,6 +194,8 @@ var shuttles:Array[Shuttle]=[]
 
 func _init():
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
+	for branch:Research in research.values():
+		branch.next_slots=research[branch.next_university].slots
 	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/ship_stats.json"))
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
@@ -682,7 +687,12 @@ func unlocked(id:int) -> bool:
 	return id>=0 and id<64 and id%16 in research[58+floori(id/16.0)].slots
 
 func restriction(id:int) -> String:
-	if not unlocked(id): return "Технология закрыта"
+	if not unlocked(id):
+		if id in PRODUCTS and id%16==0:
+			for branch:Research in research.values():
+				if branch.next_university==58+floori(id/16.0):
+					return "Получи договор у "+Research.PANEL[branch.university][8]+" на 50-й волне"
+		return "Технология закрыта"
 	if id not in PRODUCTS: return "Пока недоступно в этой сборке"
 	var base:=owned(70+floori(id/16.0))
 	if id%16==0 and base: return "База уже построена"
@@ -874,7 +884,6 @@ func study(kind:int):
 	var branch:Research=research[kind]
 	var discovered:=branch.learn()
 	if discovered.is_empty(): return
-	if branch.treaty: computron.slots.assign([0])
 	notice.emit("Открыто   ·   "+discovered)
 	sound.emit(TECH_SOUND[kind])
 

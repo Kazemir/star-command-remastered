@@ -636,3 +636,23 @@ for kind in range(83,89):
         run(0x1de12,0x1e100,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
         assert (get(impact+0x74),get(impact+0x78))==(min(tick,15),int(tick>15))
 print("CD production: particle models 83..88, frames 1..15 OK")
+
+# CD BASIC: the last project enables only the following faction's base.
+put(world+8,0x240000)
+put(0x240000+0x35614,0)
+for kind in range(58,62):
+    put(ship+0xc,0)
+    put(ship+0x14,kind)
+    addr=world+0x805a+64*((kind-57)%4)
+    counter=world+0x7a7c+4*kind
+    put(addr,0)
+    put(counter,1)
+    run(0x11ef8,0x11f92,edi=world,esi=ship)
+    assert get(addr)==1 and get(counter)==0
+    put(counter,2)
+    run(0x11ea3,0x11ee9,edi=world,esi=ship)
+    assert get(counter)==0
+    cpu.mem_write(world+0x805a,bytes(256))
+    build_bay(kind+12,0,0)
+    assert [i for i in range(64) if get(world+0x805a+4*i)]==[16*(kind-58)+i for i in (0,1,8,9)]
+print("CD production: four treaties, skip known bases, four starting panels OK")

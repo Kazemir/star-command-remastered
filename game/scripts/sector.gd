@@ -11,10 +11,12 @@ var terran:=preload("res://assets/terran.png")
 var carriers:=preload("res://assets/carriers.png")
 var swivels:=preload("res://assets/swivels.png")
 var turrets:=preload("res://assets/turrets.png")
+var facilities:=preload("res://assets/facilities.png")
 var stations:=preload("res://assets/stations.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
-	if u.kind==68 or u.kind in Sim.STATION_FRAMES or (u.owner==0 and u.kind==70): return stations
+	if Sim.is_facility(u.kind): return facilities
+	if u.kind==68 or u.kind in Sim.STATION_FRAMES: return stations
 	if not u.pads.is_empty(): return carriers
 	if u.kind in TERRAN_STRIPS or u.kind in [65,69]: return terran
 	if u.is_turret: return turrets
@@ -88,6 +90,9 @@ func make_grid():
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
+	if Sim.is_facility(u.kind):
+		region.position.y+=u.owner*region.size.y
+		return region
 	if u.has_head:
 		region.position.y+=u.owner*(region.size.y+23)
 		if u.kind!=66: region.position.x=46*posmod(roundi(u.heading*8/PI),16)
