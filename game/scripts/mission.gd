@@ -6,6 +6,24 @@ const HEAD_OFFSETS:={0:Vector2(0,2),1:Vector2.ZERO,2:Vector2(0,4),3:Vector2.ZERO
 	4:Vector2.ZERO,5:Vector2(0,5),13:Vector2.ZERO,14:Vector2.ZERO,15:Vector2.ZERO,
 	16:Vector2.ZERO,66:Vector2(24,0)}
 const STATION_FRAMES:={54:8,55:3,56:3,57:3}
+# Pad coordinates from the DOS lower-left anchor, converted to sprite centres.
+const PADS:={
+	7:[Vector2(7,-22),Vector2(34,-8),Vector2(63,-22)],
+	18:[Vector2(7,-19),Vector2(35,-6),Vector2(65,-18)],
+	29:[Vector2(9,-23),Vector2(35,-8),Vector2(66,-22)],
+	40:[Vector2(10,-24),Vector2(35,-10),Vector2(65,-24)],
+	56:[Vector2(0,-20)]
+}
+class Pad:
+	var offset:Vector2
+	var frame:=0
+	var ticks:=0
+	var away:=false
+	var last:int
+	func _init(anchor:Vector2,omni:bool):
+		offset=anchor if omni else anchor-Vector2(34.5,-11.5)
+		last=7 if omni else 15
+
 const SCOUTS:=[0,11,22,33]
 const CELL := 24
 const GRID := Vector2i(160,120)
@@ -40,6 +58,9 @@ class Unit extends "res://scripts/ship_state.gd":
 	var head_goal:=0
 	var has_head:bool:
 		get: return kind in HEAD_OFFSETS
+	var pads:Array[Pad]=[]
+	var hull_frame:=0
+	var hull_goal:=0
 	var station_frame:=0
 	var is_turret:bool:
 		get: return kind>=50 and kind<=53
@@ -59,7 +80,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var navigating: bool:
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
-		get: return alive and owner == 0 and kind in [0,6,33,34,35,36,37,38,40,42,43]
+		get: return alive and owner == 0 and kind in [0,6,7,18,29,33,34,35,36,37,38,40,42,43]
 	var speed: float:
 		get: return step_size * STEP_HZ / divisor(System.ENGINE)
 	var frame: Rect2
@@ -281,6 +302,8 @@ func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[]) -> U
 	u.title = NAMES.get(kind,label.replace("_"," "))
 	var sprite:Array = data.sprites[str(kind)]
 	u.frame = Rect2(0,sprite[0],sprite[1],sprite[2])
+	if kind in PADS:
+		for anchor in PADS[kind]: u.pads.append(Pad.new(anchor,kind==56))
 	units.append(u)
 	if owner==0 and kind in research: schools.append(u)
 	return u
@@ -869,6 +892,10 @@ func step_units():
 	for u in units:
 		u.turned=false
 		if u.kind==PACK: continue
+		# CD 0x8A97: move toward the current goal, then alternate 0 and 2.
+		if not u.pads.is_empty() and u.kind!=56:
+			u.hull_frame+=signi(u.hull_goal-u.hull_frame)
+			u.hull_goal=2-u.hull_goal
 		# CD 0x8C97: advance once per tick, independent of charge and targeting.
 		if u.kind in STATION_FRAMES:
 			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]

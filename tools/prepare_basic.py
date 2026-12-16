@@ -52,12 +52,13 @@ for sheet in ['basic-units','resources','solinite','shuttle','academy-fx','selec
 def combat_sheet():
     raw = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
     palette = (CD/'palette.rgb').read_bytes()
-    pixels = [bytearray(9*46) for _ in range(23*8+46+46)]
-    # IDs 16, 35 and 37 in the directional banks. Effect 0 has four frames.
+    pixels = [bytearray(9*46) for _ in range(23*14)]
+    # Fighter weapons 23, 26, 29 and 32. ID 29 has 16 animation frames.
     for offset, size, count, y in [(558545,23,9,0),(660113,23,9,23),
                                    (650591,23,9,161),
                                    (655352,23,9,184),(664874,23,9,207),
-                                   (669635,23,9,230),(669635+96*529,23,9,253),
+                                   (585524,23,9,230),(599807,23,9,253),
+                                   (617793,23,16,276),(632605,23,9,299),
                                    (923555,23,4,46),(965898,46,6,69)]:
         for i in range(count):
             for row in range(size):
@@ -94,9 +95,9 @@ def turret_sheet():
 
 def terran_sheet():
     raw = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
-    # Ship bank 4, carrier halves, two droid strips and station halves.
+    # Ship bank 4, two droid strips and station halves.
     strips = [(34+i,902+i*36,46,46,9) for i in range(5)]
-    strips += [(40,1082,46,46,1),(42,1126,23,23,9),(43,1135,23,23,9),
+    strips += [(42,1126,23,23,9),(43,1135,23,23,9),
                (65,1484,23,92,1),(69,1560,46,92,1)]
     pixels = []
     for kind,block,w,h,count in strips:
@@ -110,6 +111,40 @@ def terran_sheet():
                 line.extend(line[::-1])
             pixels.append(line.ljust(414,b'\0'))
     write_atlas("terran.png",pixels,(CD/'palette.rgb').read_bytes())
+
+def carrier_sheet():
+    # CD 0x7382..0x76FD. Each mobile hull has three pads sharing a sprite bank.
+    misc = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
+    pixels = []
+    level['wings'] = {}
+    def strip(raw,offset,size,count,mirror=False):
+        first = len(pixels)
+        for y in reversed(range(size)):
+            line = bytearray()
+            for i in range(count):
+                start = offset + (i*size+y)*size
+                row = raw[start:start+size]
+                assert len(row)==size
+                line.extend(row)
+                if mirror:
+                    line.extend(row[::-1])
+            pixels.append(line.ljust(9*46,b'\0'))
+        return first
+
+    for owner in range(4):
+        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
+        for race,kind in enumerate([7,18,29,40]):
+            first = 248+278*race
+            hull = strip(raw,first*529,46,3,True)
+            if owner==0:
+                level['sprites'][str(kind)] = [hull,92,46]
+            deck = strip(raw,(first+12)*529,23,16)
+            flight = strip(raw,(first+28)*529,23,9)
+            level['wings'].setdefault(str(kind),[]).append([hull,deck,flight])
+        deck = strip(raw,1584*529,46,8)
+        flight = strip(misc,345910+owner*9*46*46,46,9)
+        level['wings'].setdefault('56',[]).append([None,deck,flight])
+    write_atlas("carriers.png",pixels,(CD/'palette.rgb').read_bytes())
 
 def swivel_sheet():
     # CD 0x942B draws a 46x23 overlay independently of the hull.
@@ -190,6 +225,7 @@ def station_sheet():
 
 production_sheet()
 station_sheet()
+carrier_sheet()
 swivel_sheet()
 terran_sheet()
 (OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
@@ -199,7 +235,7 @@ patrol_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
 assert len(missiles[115]) == 16
 (OUT/'blast.json').write_text(json.dumps(missiles[115]))
-for n in [5,7,8,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
+for n in [5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:

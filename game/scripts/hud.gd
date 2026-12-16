@@ -167,6 +167,7 @@ func draw_portrait(unit, box:Rect2):
 	var dest:=Rect2(box.get_center()-size/2,size)
 	draw_texture_rect_region(app.sector.sheet_for(unit),dest,src)
 	app.sector.draw_head(self,unit.kind,unit.head_dir,src,dest)
+	app.sector.draw_deck(self,unit,dest)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
 const SYSTEMS := ["Щит","Двигатель","Технологии","Управление"]
@@ -425,6 +426,7 @@ func preview(y:float):
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
 	var sheet:Texture2D=app.sector.atlas
 	var kind:int=Sim.PRODUCTS[id]
+	if kind in Sim.PADS: sheet=app.sector.carriers
 	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
 	if kind in [65,69]: sheet=app.sector.terran
 	if kind==70 or kind in Sim.STATION_FRAMES:

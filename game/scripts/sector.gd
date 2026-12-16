@@ -8,13 +8,15 @@ var effects: Texture2D
 var atlas: Texture2D
 const TERRAN_STRIPS:=[34,35,36,37,38,42,43]
 var terran:=preload("res://assets/terran.png")
+var carriers:=preload("res://assets/carriers.png")
 var swivels:=preload("res://assets/swivels.png")
 var turrets:=preload("res://assets/turrets.png")
 var stations:=preload("res://assets/stations.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
 	if u.kind in Sim.STATION_FRAMES or (u.owner==0 and u.kind==70): return stations
-	if u.kind in TERRAN_STRIPS or u.kind in [40,65,69]: return terran
+	if not u.pads.is_empty(): return carriers
+	if u.kind in TERRAN_STRIPS or u.kind in [65,69]: return terran
 	if u.is_turret: return turrets
 	if u.kind==Sim.PACK: return solinite
 	if u.has_head: return swivels
@@ -93,6 +95,9 @@ func art(u:Sim.Unit) -> Rect2:
 	if u.kind in Sim.STATION_FRAMES:
 		region.position+=Vector2(u.station_frame*46,u.owner*4*46)
 		return region
+	if not u.pads.is_empty():
+		region.position=Vector2(92*u.hull_frame,sim.data.wings[str(u.kind)][u.owner][0])
+		return region
 	if u.is_turret:
 		var direction:=posmod(roundi(u.heading*8/PI),16)
 		return Rect2(direction*46,(u.owner*4+u.kind-50)*46,46,46)
@@ -124,6 +129,16 @@ func draw_head(canvas:CanvasItem,kind:int,direction:int,hull:Rect2,dest:Rect2,
 		rect=visible_rect
 	canvas.draw_texture_rect_region(swivels,rect,src,tint)
 
+func draw_deck(canvas:CanvasItem,u:Sim.Unit,dest:Rect2):
+	if u.pads.is_empty(): return
+	var y:int=sim.data.wings[str(u.kind)][u.owner][1]
+	var size:=46 if u.kind==56 else 23
+	var ratio:=dest.size/u.frame.size
+	for pad in u.pads:
+		if pad.away: continue
+		var rect:=Rect2(dest.get_center()+(pad.offset-Vector2.ONE*size/2)*ratio,Vector2.ONE*size*ratio)
+		canvas.draw_texture_rect_region(carriers,rect,Rect2(pad.frame*size,y,size,size))
+
 func halo(p:Vector2, radius:float, color:Color, intensity:float):
 	draw_texture_rect(glow,Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(color,intensity))
 
@@ -140,6 +155,7 @@ func draw_unit(u:Sim.Unit):
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
 	draw_texture_rect_region(sheet,dest,tile)
 	draw_head(self,u.kind,u.head_dir,tile,dest)
+	draw_deck(self,u,dest)
 	draw_set_transform(Vector2.ZERO)
 	# The original sweep always travels left to right, regardless of heading.
 	var fx:=sim.academy_frame(u)

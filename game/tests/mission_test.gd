@@ -327,6 +327,7 @@ func test_droids():
 
 func test_defenders():
 	var sim:=Mission.new()
+	sim.rng.seed=1234
 	sim.group(true)
 	var battle=sim.battle
 	var scout:=sim.explorers[0]
@@ -356,9 +357,14 @@ func test_defenders():
 	for kind in [18,56]:
 		var parent:=sim.find_type(kind)
 		scout.pos=parent.pos+Vector2(80,0)
-		for tick in 149: battle.sortie(parent,scout)
-		check(battle.fighters.is_empty(),"hangar waits 150 ticks")
+		var delay:=15 if kind==18 else 7
+		for tick in 150: battle.sortie(parent,scout)
+		check(battle.fighters.is_empty() and parent.pads[0].frame==delay,"hangar prepares for 150 ticks")
+		for tick in delay-1: battle.sortie(parent,scout)
+		check(battle.fighters.is_empty() and parent.pads[0].frame==1,"launch animation precedes takeoff")
 		battle.sortie(parent,scout)
+		check(battle.fighters.size()==parent.pads.size(),"launch from each pad")
+		if battle.fighters.is_empty(): return
 		var fighter=battle.fighters[0]
 		laser.pos=parent.pos
 		laser.readiness=10
@@ -368,11 +374,58 @@ func test_defenders():
 			check(fighter.ammo==0 and laser.readiness==-30,"Nom fighter recalled by Point Laser")
 		else:
 			check(fighter.ammo==10 and laser.readiness==10,"Omni immune to Point Laser")
+			scout.pos=fighter.pos+Vector2.RIGHT*48
 			battle.fly_fighters()
 			check(fighter.ammo==9 and battle.shots[0].speed==12,"Omni uses its own ammunition")
-			scout.hp[0]=0
-		for tick in 10: battle.fly_fighters()
-		check(battle.fighters.is_empty(),"fighter docks after recall or target loss")
+		scout.hp[0]=0
+		for tick in 120: battle.fly_fighters()
+		check(battle.fighters.is_empty() and parent.pads.all(func(p): return not p.away),"fighter docks after recall or target loss")
+		scout.hp[0]=scout.maximum[0]
+
+func test_carrier_wings():
+	for kind in [7,18,29,40,56]:
+		var sim:=Mission.new()
+		sim.rng.seed=1234
+		var battle=sim.battle
+		sim.units.clear()
+		var u:=sim.spawn(kind,0,Vector2(359,240),"carrier")
+		var v:=sim.spawn(71,2,u.pos+Vector2.RIGHT*240,"target")
+		for i in 200: battle.update()
+		var count:=1 if kind==56 else 3
+		check(u.pads.size()==count and u.pads.all(func(p): return p.away),"deployed full wing %d"%kind)
+		if battle.fighters.size()!=count:
+			check(false,"active wing size %d"%kind)
+			continue
+		var pads:=[]
+		for f in battle.fighters:
+			if not f.pad in pads: pads.append(f.pad)
+		check(pads.size()==count,"distinct launch pads %d"%kind)
+		for i in 30: battle.sortie(u,v)
+		check(battle.fighters.size()==count,"one active craft per pad %d"%kind)
+		var f=battle.fighters[0]
+		battle.shots.clear()
+		battle.fighter_volley(f)
+		check(battle.shots.size()==(2 if kind==7 else 1) and battle.shots[0].fixed==(kind not in [7,40]),"fighter attack mode %d"%kind)
+		u.pos+=Vector2(120,72)
+		sim.units.erase(v)
+		for tick in 600:
+			battle.fly_fighters()
+			if battle.fighters.is_empty(): break
+		check(battle.fighters.is_empty() and u.pads.all(func(p): return not p.away and p.ticks==0),"return to relocated carrier %d"%kind)
+		for tick in 150: battle.sortie(u,null)
+		battle.forget(u)
+		check(u.pads[0].ticks==150 and battle.fighters.is_empty(),"orders preserve prepared wing %d"%kind)
+		sim.units.append(v)
+		battle.focus(u,v)
+		for tick in (7 if kind==56 else 15): battle.update()
+		check(battle.fighters.size()==count,"full wing relaunches %d"%kind)
+		for tick in 600:
+			battle.update()
+			if battle.contacts>0: break
+		check(battle.contacts>0,"fighter hits after relaunch %d"%kind)
+		u.hp[0]=0
+		battle.fly_fighters()
+		check(battle.fighters.is_empty(),"destroyed carrier clears wing %d"%kind)
 
 func test_station_animation():
 	var sim:=Mission.new()
@@ -763,6 +816,7 @@ func _initialize():
 	test_effects()
 	test_droids()
 	test_defenders()
+	test_carrier_wings()
 	test_blockade()
 	test_station_animation()
 	test_station_timing()

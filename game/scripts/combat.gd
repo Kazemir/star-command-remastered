@@ -2,16 +2,19 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const EXPLORER:=33
-const PURSUERS:=[0,5,9,10,14,15,18,20,21,31,32,EXPLORER,36,37,38,40,42,43]
+const PURSUERS:=[0,5,7,9,10,14,15,18,20,21,29,31,32,EXPLORER,36,37,38,40,42,43]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
-const CARRIER:=18
+const CARRIERS:=preload("res://assets/carriers.png")
 const OMNI:=56
 const FIXED:={36:32,38:34,43:38,5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
 const GUIDED:={37:33,42:37,0:11,9:28,EXPLORER:11,BASE:12,20:20,31:22}
 const INTERCEPT_SOUND:=19
 const HANGAR_SOUND:=26
+const FIGHTER_SOUND:={7:39,18:20,29:40,40:35,56:25}
+const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
+const FIGHTER_SHOT_ROW:={7:230,18:253,29:276,40:299,56:207}
 const HIT_SOUND:=13
 const LOSS_SOUND:=16
 
@@ -32,6 +35,7 @@ class Shot:
 	var row:=0
 
 class Fighter extends Shot:
+	var pad:Sim.Pad
 	var ammo:int
 	var cooldown:=0
 
@@ -52,7 +56,6 @@ var heat:Dictionary={}
 var cooling:Dictionary={}
 var shots:Array[Shot]=[]
 var fighters:Array[Fighter]=[]
-var hangars:Dictionary={}
 var beams:Dictionary={}
 var flashes:Array[Flash]=[]
 var targets:Dictionary={}
@@ -68,7 +71,7 @@ func _init(model:Sim):
 # CD 0x12114, indexed by hull category.
 static func radius(v:Sim.Unit) -> int:
 	if v.frame.size.x==23: return 9
-	if v.kind==CARRIER: return 37
+	if v.kind in Sim.PADS and v.kind!=OMNI: return 37
 	if v.frame.size.x==144: return 60
 	if v.frame.size.x==92: return 45
 	if v.frame.size.y==92: return 33
@@ -92,7 +95,6 @@ func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
 
 func forget(u:Sim.Unit):
-	hangars.erase(u)
 	heat.erase(u)
 	cooling.erase(u)
 	targets.erase(u)
@@ -230,49 +232,89 @@ func intercept(u:Sim.Unit):
 					sim.sound.emit(Sim.LEVEL_SOUND)
 			return
 
-# One active sortie per carrier in BASIC. The timer is separate from readiness.
+# 0x1FD6B / 0x1FA32: docked craft prepare in parallel. On a target lock
+# the landing animation runs backwards. Orders do not reset pad timers.
 func sortie(u:Sim.Unit,v:Sim.Unit):
-	if u.hp[Sim.State.System.TECH]==0: return
-	for f in fighters:
-		if f.source==u: return
-	hangars[u]=mini(u.stats[8],hangars.get(u,0)+1)
-	if not v or hangars[u]<u.stats[8]: return
-	hangars.erase(u)
-	var f:=Fighter.new()
-	f.source=u
-	f.target=v
-	f.pos=u.pos
-	f.speed=2
-	f.primary=4
-	f.secondary=4 if u.kind==OMNI else 13
-	f.ammo=10 if u.kind==OMNI else 5
-	f.row=230 if u.kind==OMNI else 253
-	fighters.append(f)
-	sim.sound.emit(HANGAR_SOUND)
+	var omni:=u.kind==OMNI
+	for pad in u.pads:
+		if pad.away: continue
+		if not v or pad.ticks<u.stats[8] or u.hp[Sim.State.System.TECH]==0:
+			pad.ticks=mini(u.stats[8],pad.ticks+1)
+			pad.frame=mini(pad.last,pad.frame+1)
+			continue
+		pad.frame-=1
+		if pad.frame>0: continue
+		pad.away=true
+		var f:=Fighter.new()
+		f.source=u
+		f.pad=pad
+		f.target=v
+		f.pos=u.pos+pad.offset
+		f.speed=2
+		f.primary=4
+		f.secondary=4 if omni else 13
+		f.ammo=10 if omni else 5
+		f.row=sim.data.wings[str(u.kind)][u.owner][2]
+		fighters.append(f)
+		if not omni: u.readiness=-150
+		sim.sound.emit(HANGAR_SOUND)
+
+# 0x1E10C dispatches by fighter model. The two guided variants fire
+# from the craft but credit the parent ship like the fixed shots.
+func fighter_volley(f:Fighter):
+	var kind:=f.source.kind
+	if kind in [7,40]:
+		for offset in ([4,-4] if kind==7 else [4]):
+			var s:=Shot.new()
+			s.source=f.source
+			s.target=f.target
+			s.pos=f.pos
+			s.speed=3
+			s.primary=f.primary
+			s.secondary=posmod(f.primary+offset,16)
+			s.direction=step_vector(s.primary)
+			s.row=FIGHTER_SHOT_ROW[kind]
+			shots.append(s)
+	else:
+		fixed_shot(f.source,f.target,f.pos,12,FIGHTER_SHOT_ROW[kind])
+	f.ammo-=1
+	f.cooldown=FIGHTER_INTERVAL[kind]
+	sim.sound.emit(FIGHTER_SOUND[kind])
 
 func fly_fighters():
 	var active:Array[Fighter]=[]
 	for f in fighters:
-		if not f.source.alive: continue
+		if not f.source.alive or f.source not in sim.units: continue
 		if not hostile(f.source,f.target): f.ammo=0
-		if f.ammo==0:
-			f.direction=f.source.pos-f.pos
-			f.pos=f.pos.move_toward(f.source.pos,4*f.speed)
-			if f.pos!=f.source.pos: active.append(f)
-			continue
 		var omni:=f.source.kind==OMNI
-		var goal:=sector(f.target.pos-f.pos)
-		f.primary=steer(f.primary,goal,4 if omni else 6)
-		f.secondary=steer(f.secondary,f.primary,11 if omni else 14)
+		var returning:=f.ammo==0
+		var destination:=f.source.pos+f.pad.offset if returning else f.target.pos
+		var delta:Vector2=(destination-f.pos).abs()
+		var distance:=maxf(delta.x,delta.y)
+		# 0x1E199: track the moving pad and brake inside 30 pixels.
+		if returning and distance<6:
+			f.pad.away=false
+			f.pad.ticks=0
+			f.pad.frame=0
+			continue
+		var goal:=sector(destination-f.pos)
+		var primary_period:=4 if omni else 6
+		var secondary_period:=11 if omni else 14
+		if returning:
+			primary_period=3
+			secondary_period=3
+			if distance<30:
+				f.speed=1
+				f.primary=goal
+				secondary_period=1
+		f.primary=steer(f.primary,goal,primary_period)
+		f.secondary=steer(f.secondary,f.primary,secondary_period)
 		f.direction=step_vector(f.primary)
 		f.pos+=(f.direction+step_vector(f.secondary))*f.speed
 		f.cooldown=maxi(0,f.cooldown-1)
-		var d:=(f.pos-f.target.pos).abs()
-		if maxf(d.x,d.y)<100 and f.primary==goal and f.cooldown==0:
-			fixed_shot(f.source,f.target,f.pos,12,207)
-			f.ammo-=1
-			f.cooldown=10 if omni or f.source.kind==40 else 3
-			sim.sound.emit(35 if f.source.kind==40 else (25 if omni else 20))
+		delta=(f.pos-destination).abs()
+		if not returning and maxf(delta.x,delta.y)<100 and f.primary==goal and f.cooldown==0:
+			fighter_volley(f)
 		active.append(f)
 	fighters=active
 
@@ -439,7 +481,7 @@ func update():
 			turn_head(u)
 			intercept(u)
 			continue
-		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER,40]:
+		if u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
 			if u.has_head: turn_head(u)
 			if u.is_turret: idle_turret(u)
 			continue
@@ -455,7 +497,7 @@ func update():
 		var scan:=forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
-		if u.kind in [CARRIER,OMNI,40]:
+		if not u.pads.is_empty():
 			sortie(u,v)
 			continue
 		if not v:
@@ -543,8 +585,19 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 				canvas.draw_circle(shot.pos,9,Color("65ffe155"))
 				canvas.draw_circle(shot.pos,4,Color("adfff1"))
 				continue
+			if shot is Fighter:
+				var size:=46 if shot.source.kind==OMNI else 23
+				var facing:=shot.primary
+				var frame:=mini(facing,16-facing)
+				var flip:=Vector2(-1,1) if facing>8 else Vector2.ONE
+				canvas.draw_set_transform(origin+shot.pos*scale_factor,0,flip*scale_factor)
+				canvas.draw_texture_rect_region(CARRIERS,Rect2(-Vector2.ONE*size/2,Vector2.ONE*size),Rect2(frame*size,shot.row,size,size))
+				continue
 			var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
 			var index:=roundi(absf(angle)*8/PI)
+			if shot.source.kind==29:
+				index=roundi(shot.age*Sim.STEP_HZ)%16
+				angle=0
 			canvas.draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
 			var row:=shot.row
 			canvas.draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,row,23,23))
