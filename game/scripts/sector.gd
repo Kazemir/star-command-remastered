@@ -14,7 +14,7 @@ var turrets:=preload("res://assets/turrets.png")
 var stations:=preload("res://assets/stations.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
-	if u.kind in Sim.STATION_FRAMES or (u.owner==0 and u.kind==70): return stations
+	if u.kind==68 or u.kind in Sim.STATION_FRAMES or (u.owner==0 and u.kind==70): return stations
 	if not u.pads.is_empty(): return carriers
 	if u.kind in TERRAN_STRIPS or u.kind in [65,69]: return terran
 	if u.is_turret: return turrets
@@ -38,7 +38,7 @@ var zoom := 1.7
 func setup(model:Sim):
 	sim = model
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	effects = load("res://assets/combat.png")
+	effects = load("res://assets/projectiles.png")
 	atlas = load("res://assets/basic-units.png")
 	minerals = load("res://assets/resources.png")
 	solinite = load("res://assets/solinite.png")
@@ -91,6 +91,9 @@ func art(u:Sim.Unit) -> Rect2:
 	if u.has_head:
 		region.position.y+=u.owner*(region.size.y+23)
 		if u.kind!=66: region.position.x=46*posmod(roundi(u.heading*8/PI),16)
+		return region
+	if u.kind==68:
+		region.position.y+=u.owner*92
 		return region
 	if u.kind in Sim.STATION_FRAMES:
 		region.position+=Vector2(u.station_frame*46,u.owner*4*46)

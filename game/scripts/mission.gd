@@ -156,7 +156,7 @@ var packs := 0
 # COSTSTAT and BASIC use Solinite, plasma, asteroids, gas, crystals.
 const MATERIALS:=[106,104,102,105,103]
 const CAPACITY:=15
-const PRODUCTS:={0:70,1:0,8:58,10:54,
+const PRODUCTS:={0:70,1:0,8:58,10:54,46:68,47:68,
 	48:73,49:33,50:34,51:35,52:36,53:37,54:38,55:40,
 	56:61,57:53,58:57,59:65,60:42,61:43,62:69,63:69}
 
@@ -420,7 +420,18 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.size()==1 and selected[0].kind==54 and selected[0].owner==0:
 		return transfer(selected[0],point_unit(point,0))
 	if selected.size()==1 and selected[0].kind==68 and selected[0].owner==0:
-		return battle.omni_repair(selected[0],point)
+		var station:=selected[0]
+		if station not in units or not station.alive or finished: return false
+		if not Rect2(Vector2.ZERO,WORLD).has_point(point): return false
+		if mother:
+			var problem:=payment_issue(47)
+			if not problem.is_empty():
+				notice.emit(problem)
+				return false
+			pay(47)
+		elif not station.spend_charge(): return false # The duel has no economy.
+		battle.launch_station_charge(station,point)
+		return true
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу")
 		return false
@@ -676,7 +687,11 @@ func restriction(id:int) -> String:
 	if id%16==0 and base: return "База уже построена"
 	if id%16!=0 and not base: return "Сначала построй базу этой расы"
 	if id in [60,61] and not owned(65): return "Сначала построй Droid HQ"
+	if id==47 and not owned(68): return "Сначала построй Repair Matrix"
 	if id==63 and not owned(69): return "Сначала построй StatCon"
+	return payment_issue(id)
+
+func payment_issue(id:int) -> String:
 	for i in MATERIALS.size():
 		if stock[MATERIALS[i]]<data.costs[id][i]: return "Недостаточно ресурсов"
 	if production<CAPACITY: return "До готовности %.1f с"%cooldown()
@@ -771,11 +786,17 @@ func transfer(portal:Unit,u:Unit) -> bool:
 	sound.emit(2)
 	return true
 
+func pay(id:int):
+	var cost:Array=data.costs[id]
+	for i in MATERIALS.size(): stock[MATERIALS[i]]-=int(cost[i])
+	production=maxi(0,production-int(cost[5]))
+	charge_ticks=0
+
 func build(id:int,point:=Vector2.ZERO) -> bool:
 	var problem:=restriction(id)
 	var pos:=Vector2.ZERO
 	if problem.is_empty():
-		if id==63:
+		if id in [47,63]:
 			if not Rect2(Vector2.ZERO,WORLD).has_point(point): return false
 		elif id in [60,61]:
 			pos=Vector2.INF
@@ -795,13 +816,10 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 	if not problem.is_empty():
 		notice.emit(problem)
 		return false
-	var cost:Array=data.costs[id]
-	for i in MATERIALS.size(): stock[MATERIALS[i]]-=int(cost[i])
-	production=maxi(0,production-int(cost[5]))
-	charge_ticks=0
+	pay(id)
 	var race:=58+floori(id/16.0)
-	if id==63:
-		battle.controller(owned(69),point)
+	if id in [47,63]:
+		battle.launch_station_charge(owned(PRODUCTS[id]),point)
 		sound.emit(1)
 		return true
 	last_built=produce(PRODUCTS[id],0,pos,Research.PANEL[race][id%16])

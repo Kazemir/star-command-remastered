@@ -787,13 +787,51 @@ func test_effects():
 		sim.resolve_effect(bomb,PackedInt32Array([100,0,0,0,0,0,0,0]),0)
 		check((scout.hp[0]<hp)==(tech>0),"Bomb Droid blast with Tech %d"%tech)
 	var matrix:=sim.spawn(68,0,scout.pos+Vector2.DOWN*250,"")
-	matrix.readiness=10
+	sim.production=15
+	sim.stock[105]=0
 	sim.select_unit(matrix)
+	check(not sim.order(scout.pos) and sim.production==15,"Omni-Repair needs gas before launch")
+	sim.stock[105]=2
 	hp=scout.hp[0]
-	check(sim.order(scout.pos) and not sim.order(scout.pos) and scout.hp[0]==hp,"repair flight and cooldown")
+	check(sim.order(scout.pos) and not sim.order(scout.pos) and scout.hp[0]==hp and sim.stock[105]==1 and sim.production==0,"Omni-Repair pays once at launch")
 	for i in 100: sim.battle.fly_repairs()
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
+
+func test_support_orders():
+	var sim:=Mission.new()
+	sim.rng.seed=1234
+	sim.units.clear()
+	var repair:=sim.spawn(34,0,Vector2(200,300),"")
+	var scout:=sim.spawn(33,0,Vector2(340,300),"")
+	var enemy:=sim.spawn(33,1,Vector2(300,220),"")
+	scout.hp[2]=1
+	enemy.hp[2]=1
+	repair.heading=PI/2
+	repair.readiness=10
+	sim.battle.auto_repair(repair)
+	check(sim.battle.targets.get(repair)==scout,"automatic Tech Repair selects the damaged ally")
+	sim.battle.auto_repair(repair)
+	var shot=sim.battle.repairs[0]
+	check(shot.pos==Vector2(206,292) and shot.primary==4 and shot.secondary==4 and shot.speed==3,"Tech Repair muzzle and both headings")
+	scout.pos+=Vector2(20,50)
+	for i in 80: sim.battle.fly_repairs()
+	check(scout.hp[2]==10 and repair.xp==1 and enemy.hp[2]==1,"moving repair contact and experience")
+	var statcon:=sim.spawn(69,0,Vector2(100,300),"")
+	enemy.hp[3]=3
+	sim.battle.launch_station_charge(statcon,enemy.pos)
+	check(enemy.owner==1,"Controller has no effect before contact")
+	for i in 100: sim.battle.fly_repairs()
+	check(enemy.owner==0 and enemy.hp[3]==enemy.maximum[3],"Controller captures at zero Control")
+	sim=Mission.new()
+	sim.find_type(72).owner=0
+	sim.research[60].slots.assign([14,15])
+	sim.stock[105]=5
+	sim.production=15
+	check(not sim.build(47,Vector2(200,300)) and sim.production==15,"Omni-Repair needs a Matrix")
+	check(sim.build(46,Vector2(383,336)) and sim.owned(68)!=null,"Trium Repair Matrix placement")
+	sim.production=15
+	check(sim.build(47,Vector2(200,300)) and sim.stock[105]==0 and sim.production==0 and sim.battle.repairs.size()==1,"Matrix and one launch consume five gas")
 
 func test_build_bay():
 	var sim:=Mission.new()
@@ -985,7 +1023,11 @@ func test_terran_roles():
 	scout.hp[2]=1
 	repair.readiness=10
 	sim.select_unit(repair)
-	check(sim.order(scout.pos) and scout.hp[2]==1,"Tech Repair sends a charge")
+	check(sim.order(scout.pos) and scout.hp[2]==1,"Tech Repair accepts a damaged target")
+	sim.tick(Mission.STEP_DT)
+	check(sim.battle.repairs.is_empty() and repair.readiness==10,"Tech Repair waits for alignment")
+	sim.tick(3*Mission.STEP_DT)
+	check(sim.battle.repairs.size()==1 and repair.readiness==-35,"Tech Repair launches on alignment")
 	for i in 24: sim.battle.fly()
 	check(scout.hp[2]==10,"Tech Repair restores Tech on arrival")
 	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
@@ -1091,6 +1133,7 @@ func _initialize():
 	test_destruction()
 	test_salvage()
 	test_build_bay()
+	test_support_orders()
 	test_production()
 	test_terran_orders()
 	test_terran_roles()

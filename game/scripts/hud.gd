@@ -396,7 +396,7 @@ func build_card(id:int,anchor:Vector2):
 	var note:=sim.restriction(id)
 	var available:=note.is_empty()
 	if available:
-		if id==63: note="ЛКМ — выбрать цель Controller"
+		if slot==15: note="ЛКМ — выбрать цель "+Sim.Research.PANEL[58+race][slot]
 		elif slot in [12,13]: note="ЛКМ — выпустить дроида из Droid HQ"
 		elif Sim.is_unit_order(id): note="ЛКМ — заказать корабль"
 		else: note="ЛКМ — выбрать место постройки"
@@ -404,9 +404,11 @@ func build_card(id:int,anchor:Vector2):
 
 func preview(y:float):
 	var id:int=app.placing
-	if id==63:
-		draw_arc(mouse,50*app.zoom,0,TAU,64,AMBER,2)
-		center("Controller · ЛКМ — запуск    ПКМ — отмена",Rect2(0,y-54,get_viewport_rect().size.x,38),16,AMBER,true)
+	if id in [47,63]:
+		var ability:String=Sim.Research.PANEL[58+floori(id/16.0)][15]
+		var reach:float=50*app.zoom
+		draw_rect(Rect2(mouse-Vector2.ONE*reach,Vector2.ONE*reach*2),CYAN if id==47 else AMBER,false,2)
+		center(ability+" · ЛКМ — запуск    ПКМ — отмена",Rect2(0,y-54,get_viewport_rect().size.x,38),16,AMBER,true)
 		return
 	var area:=sim.site(id,app.unproject(mouse))
 	var problem:=sim.restriction(id)
@@ -430,7 +432,7 @@ func preview(y:float):
 	if kind in Sim.PADS: sheet=app.sector.carriers
 	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
 	if kind in [65,69]: sheet=app.sector.terran
-	if kind==70 or kind in Sim.STATION_FRAMES:
+	if kind in [68,70] or kind in Sim.STATION_FRAMES:
 		sheet=app.sector.stations
 		if kind in Sim.STATION_FRAMES:
 			src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])

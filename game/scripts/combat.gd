@@ -17,7 +17,10 @@ const INTERCEPT_SOUND:=19
 const HANGAR_SOUND:=26
 const FIGHTER_SOUND:={7:39,18:20,29:40,40:35,56:25}
 const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
-const FIGHTER_SHOT_ROW:={7:230,18:253,29:276,40:299,56:207}
+# 0x16833 maps missile IDs to MISC.HRM effects, independently of the shooter.
+const IMPACT:={0:10,5:3,8:8,9:8,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
+	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,35:8,36:16,37:21,38:42,
+	114:84,115:85,116:86,117:87}
 const HIT_SOUND:=13
 const LOSS_SOUND:=16
 
@@ -26,12 +29,27 @@ class Shot extends Sim.Guided:
 	var target:Sim.Unit
 	var endpoint:Vector2
 	var remaining:=0
-	var age:=0.0
 	var fixed:=false
 	var durability:=10
-	var row:=0
+	var model:int
+	var ticks:=0
+
+	# 0x1DE12 increments animated strips before drawing. Model 28 holds
+	# its expanded shape by repeating the final three frames.
+	func sprite() -> Rect2:
+		var frame:=mini(primary,16-primary)
+		match model:
+			1,7,11,17,22,31: frame=ticks%3
+			4,12,29,34: frame=ticks%16
+			15,28: frame=ticks if ticks<16 else 13+(ticks-13)%3
+		if model>=114: return Rect2(frame*46,39*23+(model-114)*46,46,46)
+		return Rect2(frame*23,model*23,23,23)
+
+	func mirrored() -> bool:
+		return primary>8 and model not in [1,4,7,11,12,15,17,22,28,29,31,34]
 
 class Fighter extends Shot:
+	var row:=0
 	var pad:Sim.Pad
 	var ammo:int
 	var cooldown:=0
@@ -69,9 +87,38 @@ class Transit:
 		canvas.draw_texture_rect_region(ATLAS,second,src)
 
 class Flash:
+	# Rows follow the projectile strips in tools/prepare_basic.py.
+	const SMALL:=39*23+4*46
+	const WAKE:=SMALL+26*23+46+2*72
+	const LARGE:=WAKE+17*23
 	var pos:Vector2
-	var age:=0.0
-	var wave:=0
+	var frame:=1
+	var last:=4
+	var row:int
+	var size:=23
+
+	func _init(effect:int,point:Vector2):
+		pos=point
+		if effect>=84:
+			size=92
+			row=LARGE+(effect-84)*size
+		elif effect>=42:
+			row=WAKE+(effect-42)*size
+			if effect>42: last=5
+		elif effect>=27:
+			size=72
+			row=SMALL+26*23+46+(effect-27)*size
+			last=5
+		elif effect==26:
+			size=46
+			row=SMALL+26*23
+		else:
+			row=SMALL+effect*size
+			if effect==8: last=1
+			if effect in [10,11,12]: last=2
+
+	func sprite() -> Rect2:
+		return Rect2(frame*size,row,size,size)
 
 var blast:=PackedInt32Array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/blast.json")))
 var repairs:Array[Shot]=[]
@@ -216,18 +263,18 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	var origin:=u.pos
 	if u.kind>=44: origin.y-=8
 	for i in (3 if u.kind==52 else 1):
-		fixed_shot(u,v,origin,u.stats[6],161 if u.kind==DRIVER else 184)
+		fixed_shot(u,v,origin,u.stats[6])
 	if u.kind in [DRIVER,14]:
 		heat[u]=heat.get(u,0)+5
 		if heat[u]>50: cooling[u]=true
 	sim.sound.emit(FIXED[u.kind])
 
-func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,row:int):
+func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int):
 	var s:=Shot.new()
 	s.source=u
 	s.target=v
 	s.fixed=true
-	s.row=row
+	s.model=u.stats[11]
 	s.speed=speed
 	s.pos=origin
 	var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
@@ -235,6 +282,7 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,row:int):
 	s.endpoint=v.pos+Vector2(dx,dy)
 	var delta:=s.endpoint-s.pos
 	var distance:=maxf(absf(delta.x),absf(delta.y))
+	s.primary=sector(delta)
 	s.direction=delta/maxf(distance,1.0)
 	s.remaining=floori(distance/s.speed)
 	if u.kind==DRIVER: u.heading=sector(delta)*PI/8
@@ -281,7 +329,7 @@ func advance_lasers():
 # CD 0xE6E8. Each tick affects only the first eligible object.
 func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
-	for pool in [shots,fighters]:
+	for pool in [shots,fighters,repairs]:
 		for s:Shot in pool:
 			if not s.source.alive or (u.owner==0)==(s.source.owner==0) or s.durability<=0: continue
 			if s is Fighter and (s.source.kind==OMNI or s.ammo==0): continue
@@ -339,10 +387,10 @@ func fighter_volley(f:Fighter):
 			s.primary=f.primary
 			s.secondary=posmod(f.primary+offset,16)
 			s.direction=step_vector(s.primary)
-			s.row=FIGHTER_SHOT_ROW[kind]
+			s.model=f.source.stats[11]
 			shots.append(s)
 	else:
-		fixed_shot(f.source,f.target,f.pos,12,FIGHTER_SHOT_ROW[kind])
+		fixed_shot(f.source,f.target,f.pos,12)
 	f.ammo-=1
 	f.cooldown=FIGHTER_INTERVAL[kind]
 	sim.sound.emit(FIGHTER_SOUND[kind])
@@ -392,7 +440,7 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		s.source=u
 		s.target=v
 		s.speed=u.stats[6]
-		s.row=0 if u.kind in [0,EXPLORER] else 23
+		s.model=u.stats[11]
 		s.primary=sector(v.pos-u.pos)
 		var offset:=4
 		# CD 0x1020E: ROC4 gains missiles at levels IV, VI and VII.
@@ -410,13 +458,9 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 
 # 0x15982 and 0x15C27: resolve the whole impact area on arrival.
 # A straight shot can miss its intended target and hit another hull.
-func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,repair:=false):
+func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	var victims:=sim.units.duplicate()
-	if extra>5:
-		var wave:=Flash.new()
-		wave.pos=origin
-		wave.wave=-extra if repair else extra
-		flashes.append(wave)
+	if model in IMPACT: flashes.append(Flash.new(IMPACT[model],origin))
 	if source and source.kind==55:
 		# The station must still exist when resolving damage to neighbours.
 		victims.erase(source)
@@ -430,11 +474,9 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,repair:=false):
 			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1,origin)
 		elif source.kind==55:
 			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
-		elif repair:
-			sim.resolve_effect(v,source.roll_effect(sim.rng),source.owner,origin)
-			continue
 		else:
 			sim.contact(source,v,PackedInt32Array(),origin)
+			if model in [17,116]: continue
 		if not v.alive or v.owner!=owner: forget(v)
 		elif source: respond(v)
 		contacts+=1
@@ -442,12 +484,12 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,repair:=false):
 
 func droid_blast(point:Vector2):
 	# 0x14458: effect 115 has no living source and uses MISSSTAT.
-	resolve_area(point,45,null)
+	resolve_area(point,45,null,115)
 
 func detonate(u:Sim.Unit) -> bool:
 	if u.kind!=55 or u not in sim.units or not u.alive or sim.finished: return false
 	# 0x18079: command detonation also damages the station itself.
-	resolve_area(u.pos,40,u)
+	resolve_area(u.pos,40,u,115)
 	return true
 
 func repair_tech(u:Sim.Unit,v:Sim.Unit) -> bool:
@@ -457,56 +499,58 @@ func repair_tech(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if v.hp[Sim.State.System.TECH]>=v.maximum[Sim.State.System.TECH]:
 		sim.notice.emit("Технологии исправны")
 		return false
-	if not u.spend_charge():
-		sim.notice.emit("Tech Repair перезаряжается")
-		return false
+	targets[u]=v
+	return true
+
+# 0x1C50B selects the last damaged ally unless the preferred one is found.
+func auto_repair(u:Sim.Unit):
+	const TECH:=Sim.State.System.TECH
+	var ally:Sim.Unit=targets.get(u)
+	if not ally or not in_range(u,ally) or ally.hp[TECH]>=ally.maximum[TECH]:
+		targets.erase(u)
+		if u.readiness==Sim.State.READY:
+			for v in sim.units:
+				if v.kind!=Sim.PACK and v.hp[TECH]<v.maximum[TECH] and in_range(u,v):
+					targets[u]=v
+		if not targets.has(u): idle_turn(u)
+		return
+	# 0xFC5B..0xFD10 aims from the lower-left hull anchor, waits for
+	# alignment and sets speed 3 independently of the SHIPSTAT speed.
+	var goal:=sector(ally.pos-u.pos+Vector2(12,-12))
+	if u.course.is_empty(): u.turn_to(goal)
+	if posmod(roundi(u.heading*8/PI),16)!=goal or not u.spend_charge(): return
 	var s:=Shot.new()
 	s.source=u
-	s.target=v
-	s.pos=u.pos
-	s.endpoint=v.pos
-	s.speed=u.stats[6]
+	s.model=u.stats[11]
+	s.target=ally
+	s.speed=3
+	s.primary=goal
+	s.secondary=goal
+	s.pos=u.pos+Vector2(0,-8)+step_vector(goal)*s.speed
 	repairs.append(s)
 	sim.sound.emit(30)
-	return true
 
-func controller(station:Sim.Unit,point:Vector2):
+# Both station orders use the same launch at 0x17FC8. A 46px projectile
+# starts at (+46,-70) relative to the 92px station's lower-left corner.
+func launch_station_charge(station:Sim.Unit,point:Vector2):
 	var s:=Shot.new()
 	s.source=station
-	s.pos=station.pos
+	s.model=station.stats[11]
+	s.pos=station.pos+Vector2(23,-47)
 	s.endpoint=point
-	s.speed=station.stats[6]
+	s.speed=3
 	repairs.append(s)
-
-func omni_repair(u:Sim.Unit,point:Vector2) -> bool:
-	if u.kind!=68 or u not in sim.units or not u.alive or sim.finished: return false
-	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point) or not u.spend_charge(): return false
-	var s:=Shot.new()
-	s.source=u
-	s.pos=u.pos+Vector2(0,-24)
-	s.endpoint=point
-	s.direction=(point-s.pos).normalized()
-	s.speed=u.stats[6]
-	s.row=207
-	repairs.append(s)
-	return true
 
 func fly_repairs():
-	for s in repairs.duplicate():
-		if not s.source.alive:
+	for s:Shot in repairs.duplicate():
+		if not s.source.alive or s.durability<=0 or (s.target and not hostile(s.source,s.target)):
 			repairs.erase(s)
 			continue
-		if s.target:
-			if not can_target(s.source,s.target):
-				repairs.erase(s)
-				continue
-			s.endpoint=s.target.pos
-		s.pos=s.pos.move_toward(s.endpoint,s.speed*4)
-		if s.pos==s.endpoint:
-			if s.target:
-				sim.resolve_effect(s.target,s.source.roll_effect(sim.rng),s.source.owner,s.pos)
-			else:
-				resolve_area(s.pos,50,s.source,s.source.kind==68)
+		s.ticks+=1
+		var tech:=s.model==17
+		if tech: s.endpoint=s.target.pos
+		if guide_to(s,s.endpoint,null,3):
+			resolve_area(s.pos,5 if tech else 50,s.source,s.model)
 			repairs.erase(s)
 
 func hit_feedback(v:Sim.Unit):
@@ -550,13 +594,16 @@ func advance_effects():
 	destruction.advance()
 	advance_lasers()
 	for f in flashes:
-		f.age+=Sim.STEP_DT
-	flashes=flashes.filter(func(f): return f.age<0.2)
+		f.frame+=1
+	flashes=flashes.filter(func(f): return f.frame<=f.last)
 
 func update():
 	advance_effects()
 	for u in sim.units:
 		if not u.alive: continue
+		if u.kind==34:
+			auto_repair(u)
+			continue
 		if u.kind==LASER:
 			idle_turn(u)
 			intercept(u)
@@ -629,12 +676,12 @@ func steer(n:int,goal:int,period:int,source:RandomNumberGenerator=null) -> int:
 func guide(s:Shot) -> bool:
 	return guide_to(s,s.target.pos)
 
-func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null) -> bool:
+func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null,secondary_period:=4) -> bool:
 	var delta:=(destination-s.pos).abs()
 	if delta!=Vector2.ZERO and maxf(delta.x,delta.y)<50: s.locked=true
 	var goal:=sector(destination-s.pos)
 	for i in 2: s.primary=steer(s.primary,goal,1 if s.locked else 3,source)
-	s.secondary=steer(s.secondary,s.primary,1 if s.locked else 4,source)
+	s.secondary=steer(s.secondary,s.primary,1 if s.locked else secondary_period,source)
 	s.direction=step_vector(s.primary)
 	s.pos+=(s.direction+step_vector(s.secondary))*s.speed
 	delta=(destination-s.pos).abs()
@@ -644,8 +691,8 @@ func fly():
 	fly_repairs()
 	var active:Array[Shot]=[]
 	for s in shots:
-		s.age+=Sim.STEP_DT
-		if s.age>6 or not s.source.alive: continue
+		s.ticks+=1
+		if s.ticks>6*Sim.STEP_HZ or not s.source.alive: continue
 		if not s.fixed and not hostile(s.source,s.target): continue
 		if s.durability<=0: continue
 		if s.fixed:
@@ -655,20 +702,20 @@ func fly():
 				active.append(s)
 			else:
 				s.pos=s.endpoint
-				resolve_area(s.pos,45 if s.source.kind==36 else 5,s.source)
+				resolve_area(s.pos,45 if s.source.kind==36 else 5,s.source,s.model)
 			continue
-		if guide(s): resolve_area(s.pos,5,s.source)
-		else: active.append(s)
+		if guide(s):
+			resolve_area(s.pos,5,s.source,s.model)
+		else:
+			# 0x1E061: ROC4 and Missile Base leave a directional puff.
+			if s.model in [19,37] and s.ticks>1 and s.ticks%3==1:
+				flashes.append(Flash.new(43+s.primary,s.pos))
+			active.append(s)
 	shots=active
 
 func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
 	for pool in [shots,fighters,repairs]:
 		for shot:Shot in pool:
-			if shot.source.kind in [34,68,69]:
-				canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
-				canvas.draw_circle(shot.pos,9,Color("65ffe155"))
-				canvas.draw_circle(shot.pos,4,Color("adfff1"))
-				continue
 			if shot is Fighter:
 				var size:=46 if shot.source.kind==OMNI else 23
 				var facing:=shot.primary
@@ -677,14 +724,10 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 				canvas.draw_set_transform(origin+shot.pos*scale_factor,0,flip*scale_factor)
 				canvas.draw_texture_rect_region(CARRIERS,Rect2(-Vector2.ONE*size/2,Vector2.ONE*size),Rect2(frame*size,shot.row,size,size))
 				continue
-			var angle:=wrapf(shot.direction.angle()+PI/2,-PI,PI)
-			var index:=roundi(absf(angle)*8/PI)
-			if shot.source.kind==29:
-				index=roundi(shot.age*Sim.STEP_HZ)%16
-				angle=0
-			canvas.draw_set_transform(origin+shot.pos*scale_factor,0,Vector2(-1 if angle<0 else 1,1)*scale_factor)
-			var row:=shot.row
-			canvas.draw_texture_rect_region(effects,Rect2(-11,-11,23,23),Rect2(index*23,row,23,23))
+			var tile:=shot.sprite()
+			var flip:=Vector2(-1,1) if shot.mirrored() else Vector2.ONE
+			canvas.draw_set_transform(origin+shot.pos*scale_factor,0,flip*scale_factor)
+			canvas.draw_texture_rect_region(effects,Rect2(-(tile.size/2).floor(),tile.size),tile)
 	canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 	for beam in beams:
 		canvas.draw_line(beam.start,beam.shot.pos,beam.color,1.0)
@@ -694,6 +737,5 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 	for transit in transits: transit.draw(canvas)
 	destruction.draw(canvas)
 	for fx in flashes:
-		var progress:=fx.age/0.2
-		var col:=Color("65ffe1") if fx.wave<0 else Color("ffaa54")
-		canvas.draw_arc(fx.pos,absf(fx.wave)*(.35+progress),0,TAU,32,Color(col,1-progress),2)
+		var tile:=fx.sprite()
+		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-(tile.size/2).floor(),tile.size),tile)

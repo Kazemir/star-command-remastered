@@ -52,19 +52,6 @@ for sheet in ['basic-units','resources','solinite','shuttle','selection']:
 def combat_sheet():
     raw = (CD/'cd/STARCOM/DATA/MISC.HRM').read_bytes()
     palette = (CD/'palette.rgb').read_bytes()
-    pixels = [bytearray(9*46) for _ in range(23*14)]
-    # Fighter weapons 23, 26, 29 and 32. ID 29 has 16 animation frames.
-    for offset, size, count, y in [(558545,23,9,0),(660113,23,9,23),
-                                   (650591,23,9,161),
-                                   (655352,23,9,184),(664874,23,9,207),
-                                   (585524,23,9,230),(599807,23,9,253),
-                                   (617793,23,16,276),(632605,23,9,299)]:
-        for i in range(count):
-            for row in range(size):
-                start = offset + (i*size+size-1-row)*size
-                pixels[y+row][i*size:(i+1)*size] = raw[start:start+size]
-
-    write_atlas("combat.png",pixels,palette)
     # MISC.HRM stores bottom-up frames. Each spark colour has a fourth,
     # unused variant (0x1F1CF picks 89 + 4*channel + random(3)).
     def strips(offset, size, frames, rows):
@@ -78,6 +65,38 @@ def combat_sheet():
                 assert len(line) == frames*size
                 pixels.append(line)
         return pixels
+
+    # Keep DOS IDs as atlas rows. The two loader loops at 0x9B7 and
+    # 0xA54 have variable strip lengths. 0xF81 loads four large models.
+    pixels = []
+    def append_strip(offset, size, frames):
+        pixels.extend(line.ljust(460,b'\0') for line in strips(offset,size,frames,[0]))
+        return offset + size*size*frames
+
+    offset = 480805
+    for model in range(39):
+        count = 3 if model in (1,7,11,17,22,31) else 16 if model in (4,12,15,28,29,34) else 9
+        offset = append_strip(offset,23,count)
+    assert offset == 669658
+    offset = 1195290
+    for model in range(114,118):
+        offset = append_strip(offset,46,9)
+    assert offset == 1271466
+    # Impacts 0..28, 42, then 16 directions of the missile wake (43..58).
+    offset = 128176
+    for effect in range(29):
+        size,count = (23,5) if effect<26 else (46,5) if effect==26 else (72,6)
+        offset = append_strip(offset,size,count)
+    assert offset == 269734
+    offset = append_strip(427376,23,5)
+    for direction in range(16):
+        offset = append_strip(offset,23,6)
+    assert offset == 480805
+    offset = 1271466
+    for effect in range(84,88):
+        offset = append_strip(offset,92,5)
+    assert offset == 1440746
+    write_atlas("projectiles.png",pixels,palette)
 
     # CD 0x6E0 and 0x7B1, Teleportal (29) and Switcher (32).
     write_atlas("transit.png", strips(269734,46,10,[0]) + strips(324750,46,10,[0]), palette)
@@ -246,6 +265,14 @@ def station_sheet():
         start = 1620*529+y*72
         half = raw[start:start+72]
         pixels.append((half+half[::-1]).ljust(8*46,b'\0'))
+    # Repair Matrix halves are in block 1536 of each player's bank.
+    level['sprites']['68'] = [len(pixels),92,92]
+    for owner in range(4):
+        raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
+        for y in reversed(range(92)):
+            start = 1536*529+y*46
+            half = raw[start:start+46]
+            pixels.append((half+half[::-1]).ljust(8*46,b'\0'))
     write_atlas("stations.png",pixels,(CD/'palette.rgb').read_bytes())
 
 production_sheet()

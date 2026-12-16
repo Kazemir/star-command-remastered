@@ -548,3 +548,64 @@ for kind,period in [(117,1)]+[(k,p) for k in range(100,113) for p in (1,2)]:
         run(0x1f73a,0x1f7d4,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
         assert get(impact+0x20)==(tick//period)%(8 if 106<=kind<=111 else 16)
 print("CD pack and resource cycles: 100..112 and 117 OK")
+
+# Tech Repair dispatch and the shared station order. Stop at creation to
+# inspect the actual arguments (x, y, target, speed, headings, divisors).
+assert get(0xca6c+4*34)==0xfc5b
+put(ship,target)
+put(ship+0x24,100,200)
+put(ship+0x7c,10)
+put(ship+0x84,4)
+put(ship+0x1e4,17)
+put(target+0x10,1)
+put(target+0x24,184,212)
+put(target+0x64,1,10)
+put(world+0x10,world)
+put(ship+0x10,1)
+run(0xfc5b,0xfd00,esi=ship,edi=world)
+assert [get(stack+i*4-40) for i in range(10)]==[112,180,0,0,3,4,4,3,3,target]
+for kind in (116,117):
+    put(world+8,0x240000)
+    put(0x240000+0x20,0,0)
+    put(stack+0x1c,0x250000)
+    put(stack+0x14,0)
+    put(0x250000+4,0,240,200)
+    put(world+0x7f46,ship)
+    put(ship+0x1e4,kind)
+    run(0x17fc8,0x18024,ebp=world,esi=0)
+    assert [get(stack+i*4-40) for i in range(10)]==[146,130,217,223,3,0,0,3,3,0]
+    assert cpu.reg_read(x.UC_X86_REG_EBX)==kind
+    put(impact,0)
+    put(impact+0x1c,kind,1)
+    put(impact+0x28,0,0,140,0,3,0,0,0,3,3)
+    put(impact+0x78,0)
+    for tick in range(1,80):
+        draw=tick%5
+        put(stack,0x320000)
+        run(0x1e8bd,0x320000,eax=world,edx=impact)
+        if get(impact+0x78): break
+    assert (tick,get(impact+0x28),get(impact+0x2c))==(15,135,-3)
+print("Tech Repair, Matrix and Controller: launch parameters and station trajectories OK")
+
+# Dispatch for all projectile types used by the current mission and duel.
+effects={0:10,5:3,8:8,9:8,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
+         24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,35:8,36:16,
+         37:21,38:42,114:84,115:85,116:86,117:87}
+for kind,effect in effects.items():
+    put(impact+0x1c,kind)
+    put(impact+0x74,0)
+    put(impact+0x3c,11)
+    put(impact+0x58,0)
+    put(stack+4,stack+64,stack+68,stack+72)
+    for tick in range(1,20):
+        run(0x1de12,0x1e100,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
+        frame=11
+        if kind in (17,22,31): frame=tick%3
+        if kind==28: frame=tick if tick<16 else 13+(tick-13)%3
+        if kind==29: frame=tick%16
+        assert get(impact+0x74)==frame,(kind,tick)
+        assert get(stack+56)==(46 if kind>=114 else 23)
+    pickups.clear()
+    run(0x16833,0x16a12,edi=world,ebp=impact)
+    assert pickups==[effect],(kind,pickups)
+print("CD projectile frames and impact effects OK")

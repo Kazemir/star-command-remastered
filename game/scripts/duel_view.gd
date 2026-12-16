@@ -16,7 +16,7 @@ func marquee() -> Rect2:
 func open(parent):
 	setup(parent)
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	effects=load("res://assets/combat.png")
+	effects=load("res://assets/projectiles.png")
 	reset(1)
 
 func reset(size:int, mobile_enemy:=false, support:=false):

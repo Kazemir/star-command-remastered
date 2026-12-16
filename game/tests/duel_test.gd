@@ -52,6 +52,54 @@ func test_guidance():
 	check(not probe.guide(shot) and shot.pos.x==8,"10 pixels is outside arrival threshold")
 	check(probe.guide(shot),"arrival inside 10 pixels")
 
+func test_charges():
+	var duel:=Duel.new(1,false,true)
+	var sim:=duel.sim
+	var probe:=FlightProbe.new(sim)
+	var matrix:=sim.owned(68)
+	sim.select_unit(matrix)
+	check(sim.order(Vector2(230,260)) and not sim.order(Vector2(230,260)),"duel Matrix has a local cooldown")
+	for kind in [68,69]:
+		var station:=sim.spawn(kind,0,Vector2(80,200),"")
+		var origin:=station.pos+Vector2(23,-47)
+		probe.launch_station_charge(station,origin+Vector2(140,0))
+		var shot:=probe.repairs[0]
+		check(shot.model==kind+48 and shot.pos==origin and shot.speed==3 and shot.sprite().size==Vector2(46,46),"CD station launch %d"%kind)
+		var tick:=0
+		while tick<80 and not probe.repairs.is_empty():
+			tick+=1
+			probe.draw=tick%5
+			probe.fly_repairs()
+		check(tick==15 and shot.pos==origin+Vector2(135,-3),"CD guided point arrival %d"%kind)
+		var fx:=probe.flashes[0]
+		check(fx.size==92 and fx.frame==1 and fx.row==fx.LARGE+(kind-66)*92,"station impact strip %d"%kind)
+		for i in 4: probe.advance_effects()
+		check(probe.flashes.is_empty(),"station impact ends after frame 4")
+	var texture:=load("res://assets/projectiles.png") as Texture2D
+	var bounds:=Rect2(Vector2.ZERO,texture.get_size())
+	var fits:=true
+	for model in Duel.Combat.IMPACT:
+		var s:=Duel.Combat.Shot.new()
+		s.model=model
+		var fx:=Duel.Combat.Flash.new(Duel.Combat.IMPACT[model],Vector2.ZERO)
+		fx.frame=fx.last
+		fits=fits and bounds.encloses(fx.sprite())
+		for j in 20:
+			s.ticks=j
+			s.primary=j%16
+			fits=fits and bounds.encloses(s.sprite())
+	check(fits,"all projectile and impact strips fit the imported atlas")
+	var repair:=Duel.Combat.Shot.new()
+	repair.model=17
+	repair.primary=13
+	var sequence:=[]
+	for tick in range(1,7):
+		repair.ticks=tick
+		sequence.append(int(repair.sprite().position.x/23))
+	check(sequence==[1,2,0,1,2,0] and not repair.mirrored(),"Tech Repair rotates through three frames")
+	repair.model=117
+	check(repair.mirrored() and repair.sprite().position.x==3*46,"Controller mirrors sector 13")
+
 func test_targets():
 	var d:=Duel.new(4)
 	d.sim.rng.seed=123
@@ -105,6 +153,7 @@ func test_targets():
 func _initialize():
 	test_targets()
 	test_guidance()
+	test_charges()
 	var demo:=Duel.new()
 	demo.sim.rng.seed=1234
 	var b:=demo.opponent
