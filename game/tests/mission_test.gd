@@ -407,6 +407,52 @@ func test_station_timing():
 			synced=synced and portal.station_frame==steps%8 and bomb.station_frame==steps%3
 		check(synced,"Teleportal 400 ms and Bomb 150 ms at %d FPS"%fps)
 
+func test_ship_heads():
+	var sim:=Mission.new()
+	var view:=preload("res://scripts/sector.gd").new()
+	view.sim=sim
+	var atlas:=Rect2(Vector2.ZERO,view.swivels.get_size())
+	var valid:=true
+	for kind in [0,1,2,3,4,5,13,14,15,16,66]:
+		for owner in 4:
+			var u:=sim.spawn(kind,owner,Vector2(359,240),"head")
+			valid=valid and u.has_head and view.sheet_for(u)==view.swivels
+			for i in 16:
+				u.heading=i*PI/8
+				u.head_dir=15-i
+				var hull:=view.art(u)
+				var head:=view.head_art(hull,u.head_dir)
+				valid=valid and atlas.encloses(hull) and atlas.encloses(head)
+				valid=valid and hull.position.x==(0 if kind==66 else i*46)
+				valid=valid and head.position==Vector2(46*(15-i),hull.end.y)
+			sim.units.erase(u)
+	check(valid and not sim.explorers[0].has_head,"independent hull and head frames for all four owners")
+	view.free()
+	var battle=sim.battle
+	var laser:=sim.find_type(16)
+	sim.units.assign([laser])
+	battle.idle_rng.seed=1234
+	var rotated:=false
+	for tick in 1000:
+		battle.update()
+		if laser.head_dir!=0: rotated=true
+	check(rotated and laser.heading==0,"Point Laser scans without moving its hull")
+	for kind in [0,5,14,15]:
+		sim.units.clear()
+		var u:=sim.spawn(kind,0,Vector2(359,240),"head")
+		var v:=sim.spawn(57,1,u.pos+Vector2.RIGHT*120,"target")
+		u.readiness=10
+		u.heading=PI
+		battle.shots.clear()
+		battle.targets[u]=v
+		battle.update()
+		if kind in [0,5]:
+			check(u.head_dir==1 and battle.shots.is_empty(),"head turns before firing %d"%kind)
+			for tick in 3: battle.update()
+		check(u.heading==PI and not battle.shots.is_empty(),"fires sideways without turning hull %d"%kind)
+		if kind in [14,15] and not battle.shots.is_empty():
+			check(u.head_dir==battle.sector(battle.shots[0].endpoint-u.pos),"head follows shot %d"%kind)
+
 func test_idle_turrets():
 	var sim:=Mission.new()
 	var base:=sim.find_type(53)
@@ -720,6 +766,7 @@ func _initialize():
 	test_blockade()
 	test_station_animation()
 	test_station_timing()
+	test_ship_heads()
 	test_idle_turrets()
 	test_clock()
 	test_systems()

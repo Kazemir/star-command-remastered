@@ -111,12 +111,34 @@ def terran_sheet():
             pixels.append(line.ljust(414,b'\0'))
     write_atlas("terran.png",pixels,(CD/'palette.rgb').read_bytes())
 
+def swivel_sheet():
+    # CD 0x942B draws a 46x23 overlay independently of the hull.
+    banks = [(CD/f'cd/STARCOM/DATA/SHIPS{i}.HRM').read_bytes() for i in range(4)]
+    pixels = []
+    for index,kind in enumerate([0,1,2,3,4,5,13,14,15,16,66]):
+        height = 92 if kind==66 else 46
+        level['sprites'][str(kind)] = [len(pixels),height,height]
+        hull = 1488 if kind==66 else (0 if kind<6 else 310) + (kind%11)*36
+        for raw in banks:
+            for start,h in [(hull,height),(1144+index*18,23)]:
+                for y in reversed(range(h)):
+                    line = bytearray()
+                    for direction in range(16):
+                        frame = 0 if h==92 else min(direction,16-direction)
+                        offset = start*529+(frame*h+y)*46
+                        row = raw[offset:offset+46]
+                        line.extend(row[::-1] if direction>8 else row)
+                        if h==92:
+                            line.extend(row[::-1])
+                            break
+                    pixels.append(line.ljust(16*46,b'\0'))
+    write_atlas("swivels.png",pixels,(CD/'palette.rgb').read_bytes())
+
 def patrol_sheet():
     # Nine directions, mirrored horizontally by sector.gd.
     pixels = []
-    for owner, start, size in [(2,310+3*36,46),(2,310+4*36,46),
-                               (2,570,23),(2,579,23),(3,848,23),(3,857,23),
-                               (2,180,46),(2,292,23),(2,301,23),(0,0,46)]:
+    for owner, start, size in [(2,570,23),(2,579,23),(3,848,23),(3,857,23),
+                               (2,292,23),(2,301,23)]:
         raw = (CD/f'cd/STARCOM/DATA/SHIPS{owner}.HRM').read_bytes()
         for row in reversed(range(size)):
             line = bytearray(9*46)
@@ -168,6 +190,7 @@ def station_sheet():
 
 production_sheet()
 station_sheet()
+swivel_sheet()
 terran_sheet()
 (OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 combat_sheet()

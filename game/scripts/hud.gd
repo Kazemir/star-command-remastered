@@ -164,7 +164,9 @@ func minimap(y:float):
 func draw_portrait(unit, box:Rect2):
 	var src:Rect2 = app.sector.art(unit)
 	var size := src.size * minf(box.size.x/src.size.x,box.size.y/src.size.y)
-	draw_texture_rect_region(app.sector.sheet_for(unit),Rect2(box.get_center()-size/2,size),src)
+	var dest:=Rect2(box.get_center()-size/2,size)
+	draw_texture_rect_region(app.sector.sheet_for(unit),dest,src)
+	app.sector.draw_head(self,unit.kind,unit.head_dir,src,dest)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
 const SYSTEMS := ["Щит","Двигатель","Технологии","Управление"]
@@ -423,15 +425,18 @@ func preview(y:float):
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
 	var sheet:Texture2D=app.sector.atlas
 	var kind:int=Sim.PRODUCTS[id]
+	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
 	if kind in [65,69]: sheet=app.sector.terran
 	if kind==70 or kind in Sim.STATION_FRAMES:
 		sheet=app.sector.stations
 		if kind in Sim.STATION_FRAMES:
 			src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])
+	var hull:=src
 	var clip:=rect.intersection(bounds)
 	src.position+=(clip.position-rect.position)/app.zoom
 	src.size=clip.size/app.zoom
 	draw_texture_rect_region(sheet,clip,src,Color(col,.8))
+	app.sector.draw_head(self,kind,0,hull,rect,bounds,Color(col,.8))
 	draw_rect(clip,Color(col,.12))
 	draw_rect(clip,col,false,2)
 	var tip:=Rect2((bounds.size.x-550)/2,y-54,550,38)

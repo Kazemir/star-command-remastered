@@ -204,6 +204,10 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,row:int):
 	s.direction=delta/maxf(distance,1.0)
 	s.remaining=floori(distance/s.speed)
 	if u.kind==DRIVER: u.heading=sector(delta)*PI/8
+	# CD 0xE578 / 0xE6C4: the Nomad head takes the actual shot direction.
+	if u.kind in [14,15]:
+		u.head_dir=sector(delta)
+		u.head_goal=u.head_dir
 	shots.append(s)
 
 # CD 0xE6E8. Each tick affects only the first eligible object.
@@ -415,6 +419,15 @@ func idle_turret(u:Sim.Unit):
 	elif idle_rng.randi()%100==0:
 		u.turret_goal=idle_rng.randi()%16
 
+# CD 0xBD99: the head has its own direction and goal, independent of the hull.
+func turn_head(u:Sim.Unit,goal:=-1):
+	if goal>=0: u.head_goal=goal
+	var diff:=posmod(u.head_goal-u.head_dir,16)
+	if diff!=0:
+		u.head_dir=posmod(u.head_dir+(1 if diff<=8 else -1),16)
+	elif goal<0 and idle_rng.randi()%100==0:
+		u.head_goal=idle_rng.randi()%16
+
 func update():
 	beams.clear()
 	for f in flashes:
@@ -423,9 +436,11 @@ func update():
 	for u in sim.units:
 		if not u.alive: continue
 		if u.kind==LASER:
+			turn_head(u)
 			intercept(u)
 			continue
 		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER,40]:
+			if u.has_head: turn_head(u)
 			if u.is_turret: idle_turret(u)
 			continue
 		if cooling.has(u):
@@ -444,6 +459,7 @@ func update():
 			sortie(u,v)
 			continue
 		if not v:
+			if u.has_head: turn_head(u)
 			if u.is_turret: idle_turret(u)
 			continue
 		if u.is_turret: u.turret_goal=-1
@@ -451,10 +467,17 @@ func update():
 			fire_driver(u,v)
 			continue
 		var goal:=sector(v.pos-u.pos)
-		if u.course.is_empty(): u.turn_to(goal)
-		if posmod(roundi(u.heading*8/PI),16)==goal:
-			if u.kind in FIXED: fire_driver(u,v)
-			else: launch(u,v)
+		if u.has_head:
+			if u.kind in [14,15]:
+				turn_head(u,u.head_goal)
+			else:
+				turn_head(u,goal)
+				if u.head_dir!=goal: continue
+		else:
+			if u.course.is_empty(): u.turn_to(goal)
+			if posmod(roundi(u.heading*8/PI),16)!=goal: continue
+		if u.kind in FIXED: fire_driver(u,v)
+		else: launch(u,v)
 	fly_fighters()
 	fly()
 

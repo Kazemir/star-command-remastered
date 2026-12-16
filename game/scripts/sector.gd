@@ -8,6 +8,7 @@ var effects: Texture2D
 var atlas: Texture2D
 const TERRAN_STRIPS:=[34,35,36,37,38,42,43]
 var terran:=preload("res://assets/terran.png")
+var swivels:=preload("res://assets/swivels.png")
 var turrets:=preload("res://assets/turrets.png")
 var stations:=preload("res://assets/stations.png")
 
@@ -16,10 +17,10 @@ func sheet_for(u:Sim.Unit) -> Texture2D:
 	if u.kind in TERRAN_STRIPS or u.kind in [40,65,69]: return terran
 	if u.is_turret: return turrets
 	if u.kind==Sim.PACK: return solinite
-	if u.kind==0: return patrol
+	if u.has_head: return swivels
 	return atlas
 
-const PATROL_ROWS:={14:0,15:46,20:92,21:115,31:138,32:161,5:184,9:230,10:253,0:276}
+const PATROL_ROWS:={20:0,21:23,31:46,32:69,9:92,10:115}
 var patrol:=preload("res://assets/patrol.png")
 var minerals: Texture2D
 var solinite: Texture2D
@@ -85,6 +86,10 @@ func make_grid():
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
+	if u.has_head:
+		region.position.y+=u.owner*(region.size.y+23)
+		if u.kind!=66: region.position.x=46*posmod(roundi(u.heading*8/PI),16)
+		return region
 	if u.kind in Sim.STATION_FRAMES:
 		region.position+=Vector2(u.station_frame*46,u.owner*4*46)
 		return region
@@ -95,13 +100,29 @@ func art(u:Sim.Unit) -> Rect2:
 		Sim.PACK:
 			var frame:=(absi(hash(u.pos))%48+int(sim.time*10)*2)%16
 			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
-		0: region.position.y=PATROL_ROWS[0]
 		6:
 			region.position.x = region.size.x*sim.bay_frame
 		33,34,35,36,37,38,42,43:
 			var frame := roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
 			region.position.x = region.size.x*frame
 	return region
+
+func head_art(hull:Rect2,direction:int) -> Rect2:
+	return Rect2(46*direction,hull.end.y,46,23)
+
+func draw_head(canvas:CanvasItem,kind:int,direction:int,hull:Rect2,dest:Rect2,
+		clip:=Rect2(),tint:=Color.WHITE):
+	if kind not in Sim.HEAD_OFFSETS: return
+	var scale_xy:=dest.size/hull.size
+	var src:=head_art(hull,direction)
+	var rect:=Rect2(dest.position+Sim.HEAD_OFFSETS[kind]*scale_xy,src.size*scale_xy)
+	if clip.has_area():
+		var visible_rect:=rect.intersection(clip)
+		if not visible_rect.has_area(): return
+		src.position+=(visible_rect.position-rect.position)/scale_xy
+		src.size=visible_rect.size/scale_xy
+		rect=visible_rect
+	canvas.draw_texture_rect_region(swivels,rect,src,tint)
 
 func halo(p:Vector2, radius:float, color:Color, intensity:float):
 	draw_texture_rect(glow,Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(color,intensity))
@@ -118,6 +139,7 @@ func draw_unit(u:Sim.Unit):
 	var flip := (u.kind==33 or u.kind in TERRAN_STRIPS or u.kind in PATROL_ROWS) and wrapf(u.heading,-PI,PI)<0
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
 	draw_texture_rect_region(sheet,dest,tile)
+	draw_head(self,u.kind,u.head_dir,tile,dest)
 	draw_set_transform(Vector2.ZERO)
 	# The original sweep always travels left to right, regardless of heading.
 	var fx:=sim.academy_frame(u)

@@ -1,6 +1,10 @@
 extends RefCounted
 
 const PACK:=44
+# CD 0x942B, relative to the upper left of the hull.
+const HEAD_OFFSETS:={0:Vector2(0,2),1:Vector2.ZERO,2:Vector2(0,4),3:Vector2.ZERO,
+	4:Vector2.ZERO,5:Vector2(0,5),13:Vector2.ZERO,14:Vector2.ZERO,15:Vector2.ZERO,
+	16:Vector2.ZERO,66:Vector2(24,0)}
 const STATION_FRAMES:={54:8,55:3,56:3,57:3}
 const SCOUTS:=[0,11,22,33]
 const CELL := 24
@@ -32,6 +36,10 @@ class Unit extends "res://scripts/ship_state.gd":
 			return bounds.merge(Rect2(course[0]-frame.size/2,frame.size))
 	var heading := 0.0
 	var turret_goal:=-1
+	var head_dir:=0
+	var head_goal:=0
+	var has_head:bool:
+		get: return kind in HEAD_OFFSETS
 	var station_frame:=0
 	var is_turret:bool:
 		get: return kind>=50 and kind<=53
@@ -132,7 +140,6 @@ func _init():
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
-	data.sprites["0"]=[0,46,46]
 	nav.region = Rect2i(Vector2i.ZERO, GRID)
 	nav.cell_size = Vector2.ONE * CELL
 	# A 46x46 ship spans two cells. Keep route endpoints on the same
