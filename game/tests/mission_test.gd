@@ -22,7 +22,7 @@ func run_for(seconds:float):
 				for x in range(first.x,last.x+1):
 					if Vector2i(x,y) in m.terrain_solid: clipped=true
 			for station in m.units:
-				if station.kind>=50 and hull.intersects(station.bounds): clipped=true
+				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
 				if station.mobile and station!=ship and hull.intersects(station.bounds): clipped=true
 
 func test_group():
@@ -95,9 +95,10 @@ func test_harvest():
 		sim.mother.pos+=Vector2(0,-24)
 		for i in 240: sim.tick(1.0/60)
 		check(sim.cargo==0 and sim.stock[code]==before+Mission.amount(code,point) and sim.bay_frame==0,"delivery %d follows mothership"%code)
-	sim.resources[sim.mother.pos+Vector2(24,0)]=107
+	var pack:=sim.find_type(Mission.PACK)
+	sim.mother.pos=pack.pos+Vector2.LEFT*72
 	for i in 240: sim.tick(1.0/60)
-	check(sim.sample==Vector2.ZERO and sim.resources.size()==1,"shuttle ignores intact packs")
+	check(sim.sample==Vector2.ZERO and pack.alive and sim.resources.is_empty(),"shuttle ignores intact packs")
 
 func test_academy():
 	var sim:=Mission.new()
@@ -409,6 +410,44 @@ func test_production():
 	sim.production=15
 	check(sim.build(1) and sim.last_built.mobile and sim.last_built.kind==0,"XPLR production")
 
+func test_solinite():
+	var sim:=Mission.new()
+	var scout:=sim.explorers[0]
+	var pack:=sim.point_unit(Vector2(65*24+23,21*24),0)
+	var other:=sim.point_unit(Vector2(64*24+23,23*24),0)
+	var cell:=sim.cell_at(pack.pos)
+	scout.pos=pack.pos+Vector2.LEFT*120
+	sim.rng.seed=1234
+	sim.tick(4)
+	check(pack.hp[0]==100 and not sim.battle.targets.has(scout) and not sim.order(pack.pos),"pack needs explicit scout order")
+	sim.select_unit(scout)
+	check(sim.order(pack.pos),"order solinite attack")
+	sim.tick(.05)
+	check(pack.hp[0]==100 and sim.packs==0,"proximity never cracks solinite")
+	var hits:=0
+	var saw_flight:=false
+	var previous:=100
+	for i in 400:
+		sim.tick(Mission.STEP_DT)
+		if not sim.battle.shots.is_empty() and pack.hp[0]==100: saw_flight=true
+		if pack.hp[0]==previous: continue
+		hits+=1
+		if hits<=3:
+			check(previous-pack.hp[0] in [26,27] and sim.nav.is_point_solid(cell),"pack resists hit %d"%hits)
+		previous=pack.hp[0]
+		if not pack.alive: break
+	check(saw_flight and hits==4 and scout.xp==4 and not pack.alive,"four guided hits and combat credit")
+	check(sim.packs==1 and sim.fragments.size()==15 and other.hp[0]==100 and pack not in sim.units,"only targeted pack bursts")
+	check(not sim.nav.is_point_solid(cell),"pack destruction releases its cells")
+	sim.tick(4)
+	check(other.hp[0]==100 and not sim.battle.pursuit.has(scout),"no retarget to next pack")
+	sim.select_unit(sim.mother)
+	sim.select_unit(scout,true)
+	check(sim.order(other.pos) and sim.mother.course.is_empty() and sim.battle.pursuit.get(scout)==other,"mixed selection sends only scouts")
+	sim.halt()
+	sim.tick(4)
+	check(other.hp[0]==100,"halt cancels solinite fire")
+
 func _initialize():
 	test_production()
 	test_effects()
@@ -421,7 +460,7 @@ func _initialize():
 	test_paths()
 	test_group()
 	test_harvest()
-	check(m.units.size()==46 and m.resources.size()==140 and m.explorers.size()==4,"load BASIC")
+	check(m.units.size()==48 and m.resources.size()==138 and m.explorers.size()==4,"load BASIC")
 	# Subtract the DOS camera origin to compare with the 640x480 reference.
 	var camera:=Vector2(129,142)
 	check(m.mother.bounds==Rect2(camera+Vector2(351,171),Vector2(46,46)),"DOS mothership")
@@ -447,14 +486,6 @@ func _initialize():
 	check(clear,"scouts stop clear of buildings and one another")
 	check(m.best_level()==4 and m.crystals>=3 and m.terran.treaty,"1 / research, mining and training")
 	check(not clipped,"movement around Academy")
-	var sim:=Mission.new()
-	var scout:=sim.explorers[0]
-	var pack:=Vector2(65*24+23,21*24)
-	scout.pos=pack+Vector2.LEFT*72
-	sim.select_unit(scout)
-	sim.tick(0.05)
-	check(sim.packs==0 and sim.order(pack),"pack requires explicit order")
-	sim.tick(0.05)
-	check(sim.packs==1 and sim.fragments.size()==15 and Mission.amount(106,pack)==3 and not sim.resources.has(pack),"only targeted pack opens")
+	test_solinite()
 	print("Mission test failures: ", failures)
 	quit(failures)

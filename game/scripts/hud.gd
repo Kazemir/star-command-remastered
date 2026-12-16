@@ -154,6 +154,7 @@ func minimap(y:float):
 	panel(mini.grow(3),BG,LINE)
 	draw_texture_rect(app.sector.mini,mini,false)
 	for u in sim.units:
+		if u.kind==Sim.PACK: continue
 		var p := mini.position+mini.size*u.pos/Sim.WORLD
 		draw_circle(p,2.2 if u.owner==0 else 1.4,CYAN if u.owner==0 else Color("eb937c"))
 
@@ -212,6 +213,12 @@ func selected_panel(y:float):
 			draw_portrait(unit,Rect2(368+i*56,y+86,37,37))
 			if unit.threshold>0:
 				text(RANKS[unit.level-1],Vector2(403+i*56,y+129),12,AMBER,true)
+		return
+	if u.kind==Sim.PACK:
+		text(title,Vector2(368,y+40),19,WHITE,true)
+		text("Прочность   %d / %d"%[u.hp[0],u.maximum[0]],Vector2(368,y+75),15,AMBER,true)
+		meter(Vector2(368,y+85),280,float(u.hp[0])/u.maximum[0],AMBER)
+		text("ПКМ — атаковать разведчиками",Vector2(368,y+124),15,DIM)
 		return
 	var status:="На позиции" if u.mobile else "Станция"
 	if u.owner!=0: status="Другая фракция"
@@ -440,6 +447,10 @@ func dialog(sz:Vector2):
 	panel(b,CYAN.lightened(.2) if b.has_point(mouse) else CYAN)
 	center("Выйти" if done else "Продолжить",b,17,BG,true)
 
+func draw_marquee(area:Rect2):
+	# A single physical pixel, even at fractional viewport scales.
+	draw_rect(area,Color("ff0065"),false,-1.0)
+
 func _draw():
 	if not app: return
 	buttons.clear()
@@ -454,8 +465,8 @@ func _draw():
 	selected_panel(y)
 	commands(sz.x,y)
 	if app.dragging:
-		draw_rect(app.box(),Color("00ff30"),false,1.0)
-	if (left>0 or app.sector.hover) and not sim.finished and not app.paused and app.placing<0 and mouse.y<y:
+		draw_marquee(app.box())
+	if (left>0 or app.sector.hover) and not app.dragging and not sim.finished and not app.paused and app.placing<0 and mouse.y<y:
 		var s:= msg if left>0 else str(app.sector.hover.title)
 		var w:=regular.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36
 		var area:=Rect2((sz.x-w)/2,y-54,w,38)

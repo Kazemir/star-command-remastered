@@ -1,5 +1,7 @@
 extends RefCounted
 
+const PACK:=44
+const SCOUTS:=[0,11,22,33]
 const CELL := 24
 const GRID := Vector2i(160,120)
 const WORLD := Vector2(GRID) * CELL
@@ -72,7 +74,6 @@ var finished:bool:
 	get: return (mother!=null and not mother.alive)
 var academy: Unit
 var resources := {}
-var pack_orders := {}
 var time := 0.0
 const Research = preload("research.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
@@ -128,9 +129,14 @@ func _init():
 	nav.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	nav.update()
 	for xy in data.blocked: terrain_solid[Vector2i(xy[0],xy[1])] = true
+	# BASIC marker 107 spawns a destructible type 44 object (CD 0x2899A).
+	data.sprites[str(PACK)]=[0,46,46]
 	for r in data.resources:
-		var offset := nav.offset if r[2]==107 else Vector2(12,12)
-		resources[Vector2(r[0],r[1])*CELL+offset] = int(r[2])
+		var pos:=Vector2(r[0],r[1])*CELL
+		if int(r[2])==107:
+			spawn(PACK,-1,pos+nav.offset,"Скопление солинита")
+		else:
+			resources[pos+Vector2(12,12)]=int(r[2])
 	for o in data.objects:
 		var u := spawn(int(o.type), int(o.owner), Vector2(o.x,o.y)*CELL, o.name, o.raw)
 		# DOS anchors the left edge at the column and the bottom at row*24+23.
@@ -165,9 +171,7 @@ func rebuild_paths():
 	for c:Vector2i in terrain_solid:
 		nav.fill_solid_region(Rect2i(c.x-1,c.y,2,2).intersection(nav.region))
 	for u in units:
-		if u.kind>=50: block_rect(u.bounds)
-	for p:Vector2 in resources:
-		if resources[p]==107: block_rect(Rect2(p-SHIP/2,SHIP))
+		if u.kind>=50 or u.kind==PACK: block_rect(u.bounds)
 	regions.clear()
 	pursuit_grids.clear()
 
@@ -185,9 +189,7 @@ func pursuit_grid(size:Vector2) -> AStarGrid2D:
 	for c:Vector2i in terrain_solid:
 		grid.fill_solid_region(Rect2i(c-span+Vector2i.ONE,span).intersection(grid.region))
 	for u in units:
-		if u.kind>=50: mask_hull(grid,size,u.bounds)
-	for p:Vector2 in resources:
-		if resources[p]==107: mask_hull(grid,size,Rect2(p-SHIP/2,SHIP))
+		if u.kind>=50 or u.kind==PACK: mask_hull(grid,size,u.bounds)
 	pursuit_grids[size]=grid
 	return grid
 
@@ -293,7 +295,6 @@ func group(scouts:bool):
 
 func halt():
 	for u in selected:
-		pack_orders.erase(u)
 		if battle: battle.forget(u)
 		u.course.clear()
 		u.moving=false
@@ -328,22 +329,35 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 		notice.emit("Выбери корабль или группу разведчиков")
 		return false
 	var enemy:=point_unit(point,0) if battle else null
-	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and selected[0].kind in [0,33]
-	if attack and not battle.can_target(selected[0],enemy):
+	var group_units:=selected
+	if enemy and enemy.kind==PACK:
+		# A mixed box selection may include the unarmed flagship.
+		group_units=selected.filter(func(u): return u.kind in SCOUTS)
+		if group_units.is_empty():
+			notice.emit("Для раскола солинита выбери разведчика")
+			return false
+	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and group_units[0].kind in SCOUTS
+	if attack and not battle.can_target(group_units[0],enemy):
 		notice.emit("Разведчики не могут атаковать эту цель")
 		return false
-	if attack: point=enemy.pos
-	if not route(selected,point,convoy,destinations,true): return false
-	if battle:
-		for u in selected:
-			pack_orders.erase(u)
-			if not attack and u.kind in [0,33]:
-				for p:Vector2 in resources:
-					if resources[p]==107 and Rect2(p-SHIP/2,SHIP).has_point(point):
-						pack_orders[u]=p
-						break
-			if attack: battle.focus(u,enemy)
-			else: battle.forget(u)
+	if not attack:
+		if not route(group_units,point,convoy,destinations,true): return false
+		for u in group_units: battle.forget(u)
+		return true
+	# Keep ships already in range on their current cell. Otherwise the first
+	# movement tick reserves a new cell before combat can stop them.
+	var approach:Array[Unit]=[]
+	for u in group_units:
+		if battle.in_range(u,enemy):
+			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+		else: approach.append(u)
+	if not approach.is_empty() and not route(approach,enemy.pos,convoy,destinations):
+		if approach.size()==group_units.size():
+			notice.emit("Нет прохода для корабля.")
+			return false
+	for u in group_units: battle.focus(u,enemy)
+	pulse.emit(enemy.pos,Color("65ffe1"))
+	sound.emit(1)
 	return true
 
 func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false) -> bool:
@@ -556,8 +570,6 @@ func occupied(area:Rect2) -> bool:
 	for x in range(first.x,last.x+1):
 		for y in range(first.y,last.y+1):
 			if Vector2i(x,y) in terrain_solid: return true
-	for p:Vector2 in resources:
-		if resources[p]==107 and area.intersects(Rect2(p-SHIP/2,SHIP)): return true
 	for u in units:
 		if area.intersects(u.reserved): return true
 	return false
@@ -586,7 +598,6 @@ func transfer(portal:Unit,u:Unit) -> bool:
 		notice.emit("Нет места у телепорта")
 		return false
 	battle.forget(u)
-	pack_orders.erase(u)
 	u.course.clear()
 	u.moving=false
 	u.waiting=0
@@ -712,7 +723,11 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 	if source.gain_credit():
 		source.promoted_at=time
 		sound.emit(LEVEL_SOUND)
-	resolve_effect(victim,source.roll_effect(rng) if effect.is_empty() else effect,source.owner)
+	if effect.is_empty():
+		effect=source.roll_effect(rng)
+		# 0x15E7B: all four scout types add 25 to the rolled shield hit.
+		if victim.kind==PACK and source.kind in SCOUTS: effect[0]+=25
+	resolve_effect(victim,effect,source.owner)
 
 func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
 	if victim not in units or not victim.alive: return
@@ -723,12 +738,14 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
 	victim.moving=false
 	victim.waiting=0
 	victim.convoy=false
-	pack_orders.erase(victim)
 	selected.erase(victim)
 	explorers.erase(victim)
 	schools.erase(victim)
 	if not victim.alive:
 		units.erase(victim)
+		if victim.kind==PACK:
+			scatter(victim.pos)
+			packs+=1
 		if victim==mother:
 			flight=Flight.IDLE
 			selected.clear()
@@ -742,6 +759,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):
 func step_units():
 	for u in units:
 		u.turned=false
+		if u.kind==PACK: continue
 		if u.readiness<State.READY: u.recharge(rng.randi())
 		if u.navigating: move_ship(u)
 
@@ -763,18 +781,6 @@ func step_mission():
 		if finished: return
 	mine(STEP_DT)
 	train()
-	for u in pack_orders.keys():
-		var p:Vector2=pack_orders[u]
-		if resources.get(p)!=107:
-			pack_orders.erase(u)
-		elif u.pos.distance_to(p)<110:
-			pack_orders.erase(u)
-			resources.erase(p)
-			scatter(p)
-			packs+=1
-			rebuild_paths()
-			pulse.emit(p,Color("ff9c4b"))
-			sound.emit(3)
 
 func scatter(origin:Vector2):
 	# CD 0x14499 produces fifteen type-117 pickups per pack.
@@ -803,7 +809,7 @@ func mine(dt:float):
 			if flight_time<0 or mother.readiness<State.READY: return
 			var best:=float(8*CELL)
 			for p:Vector2 in resources:
-				if resources[p]==107 or p in fragments: continue
+				if p in fragments: continue
 				var d:=mother.pos.distance_to(p)
 				if d<best:
 					best=d

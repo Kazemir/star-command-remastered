@@ -10,6 +10,7 @@ var structures:=preload("res://assets/structures.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
 	if u.owner==0 and u.kind in [54,70]: return structures
+	if u.kind==Sim.PACK: return solinite
 	if u.kind==0: return patrol
 	return atlas
 
@@ -80,6 +81,9 @@ func make_grid():
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
 	match u.kind:
+		Sim.PACK:
+			var frame:=(absi(hash(u.pos))%48+int(sim.time*10)*2)%16
+			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
 		54:
 			if u.owner==0: region.position=Vector2(0,144)
 		0: region.position.y=PATROL_ROWS[0]
@@ -131,13 +135,9 @@ func draw_resources():
 	for p:Vector2 in sim.resources:
 		var code:int=sim.resources[p]
 		var phase:=absi(hash(p))%48
-		if code==107:
-			var frame:=(tick*2+phase)%16
-			draw_texture_rect_region(solinite,Rect2(p-Vector2(23,23),Sim.SHIP),Rect2(46*(frame%8),46*(frame/8),46,46))
-		else:
-			var pos:Vector2=sim.fragments.get(p,p)
-			var src:=mineral_frame(code,Sim.amount(code,p)-1,phase+tick*(2 if code==106 else 1))
-			draw_texture_rect_region(minerals,Rect2(pos-Vector2(12,12),src.size),src)
+		var pos:Vector2=sim.fragments.get(p,p)
+		var src:=mineral_frame(code,Sim.amount(code,p)-1,phase+tick*(2 if code==106 else 1))
+		draw_texture_rect_region(minerals,Rect2(pos-Vector2(12,12),src.size),src)
 
 func draw_shuttle():
 	var angle:=wrapf(sim.shuttle_angle+PI/2,-PI,PI)
@@ -159,7 +159,8 @@ func _draw():
 			var bar:=Rect2(u.bounds.position+Vector2(2,-5),Vector2(u.frame.size.x-4,3))
 			draw_rect(bar,Color("101728"))
 			bar.size.x*=float(u.hp[0])/maxi(1,u.maximum[0])
-			draw_rect(bar,Color("65ffe1") if u.owner==0 else Color("ff856f"))
+			var tint:=Color("65ffe1") if u.owner==0 else Color("ff856f")
+			draw_rect(bar,Color("ffc071") if u.kind==Sim.PACK else tint)
 	if sim.battle: sim.battle.draw_effects(self,effects,Vector2.ZERO,1.0)
 	if sim.flight in [Sim.Flight.OUTBOUND,Sim.Flight.RETURNING]: draw_shuttle()
 	for u in sim.selected: draw_selection(u.bounds)

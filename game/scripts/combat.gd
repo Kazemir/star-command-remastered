@@ -79,6 +79,7 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
+	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
 	if v.kind==32 and u.kind<44: return false
 	if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
 	return v.alive and (v.kind!=54 or v.owner==0) and (u.owner==0)!=(v.owner==0)
@@ -114,7 +115,8 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	var chase:Sim.Unit
 	var distance:=INF
 	for v in sim.units:
-		if not can_target(u,v): continue
+		# CD 0x1CADD: solinite needs an explicit target, never a scan.
+		if v.kind==Sim.PACK or not can_target(u,v): continue
 		if in_range(u,v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v

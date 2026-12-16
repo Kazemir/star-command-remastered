@@ -74,6 +74,21 @@ for off, hp in zip(fields, (30,10,10,25)):
 def hit():
     run(0x15c27,0x163bf,edi=world,ebp=impact)
 
+# BASIC marker 107 creates type 44. Verify both Explorer I damage rolls
+# against an intact pack in the actual CD contact procedure (0x15E94).
+initial = bytes(cpu.mem_read(ship,0x230))
+victim = bytes(cpu.mem_read(target,0x230))
+for draw in (0,1):
+    put(target+0xc,1,0,44)
+    for off, hp in zip(fields,rows[44*7][:4]):
+        put(target+off,hp,hp)
+    for count in range(1,5):
+        hit()
+        assert get(target+0x4c)==max(0,100-(26+draw)*count)
+        assert get(ship+0x188)==count
+    cpu.mem_write(ship,initial)
+    cpu.mem_write(target,victim)
+print('Solinite: Explorer I deals 26–27 per hit, 4 contacts')
 draw = 0
 put(impact+0x28,1000,1000)
 run(0x15c27,0x16833,edi=world,ebp=impact)

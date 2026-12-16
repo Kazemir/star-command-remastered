@@ -40,6 +40,24 @@ func click(p:Vector2,id:int=MOUSE_BUTTON_LEFT,shift:=false):
 		e.shift_pressed=shift
 		get_viewport().push_input(e,true)
 
+func drag_selection(start:Vector2,finish:Vector2,add:=false,snapshot:=""):
+	var e:=InputEventMouseButton.new()
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=true
+	e.position=start
+	e.shift_pressed=add
+	get_viewport().push_input(e,true)
+	var motion:=InputEventMouseMotion.new()
+	motion.position=finish
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	get_viewport().push_input(motion,true)
+	await step(0)
+	if snapshot: await snap(snapshot)
+	e.pressed=false
+	e.position=finish
+	get_viewport().push_input(e,true)
+	await step(0)
+
 func key(k:Key):
 	for down in [true,false]:
 		var e:=InputEventKey.new()
@@ -68,9 +86,9 @@ func check_sprites(m):
 	m.bay_frame=15
 	check(app.sector.art(m.mother).position.x==690,"delivery flash")
 	m.bay_frame=frame
-	var sheet:=Rect2(Vector2.ZERO,app.sector.atlas.get_size())
 	var valid:=true
 	for u in m.units:
+		var sheet:=Rect2(Vector2.ZERO,app.sector.sheet_for(u).get_size())
 		valid=valid and sheet.encloses(app.sector.art(u))
 	check(valid,"all starting sprites fit the sheet")
 
@@ -114,6 +132,10 @@ func run(scene):
 	await snap("duel")
 	click(app.duel_view.buttons["size"].get_center())
 	await step(0)
+	var panel=app.duel_view
+	await drag_selection(panel.origin+Vector2(155,190)*panel.scale_factor,panel.origin+Vector2(84,91)*panel.scale_factor)
+	check(panel.sim.selected.size()==2,"duel reverse box selects two scouts")
+	key(KEY_2)
 	key(KEY_SPACE)
 	var arena=app.duel_view.duel
 	arena.sim.rng.seed=123
@@ -149,6 +171,11 @@ func run(scene):
 	key(KEY_F2)
 	await step(0)
 	await snap("initial")
+	await drag_selection(app.project(Vector2(755,530)),app.project(Vector2(679,310)),false,"marquee")
+	check(m.selected.size()==3 and not app.dragging,"reverse box selects three scouts")
+	await drag_selection(app.project(Vector2(571,300)),app.project(Vector2(627,366)),true)
+	check(m.selected.size()==4 and m.mother not in m.selected,"Shift box adds fourth scout")
+	key(KEY_1)
 	await snap_dos_view()
 	await step(2)
 	await snap("shuttle")
@@ -221,4 +248,26 @@ func run(scene):
 	click(app.project(station.pos))
 	key(KEY_E)
 	check(station not in m.units,"decommission")
+	# Place four ships in the open corridor and drive the real mouse handlers.
+	var pack=m.point_unit(Vector2(1583,504),0)
+	app.focus=pack.pos+Vector2.LEFT*70
+	app.update_camera()
+	for i in 4:
+		var u=m.explorers[i]
+		u.pos=pack.pos+Vector2(-120+48*(i%2),-24+48*floori(i/2.0))
+		u.heading=PI/2
+		u.readiness=m.State.READY
+	await step(0)
+	click(app.project(pack.pos))
+	await step(0)
+	check(m.selected==[pack],"inspect intact solinite")
+	await drag_selection(app.project(pack.pos+Vector2(-150,-55)),app.project(pack.pos+Vector2(-42,55)))
+	check(m.selected.size()==4,"box selects four scouts at pack")
+	click(app.project(pack.pos),MOUSE_BUTTON_RIGHT)
+	m.tick(.3)
+	await step(0)
+	check(m.battle.shots.size()==4 and pack.hp[0]==100,"group launches at solinite before damage")
+	await snap("pack-flight")
+	await step(3)
+	check(m.packs==1 and not pack.alive,"one group volley cracks targeted pack")
 	app.quit_game(1 if failed else 0)

@@ -6,6 +6,12 @@ var duel:Duel
 var effects:Texture2D
 var origin:Vector2
 var scale_factor:float
+var selecting:=false
+var start_point:Vector2
+
+func marquee() -> Rect2:
+	var end:=mouse.clamp(origin,origin+Duel.FIELD*scale_factor)
+	return Rect2(start_point,end-start_point).abs()
 
 func open(parent):
 	setup(parent)
@@ -14,6 +20,7 @@ func open(parent):
 	reset(1)
 
 func reset(size:int, mobile_enemy:=false, support:=false):
+	selecting=false
 	duel=Duel.new(size,mobile_enemy,support)
 	sim=duel.sim
 	sim.sound.connect(app.play_sound)
@@ -43,7 +50,21 @@ func handle(e:InputEvent):
 			KEY_2: sim.group(true)
 			KEY_X: duel.halt()
 	if e is InputEventMouse: mouse=e.position
-	if not e is InputEventMouseButton or not e.pressed: return
+	if not e is InputEventMouseButton: return
+	if not e.pressed:
+		if e.button_index==MOUSE_BUTTON_LEFT and selecting:
+			selecting=false
+			var rect:=marquee()
+			if rect.size.length()>3:
+				sim.select_box(Rect2((rect.position-origin)/scale_factor,rect.size/scale_factor),e.shift_pressed)
+			else:
+				var u:=sim.point_unit((mouse-origin)/scale_factor,3)
+				if u and u.owner==0 and u.kind in [55,68]:
+					sim.select_unit(u)
+					if u.kind==55: duel.running=true
+				elif u and u.mobile: sim.select_unit(u,e.shift_pressed)
+				else: sim.group(true)
+		return
 	if e.button_index==MOUSE_BUTTON_LEFT:
 		var key:=button_at(mouse)
 		if key!="":
@@ -54,12 +75,8 @@ func handle(e:InputEvent):
 	if e.button_index==MOUSE_BUTTON_RIGHT:
 		duel.command(world)
 	elif e.button_index==MOUSE_BUTTON_LEFT:
-		var u:=sim.point_unit(world,3)
-		if u and u.owner==0 and u.kind in [55,68]:
-			sim.select_unit(u)
-			if u.kind==55: duel.running=true
-		elif u and u.mobile: sim.select_unit(u,e.shift_pressed)
-		else: sim.group(true)
+		start_point=mouse
+		selecting=true
 
 func control(key:String,label:String,box:Rect2,primary:=false):
 	buttons[key]=box
@@ -127,6 +144,7 @@ func _draw():
 	scale_factor=minf((sz.x-56)/Duel.FIELD.x,(y-98)/Duel.FIELD.y)
 	origin=Vector2(sz.x/2,(y+76)/2)-Duel.FIELD*scale_factor*.5
 	draw_field()
+	if selecting and marquee().size.length()>3: draw_marquee(marquee())
 	draw_rect(Rect2(0,0,sz.x,76),BG)
 	text("Учебный бой",Vector2(32,47),25,WHITE,true)
 	text("Попадания   %d"%duel.battle.contacts,Vector2(245,46),16,DIM)
@@ -135,7 +153,7 @@ func _draw():
 	control("exit","Esc    В BASIC",Rect2(sz.x-218,16,198,44))
 	draw_rect(Rect2(0,y,sz.x,148),BG)
 	if not sim.selected.is_empty(): draw_info(sim.selected[0],Vector2(34,y+44))
-	else: text("Флот потерян",Vector2(34,y+56),20,END,true)
+	else: text("Флот потерян" if sim.explorers.is_empty() else "Нет выделения",Vector2(34,y+56),20,END,true)
 	draw_info(duel.opponent,Vector2(sz.x-262,y+44))
 	var label:="Пробел    Начать бой" if sim.time==0 else ("Пробел    Пауза" if duel.running else "Пробел    Продолжить")
 	if duel.ended: label="Пробел    Новый бой"

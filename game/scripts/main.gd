@@ -125,7 +125,9 @@ func unproject(point:Vector2) -> Vector2:
 	return focus+(point-view_center())/zoom
 
 func box() -> Rect2:
-	return Rect2(press,pointer-press).abs()
+	var size:=get_viewport().get_visible_rect().size
+	var corner:=pointer.clamp(Vector2(0,Hud.TOP),size-Vector2(0,Hud.BASE))
+	return Rect2(press,corner-press).abs()
 
 func pan_map():
 	follow=null
@@ -248,14 +250,14 @@ func _input(e:InputEvent):
 			focus-=e.relative/zoom
 			follow=null
 			update_camera()
-		elif holding and pointer.distance_to(press)>6: dragging=true
+		elif holding and pointer.distance_to(press)>3: dragging=true
 	if not e is InputEventMouseButton: return
 	var id:int=e.button_index
 	if not e.pressed:
 		if id==MOUSE_BUTTON_MIDDLE: panning=false
 		if id==MOUSE_BUTTON_LEFT:
 			if holding:
-				if dragging:
+				if dragging or pointer.distance_to(press)>3:
 					sim.select_box(Rect2(unproject(box().position),box().size/zoom),e.shift_pressed)
 				else:
 					sim.select_unit(sim.point_unit(unproject(pointer),12/zoom),e.shift_pressed)
