@@ -17,7 +17,7 @@ var dragging := false
 var panning := false
 var map_drag := false
 var paused := false
-var muted := false
+var muted := true
 var zoom := 1.8
 var focus := Vector2(504,364)
 var sounds:Array[AudioStreamPlayer] = []
@@ -55,7 +55,6 @@ func _ready():
 	score.volume_db=-19
 	score.finished.connect(score.play)
 	add_child(score)
-	if DisplayServer.get_name()!="headless": score.play()
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — помощь")
@@ -179,6 +178,8 @@ func button(action:String):
 			muted=not muted
 			if muted:
 				for player in sounds: player.stop()
+			elif not score.playing and DisplayServer.get_name()!="headless":
+				score.play()
 			score.stream_paused=paused or muted
 		"0","1":
 			var scouts:=action=="1"
