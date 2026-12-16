@@ -75,6 +75,9 @@ func handle(e:InputEvent):
 	if e.button_index==MOUSE_BUTTON_RIGHT:
 		duel.command(world)
 	elif e.button_index==MOUSE_BUTTON_LEFT:
+		if e.ctrl_pressed or e.meta_pressed:
+			sim.destroy(sim.point_unit(world,0))
+			return
 		start_point=mouse
 		selecting=true
 

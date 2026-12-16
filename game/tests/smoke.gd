@@ -31,13 +31,14 @@ func snap_dos_view():
 	app.focus=old_focus
 	app.update_camera()
 
-func click(p:Vector2,id:int=MOUSE_BUTTON_LEFT,shift:=false):
+func click(p:Vector2,id:int=MOUSE_BUTTON_LEFT,shift:=false,ctrl:=false):
 	for down in [true,false]:
 		var e:=InputEventMouseButton.new()
 		e.pressed=down
 		e.position=p
 		e.button_index=id
 		e.shift_pressed=shift
+		e.ctrl_pressed=ctrl
 		get_viewport().push_input(e,true)
 
 func drag_selection(start:Vector2,finish:Vector2,add:=false,snapshot:=""):
@@ -123,6 +124,12 @@ func run(scene):
 	await get_tree().create_timer(.25).timeout
 	app.set_physics_process(false)
 	var m=app.sim
+	check(app.muted and not app.score.playing,"silent startup")
+	if OS.get_cmdline_user_args().has("--test-audio-toggle"):
+		key(KEY_M)
+		check(not app.muted and app.score.playing,"enable score")
+		key(KEY_M)
+		check(app.muted and app.score.stream_paused,"mute again")
 	check_sprites(m)
 	check_descriptions()
 	var before:float=m.time
@@ -247,6 +254,8 @@ func run(scene):
 	await step(0)
 	click(app.project(station.pos))
 	key(KEY_E)
+	check(station in m.units,"follow does not demolish")
+	click(app.project(station.pos),MOUSE_BUTTON_LEFT,false,true)
 	check(station not in m.units,"decommission")
 	# Place four ships in the open corridor and drive the real mouse handlers.
 	var pack=m.point_unit(Vector2(1583,504),0)

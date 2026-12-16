@@ -58,6 +58,21 @@ func test_group():
 	check(a.pos.x>b.pos.x and a.course.is_empty() and b.course.is_empty(),"opposing ships pass")
 	m=original
 
+func test_demolition():
+	var sim:=Mission.new()
+	var school:=sim.academy
+	var base:=sim.owned(73)
+	var enemy:=sim.units.filter(func(u): return u.kind>=50 and u.owner!=0).front() as Mission.Unit
+	for u in [sim.mother,sim.explorers[0],enemy,sim.find_type(44)]:
+		sim.destroy(u)
+		check(u in sim.units and u.alive,"protect non-building or foreign target %s"%u.kind)
+	sim.select_unit(school)
+	sim.destroy(school)
+	check(not school.alive and school not in sim.units and school not in sim.schools and sim.selected.is_empty(),"one click removes academy and stops training")
+	sim.destroy(base)
+	check(not base.alive and sim.owned(73)==null and sim.charge_period()==37,"remove unselected base and recalculate production")
+	check(sim.battle.flashes.size()==2 and sim.battle.flashes.back().destroyed,"demolition explosions")
+
 func test_paths():
 	var sim:=Mission.new()
 	var origin:=Vector2i(20,14)
@@ -449,6 +464,7 @@ func test_solinite():
 	check(other.hp[0]==100,"halt cancels solinite fire")
 
 func _initialize():
+	test_demolition()
 	test_production()
 	test_effects()
 	test_droids()

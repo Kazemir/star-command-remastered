@@ -233,6 +233,7 @@ func selected_panel(y:float):
 					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
 					break
 	elif u.kind==54: status="ПКМ по своему кораблю"
+	elif u.kind>=50: status="Ctrl + ЛКМ · Снести"
 	elif u==sim.mother and sim.sample!=Vector2.ZERO:
 		status="Возврат с грузом" if sim.cargo else "Сбор ресурсов"
 	if u.threshold>0:
@@ -259,9 +260,7 @@ func commands(w:float,y:float):
 		var active:=key=="0" and sim.selected==[sim.mother]
 		var col:=CYAN if active or a.has_point(mouse) else DIM
 		panel(a,Color("143238") if active else PANEL,col if a.has_point(mouse) else LINE)
-		var label:String=COMMANDS[key]
-		if key=="4" and sim.context_action()==Sim.Action.DISMANTLE: label="E   Демонтаж"
-		center(label,a,14,col,true)
+		center(COMMANDS[key],a,14,col,true)
 	production_panel(start,y+46,width)
 
 func production_panel(x:float,y:float,width:float):

@@ -495,25 +495,13 @@ func move_ship(u:Unit):
 		u.course.remove_at(0)
 		u.moving=false
 
+# CD 0x2DEF0: Ctrl-click on a friendly structure queues command 6.
+# 0x180E9 subtracts 200 from shields. No attack, XP or blast damage.
 func destroy(u:Unit):
-	if not u or u not in units or u.kind!=53 or u.owner!=0: return
-	u.hp[0]=0
+	if not u or u not in units or u.kind<50 or u.owner!=0 or not u.alive: return
+	resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
 	battle.forget(u)
-	pulse.emit(u.pos,Color("ff9450"))
-	units.erase(u)
-	selected.erase(u)
-	rebuild_paths()
-	sound.emit(3)
-
-enum Action { FOLLOW, DISMANTLE }
-
-func context_action() -> Action:
-	if selected.size()==1 and selected[0].owner==0 and selected[0].kind==53:
-		return Action.DISMANTLE
-	return Action.FOLLOW
-
-func activate():
-	if context_action()==Action.DISMANTLE: destroy(selected[0])
+	battle.hit_flash(u,u.pos)
 
 func owned(kind:int) -> Unit:
 	for u in units:

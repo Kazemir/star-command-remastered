@@ -190,8 +190,7 @@ func button(action:String):
 		"3": hud.hint_index=(hud.hint_index+1)%sim.data.hints.size()
 		"mission": hud.hint_index=-1
 		"4":
-			if sim.context_action()!=Sim.Action.FOLLOW: sim.activate()
-			elif sim.selected.is_empty(): hud.toast("Сначала выбери корабль")
+			if sim.selected.is_empty(): hud.toast("Сначала выбери объект")
 			else: center_selected()
 
 func center_selected():
@@ -291,15 +290,14 @@ func _input(e:InputEvent):
 			if placing>=0:
 				if sim.build(placing,point): placing=-1
 			elif e.ctrl_pressed or e.meta_pressed:
-				sim.destroy(sim.point_unit(point,14/zoom))
+				sim.destroy(sim.point_unit(point,0))
 			elif e.double_click and sim.point_unit(point,12/zoom) in sim.explorers:
 				sim.group(true)
 			else:
 				press=pointer
 				holding=true
 		MOUSE_BUTTON_RIGHT:
-			if e.ctrl_pressed: sim.destroy(sim.point_unit(point,14/zoom))
-			else: sim.order(point,e.shift_pressed)
+			sim.order(point,e.shift_pressed)
 
 func over_hud() -> bool:
 	return pointer.y<Hud.TOP or pointer.y>get_viewport().get_visible_rect().size.y-Hud.BASE or hud.card.has_point(pointer)
