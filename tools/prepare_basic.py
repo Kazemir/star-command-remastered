@@ -79,6 +79,9 @@ def combat_sheet():
                 pixels.append(line)
         return pixels
 
+    # CD 0x6E0 and 0x7B1, Teleportal (29) and Switcher (32).
+    write_atlas("transit.png", strips(269734,46,10,[0]) + strips(324750,46,10,[0]), palette)
+
     # CD 0x166C..0x1764, effects 118..121. The small pair follows
     # the large pair. Debris 59..88 has six strips per player colour.
     write_atlas("explosions.png", strips(1829792,64,14,range(2)), palette)

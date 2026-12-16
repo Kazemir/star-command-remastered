@@ -713,7 +713,7 @@ func switch_places(actor:Unit,other:Unit) -> bool:
 		battle.forget(u)
 		u.course.clear()
 		u.moving=false
-		pulse.emit(u.pos,Color("65ffe1"))
+	battle.show_swap(actor.bounds,other.bounds)
 	actor.pos=b.get_center()
 	other.pos=a.get_center()
 	if other.kind>=50: update_routes(other)
@@ -737,8 +737,9 @@ func transfer(portal:Unit,u:Unit) -> bool:
 		flight=Flight.IDLE
 		bay_frame=0
 		flight_time=0
+	var departure:=u.bounds
 	u.pos=dest
-	pulse.emit(dest,Color("65ffe1"))
+	battle.show_transfer(departure,u.bounds)
 	sound.emit(2)
 	return true
 

@@ -474,6 +474,42 @@ func test_carrier_wings():
 		battle.fly_fighters()
 		check(battle.fighters.is_empty(),"destroyed carrier clears wing %d"%kind)
 
+func test_transit():
+	var sim:=Mission.new()
+	var fx:Array=sim.battle.transits
+	var pulses:=[]
+	sim.pulse.connect(func(pos,_color): pulses.append(pos))
+	var portal:=sim.spawn(54,0,Vector2(623,216),"Teleportal")
+	var ship:=sim.explorers[0]
+	var departure:=ship.bounds
+	sim.select_unit(portal)
+	check(not sim.order(portal.pos) and fx.is_empty(),"no flash for invalid portal target")
+	check(sim.order(ship.pos) and fx.size()==1,"Teleportal creates one pair")
+	var arrival:=ship.bounds
+	check(fx[0].strip==0 and fx[0].frame==1 and fx[0].first==departure and fx[0].second==arrival,"Teleportal covers departure and arrival")
+	ship.pos+=Vector2(24,0)
+	for i in 3: sim.battle.advance_effects()
+	check(fx[0].frame==4 and fx[0].second==arrival,"transit stays at world coordinates")
+	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
+	var first:=switcher.bounds
+	var second:=sim.mother.bounds
+	sim.select_unit(switcher)
+	switcher.readiness=0
+	check(not sim.order(sim.mother.pos) and fx.size()==1,"no swap animation on cooldown")
+	switcher.readiness=10
+	check(sim.order(sim.mother.pos) and fx.size()==2,"swap and portal can overlap")
+	check(fx[1].strip==1 and fx[1].first==first and fx[1].second==second and pulses.is_empty(),"Switcher uses both original positions without generic pulses")
+	for i in 5: sim.battle.advance_effects()
+	check(fx[0].frame==9 and fx[1].frame==6,"independent transit clocks")
+	sim.battle.advance_effects()
+	check(fx.size()==1 and fx[0].strip==1,"portal expires after nine ticks")
+	for i in 3: sim.battle.advance_effects()
+	check(fx.is_empty(),"swap expires after nine ticks")
+	var droid:=Rect2(10,20,23,23)
+	var carrier:=Rect2(100,50,92,46)
+	sim.battle.show_swap(droid,carrier)
+	check(fx[0].first==Rect2(10,-3,46,46) and fx[0].second==Rect2(100,50,46,46),"native 46px effects anchored at lower left")
+
 func test_station_animation():
 	var sim:=Mission.new()
 	var view:=preload("res://scripts/sector.gd").new()
@@ -930,6 +966,7 @@ func _initialize():
 	test_defenders()
 	test_carrier_wings()
 	test_blockade()
+	test_transit()
 	test_station_animation()
 	test_station_timing()
 	test_ship_heads()

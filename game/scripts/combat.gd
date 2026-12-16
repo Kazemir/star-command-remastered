@@ -54,6 +54,26 @@ class Spark:
 	var frame:=0
 	var variant:int
 
+class Transit:
+	const ATLAS:=preload("res://assets/transit.png")
+	enum Strip { TELEPORTAL, SWITCHER }
+	var first:Rect2
+	var second:Rect2
+	var strip:Strip
+	# 0x1F5AF and 0x1F898 increment before drawing, then stop after frame 9.
+	var frame:=1
+
+	func _init(a:Rect2,b:Rect2,kind:Strip):
+		strip=kind
+		# DOS stores the lower-left corner. Keep both anchors even if a ship moves.
+		first=Rect2(Vector2(a.position.x,a.end.y-Sim.SHIP.y),Sim.SHIP)
+		second=Rect2(Vector2(b.position.x,b.end.y-Sim.SHIP.y),Sim.SHIP)
+
+	func draw(canvas:CanvasItem):
+		var src:=Rect2(Vector2(frame,strip)*Sim.SHIP,Sim.SHIP)
+		canvas.draw_texture_rect_region(ATLAS,first,src)
+		canvas.draw_texture_rect_region(ATLAS,second,src)
+
 class Flash:
 	var pos:Vector2
 	var age:=0.0
@@ -74,6 +94,7 @@ var effects_rng:=RandomNumberGenerator.new()
 var beams:Array[Beam]=[]
 var sparks:Array[Spark]=[]
 var flashes:Array[Flash]=[]
+var transits:Array[Transit]=[]
 var destruction:=preload("destruction.gd").new()
 var targets:Dictionary={}
 # Separate pointers in DOS: current firing target and destination (+4).
@@ -522,7 +543,16 @@ func turn_head(u:Sim.Unit,goal:=-1):
 	elif goal<0 and idle_rng.randi()%100==0:
 		u.head_goal=idle_rng.randi()%16
 
+func show_transfer(departure:Rect2,arrival:Rect2):
+	transits.append(Transit.new(departure,arrival,Transit.Strip.TELEPORTAL))
+
+func show_swap(actor:Rect2,other:Rect2):
+	transits.append(Transit.new(actor,other,Transit.Strip.SWITCHER))
+
 func advance_effects():
+	for i in range(transits.size()-1,-1,-1):
+		transits[i].frame+=1
+		if transits[i].frame>9: transits.remove_at(i)
 	destruction.advance()
 	advance_lasers()
 	for f in flashes:
@@ -663,6 +693,7 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 	for spark in sparks:
 		canvas.draw_texture_rect_region(SPARKS,Rect2(spark.pos-Vector2(11,11),Vector2(23,23)),
 				Rect2(spark.frame*23,spark.variant*23,23,23))
+	for transit in transits: transit.draw(canvas)
 	destruction.draw(canvas)
 	for fx in flashes:
 		var progress:=fx.age/0.2
