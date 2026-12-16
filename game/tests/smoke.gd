@@ -282,4 +282,46 @@ func run(scene):
 	await snap("pack-flight")
 	await step(3)
 	check(m.packs==1 and not pack.alive,"one group volley cracks targeted pack")
+	await terran_panel(m)
 	app.quit_game(1 if failed else 0)
+
+func terran_panel(m):
+	app.follow=null
+	app.focus=Vector2(510,360)
+	app.zoom=1.6
+	app.update_camera()
+	m.stock[106]=100
+	m.stock[103]=100
+	await step(0)
+	for id in [59,58,62]:
+		m.production=15
+		click(app.hud.buttons["make"+str(id)].get_center())
+		var spot:=Vector2.ZERO
+		for x in range(12,30):
+			if spot!=Vector2.ZERO: break
+			for y in range(12,20):
+				var point:=Vector2(23+24*x,24*y)
+				if m.site_issue(m.site(id,point)).is_empty():
+					spot=point
+					break
+		app.pointer=app.project(spot)
+		await step(0)
+		click(app.pointer)
+		check(app.placing==-1 and m.owned(m.PRODUCTS[id])!=null,"panel places "+str(id))
+	var fleet:Array=[]
+	for id in [50,51,52,53,54,55,60,61]:
+		m.production=15
+		click(app.hud.buttons["make"+str(id)].get_center())
+		check(app.placing==-1 and m.last_built.kind==m.PRODUCTS[id],"panel launches "+str(id))
+		fleet.append(m.last_built)
+	m.selected.assign(fleet)
+	await step(1)
+	m.production=15
+	app.hud.left=0
+	app.pointer=Vector2(200,120)
+	await step(0)
+	await snap("terran-fleet")
+	click(app.hud.buttons["make63"].get_center())
+	await step(0)
+	click(app.view_center())
+	check(app.placing==-1 and m.production==0 and m.battle.repairs.size()==1,"Controller orders a launch, not a second station")

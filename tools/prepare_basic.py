@@ -38,7 +38,6 @@ level = dict(terrain=terrain, blocked=[[x,y] for y,row in enumerate(terrain)
             for x,v in enumerate(row) if v not in walkable],
             objects=objects, initial=field['parameters'][0], costs=read('tables/COSTSTAT.json'),
             resources=resources, hints=hints, sprites=read('ships/basic-units.json'))
-(OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 # Every row is in file order, including Engine before Tech.
 units = read('tables/units.json')
 (OUT / 'traits.json').write_text(json.dumps(descriptions(units),ensure_ascii=False,separators=(',',':')),encoding='utf8')
@@ -93,6 +92,25 @@ def turret_sheet():
                 pixels.append(line)
     write_atlas("turrets.png", pixels, (CD/'palette.rgb').read_bytes())
 
+def terran_sheet():
+    raw = (CD/'cd/STARCOM/DATA/SHIPS0.HRM').read_bytes()
+    # Ship bank 4, carrier halves, two droid strips and station halves.
+    strips = [(34+i,902+i*36,46,46,9) for i in range(5)]
+    strips += [(40,1082,46,46,1),(42,1126,23,23,9),(43,1135,23,23,9),
+               (57,1450,23,46,1),(65,1484,23,92,1),(69,1560,46,92,1)]
+    pixels = []
+    for kind,block,w,h,count in strips:
+        level['sprites'][str(kind)] = [len(pixels),w*2 if count==1 else w,h]
+        for y in reversed(range(h)):
+            line = bytearray()
+            for i in range(count):
+                start = block*529 + (i*h+y)*w
+                line.extend(raw[start:start+w])
+            if count==1:
+                line.extend(line[::-1])
+            pixels.append(line.ljust(414,b'\0'))
+    write_atlas("terran.png",pixels,(CD/'palette.rgb').read_bytes())
+
 def patrol_sheet():
     # Nine directions, mirrored horizontally by sector.gd.
     pixels = []
@@ -135,13 +153,15 @@ def production_sheet():
     write_atlas("structures.png",pixels,(CD/'palette.rgb').read_bytes())
 
 production_sheet()
+terran_sheet()
+(OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 combat_sheet()
 turret_sheet()
 patrol_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
 assert len(missiles[115]) == 16
 (OUT/'blast.json').write_text(json.dumps(missiles[115]))
-for n in [5,7,8,16,17,18,19,20,21,30,31,32,33,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
+for n in [5,7,8,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,79,90,101,115,117]:
     copy(f'audio/fx-{n:03}.wav')
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:

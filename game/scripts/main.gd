@@ -45,7 +45,7 @@ func _ready():
 	hud.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
@@ -162,7 +162,7 @@ func button(action:String):
 		var problem:=sim.restriction(id)
 		placing=-1
 		if not problem.is_empty(): hud.toast(problem)
-		elif id%16==1: sim.build(id)
+		elif Sim.is_unit_order(id): sim.build(id)
 		else:
 			placing=id
 			hud.left=0

@@ -2,14 +2,14 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const EXPLORER:=33
-const PURSUERS:=[0,5,9,10,14,15,18,20,21,31,32,EXPLORER]
+const PURSUERS:=[0,5,9,10,14,15,18,20,21,31,32,EXPLORER,36,37,38,40,42,43]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
 const CARRIER:=18
 const OMNI:=56
-const FIXED:={5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
-const GUIDED:={0:11,9:28,EXPLORER:11,BASE:12,20:20,31:22}
+const FIXED:={36:32,38:34,43:38,5:27,10:29,14:3,15:18,21:21,32:23,DRIVER:17,52:24}
+const GUIDED:={37:33,42:37,0:11,9:28,EXPLORER:11,BASE:12,20:20,31:22}
 const INTERCEPT_SOUND:=19
 const HANGAR_SOUND:=26
 const HIT_SOUND:=13
@@ -81,6 +81,8 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
+	if u.kind in [34,35]: return v.alive and v!=u and u.owner==v.owner
+	if v.kind==57 and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
 	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
 	if v.kind==32 and u.kind<44: return false
 	if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
@@ -118,7 +120,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	var distance:=INF
 	for v in sim.units:
 		# CD 0x1CADD: solinite needs an explicit target, never a scan.
-		if v.kind==Sim.PACK or not can_target(u,v): continue
+		if v.kind==Sim.PACK or (v.kind==57 and v.owner==u.owner) or not can_target(u,v): continue
 		if in_range(u,v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
@@ -157,7 +159,7 @@ func follow(u:Sim.Unit):
 	if goal_cells.has(u):
 		var delta:Vector2i=(cell-goal_cells[u]).abs()
 		if not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
-	if u.kind not in [0,EXPLORER]:
+	if u.owner!=0 and u.kind not in [0,EXPLORER]:
 		if u.moving or u.repath_delay>0: return
 		if u.course.is_empty() and goal_cells.has(u) and sim.rng.randi()%30!=0: return
 		sim.pursue(u,v.pos)
@@ -265,8 +267,8 @@ func fly_fighters():
 		if maxf(d.x,d.y)<100 and f.primary==goal and f.cooldown==0:
 			fixed_shot(f.source,f.target,f.pos,12,207)
 			f.ammo-=1
-			f.cooldown=10 if omni else 3
-			sim.sound.emit(25 if omni else 20)
+			f.cooldown=10 if omni or f.source.kind==40 else 3
+			sim.sound.emit(35 if f.source.kind==40 else (25 if omni else 20))
 		active.append(f)
 	fighters=active
 
@@ -281,7 +283,10 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		s.row=0 if u.kind in [0,EXPLORER] else 23
 		s.primary=sector(v.pos-u.pos)
 		var offset:=4
-		if count==2:
+		# CD 0x1020E: ROC4 gains missiles at levels IV, VI and VII.
+		if u.kind==37:
+			offset=[4,2,-2][i] if i<count-1 else -4
+		elif count==2:
 			offset=(4 if i==0 else -4) if u.kind==BASE else (-4 if i==0 else 4)
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
@@ -333,6 +338,34 @@ func detonate(u:Sim.Unit) -> bool:
 	resolve_area(u.pos,40,u)
 	return true
 
+func repair_tech(u:Sim.Unit,v:Sim.Unit) -> bool:
+	if not in_range(u,v):
+		sim.notice.emit("Подведи Tech Repair ближе")
+		return false
+	if v.hp[Sim.State.System.TECH]>=v.maximum[Sim.State.System.TECH]:
+		sim.notice.emit("Технологии исправны")
+		return false
+	if not u.spend_charge():
+		sim.notice.emit("Tech Repair перезаряжается")
+		return false
+	var s:=Shot.new()
+	s.source=u
+	s.target=v
+	s.pos=u.pos
+	s.endpoint=v.pos
+	s.speed=u.stats[6]
+	repairs.append(s)
+	sim.sound.emit(30)
+	return true
+
+func controller(station:Sim.Unit,point:Vector2):
+	var s:=Shot.new()
+	s.source=station
+	s.pos=station.pos
+	s.endpoint=point
+	s.speed=station.stats[6]
+	repairs.append(s)
+
 func omni_repair(u:Sim.Unit,point:Vector2) -> bool:
 	if u.kind!=68 or u not in sim.units or not u.alive or sim.finished: return false
 	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point) or not u.spend_charge(): return false
@@ -351,9 +384,18 @@ func fly_repairs():
 		if not s.source.alive:
 			repairs.erase(s)
 			continue
+		if s.target:
+			if not can_target(s.source,s.target):
+				repairs.erase(s)
+				continue
+			s.endpoint=s.target.pos
 		s.pos=s.pos.move_toward(s.endpoint,s.speed*4)
 		if s.pos==s.endpoint:
-			resolve_area(s.pos,50,s.source,true)
+			if s.target:
+				sim.resolve_effect(s.target,s.source.roll_effect(sim.rng),s.source.owner)
+				sim.pulse.emit(s.pos,Color("65ffe1"))
+			else:
+				resolve_area(s.pos,50,s.source,s.source.kind==68)
 			repairs.erase(s)
 
 func hit_flash(v:Sim.Unit,point:Vector2):
@@ -383,7 +425,7 @@ func update():
 		if u.kind==LASER:
 			intercept(u)
 			continue
-		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER]:
+		if u.kind not in FIXED and u.kind not in GUIDED and u.kind not in [OMNI,CARRIER,40]:
 			if u.is_turret: idle_turret(u)
 			continue
 		if cooling.has(u):
@@ -398,7 +440,7 @@ func update():
 		var scan:=forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
-		if u.kind in [CARRIER,OMNI]:
+		if u.kind in [CARRIER,OMNI,40]:
 			sortie(u,v)
 			continue
 		if not v:
@@ -455,7 +497,7 @@ func fly():
 	for s in shots:
 		s.age+=Sim.STEP_DT
 		if s.age>6 or not s.source.alive: continue
-		if not s.fixed and (not s.target.alive or s.source.owner==s.target.owner): continue
+		if not s.fixed and not hostile(s.source,s.target): continue
 		if s.durability<=0: continue
 		if s.fixed:
 			if s.remaining>0:
@@ -464,7 +506,7 @@ func fly():
 				active.append(s)
 			else:
 				s.pos=s.endpoint
-				resolve_area(s.pos,5,s.source)
+				resolve_area(s.pos,45 if s.source.kind==36 else 5,s.source)
 			continue
 		if guide(s): resolve_area(s.pos,5,s.source)
 		else: active.append(s)
@@ -473,7 +515,7 @@ func fly():
 func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
 	for pool in [shots,fighters,repairs]:
 		for shot:Shot in pool:
-			if shot.source.kind==68:
+			if shot.source.kind in [34,68,69]:
 				canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 				canvas.draw_circle(shot.pos,9,Color("65ffe155"))
 				canvas.draw_circle(shot.pos,4,Color("adfff1"))

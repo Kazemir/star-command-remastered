@@ -233,6 +233,8 @@ func selected_panel(y:float):
 					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
 					break
 	elif u.kind==54: status="ПКМ по своему кораблю"
+	elif u.kind==34: status="ПКМ · Починить"
+	elif u.kind==35: status="ПКМ · Обменять"
 	elif u.kind>=50: status="Ctrl + ЛКМ · Снести"
 	elif u==sim.mother and sim.sample!=Vector2.ZERO:
 		status="Возврат с грузом" if sim.cargo else "Сбор ресурсов"
@@ -389,11 +391,19 @@ func build_card(id:int,anchor:Vector2):
 	draw_line(p+Vector2(0,39),p+Vector2(404,39),LINE)
 	var note:=sim.restriction(id)
 	var available:=note.is_empty()
-	if available: note="ЛКМ — заказать корабль" if slot==1 else "ЛКМ — выбрать место постройки"
+	if available:
+		if id==63: note="ЛКМ — выбрать цель Controller"
+		elif slot in [12,13]: note="ЛКМ — выпустить дроида из Droid HQ"
+		elif Sim.is_unit_order(id): note="ЛКМ — заказать корабль"
+		else: note="ЛКМ — выбрать место постройки"
 	text(note,p+Vector2(0,65),15,CYAN if available else AMBER,true)
 
 func preview(y:float):
 	var id:int=app.placing
+	if id==63:
+		draw_arc(mouse,50*app.zoom,0,TAU,64,AMBER,2)
+		center("Controller · ЛКМ — запуск    ПКМ — отмена",Rect2(0,y-54,get_viewport_rect().size.x,38),16,AMBER,true)
+		return
 	var area:=sim.site(id,app.unproject(mouse))
 	var problem:=sim.restriction(id)
 	if problem.is_empty(): problem=sim.site_issue(area)
@@ -412,6 +422,7 @@ func preview(y:float):
 	var sprite:Array=sim.data.sprites[str(Sim.PRODUCTS[id])]
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
 	var sheet:Texture2D=app.sector.atlas
+	if Sim.PRODUCTS[id] in [57,65,69]: sheet=app.sector.terran
 	if Sim.PRODUCTS[id] in [54,70]:
 		sheet=app.sector.structures
 		src.position.y=144 if Sim.PRODUCTS[id]==54 else 0

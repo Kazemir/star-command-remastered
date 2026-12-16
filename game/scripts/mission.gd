@@ -49,7 +49,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var navigating: bool:
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
-		get: return alive and owner == 0 and kind in [0,6,33]
+		get: return alive and owner == 0 and kind in [0,6,33,34,35,36,37,38,40,42,43]
 	var speed: float:
 		get: return step_size * STEP_HZ / divisor(System.ENGINE)
 	var frame: Rect2
@@ -101,7 +101,13 @@ var packs := 0
 # COSTSTAT and BASIC use Solinite, plasma, asteroids, gas, crystals.
 const MATERIALS:=[106,104,102,105,103]
 const CAPACITY:=15
-const PRODUCTS:={0:70,1:0,8:58,10:54,48:73,49:33,56:61,57:53}
+const PRODUCTS:={0:70,1:0,8:58,10:54,
+	48:73,49:33,50:34,51:35,52:36,53:37,54:38,55:40,
+	56:61,57:53,58:57,59:65,60:42,61:43,62:69,63:69}
+
+static func is_unit_order(id:int) -> bool:
+	return id in PRODUCTS and PRODUCTS[id]<44
+
 var stock:Dictionary={}
 var production:=0
 var charge_ticks:=0
@@ -181,7 +187,7 @@ func rebuild_paths():
 	regions.clear()
 	pursuit_grids.clear()
 
-# Enemy hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
+# Alternate hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
 func pursuit_grid(size:Vector2) -> AStarGrid2D:
 	if pursuit_grids.has(size): return pursuit_grids[size]
 	var span:=Vector2i(size/23)
@@ -224,8 +230,14 @@ func pursue(u:Unit,point:Vector2):
 
 # CD 0x12D62, after the production order has been paid for.
 func release_droid(factory:Unit,command:int) -> Unit:
-	if factory not in units or factory.kind not in [63,64] or command not in [12,13]: return null
-	var kind:=(factory.kind-62)*11+(9 if command==12 else 10)
+	if factory not in units or factory.kind not in [63,64,65] or command not in [12,13]: return null
+	var race:=factory.kind-62
+	var kind:=Research.kind_for(race*16+command)
+	var point:=droid_exit(factory)
+	if point==Vector2.INF: return null
+	return spawn(kind,factory.owner,point,Research.PANEL[58+race][command])
+
+func droid_exit(factory:Unit) -> Vector2:
 	var grid:=pursuit_grid(Vector2(23,23))
 	var anchor:=Vector2i((factory.bounds.position/CELL).floor())+Vector2i(0,3)
 	for delta in DOORS:
@@ -234,8 +246,8 @@ func release_droid(factory:Unit,command:int) -> Unit:
 		var point:=grid.get_point_position(c)
 		var hull:=Rect2(point-Vector2.ONE*11.5,Vector2(23,23))
 		if units.any(func(v): return v.reserved.intersects(hull)): continue
-		return spawn(kind,factory.owner,point,{20:"BattleMech",21:"Bomb Droid",31:"Oculoid",32:"Evaser"}[kind])
-	return null
+		return point
+	return Vector2.INF
 
 func region_for(start:Vector2i) -> int:
 	# Strict diagonals cannot connect two separate four-neighbour regions.
@@ -332,7 +344,7 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.size()==1 and selected[0].kind==68 and selected[0].owner==0:
 		return battle.omni_repair(selected[0],point)
 	if selected.is_empty() or not selected[0].mobile:
-		notice.emit("Выбери корабль или группу разведчиков")
+		notice.emit("Выбери корабль или группу")
 		return false
 	var enemy:=point_unit(point,0) if battle else null
 	var group_units:=selected
@@ -342,10 +354,19 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 		if group_units.is_empty():
 			notice.emit("Для раскола солинита выбери разведчика")
 			return false
-	var attack:=enemy!=null and enemy.owner!=0 and enemy.kind!=54 and group_units[0].kind in SCOUTS
-	if attack and not battle.can_target(group_units[0],enemy):
-		notice.emit("Разведчики не могут атаковать эту цель")
-		return false
+	if enemy and enemy.owner==0 and selected.size()==1:
+		var actor:=selected[0]
+		if actor.kind==35 and enemy!=actor: return switch_places(actor,enemy)
+		if actor.kind==34 and enemy!=actor: return battle.repair_tech(actor,enemy)
+	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==57) and enemy.kind!=54
+	if attack:
+		group_units=group_units.filter(func(u): return u.kind not in [6,34,35] and battle.can_target(u,enemy))
+		if group_units.is_empty():
+			if selected.any(func(u): return u.kind not in [6,34,35]):
+				notice.emit("Корабли не могут атаковать эту цель")
+				return false
+			attack=false
+			group_units=selected
 	if not attack:
 		if not route(group_units,point,convoy,destinations,true): return false
 		for u in group_units: battle.forget(u)
@@ -381,6 +402,17 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	var group_order:=group_units.duplicate()
 	group_order.sort_custom(func(a,b): return a.pos.distance_squared_to(point)<b.pos.distance_squared_to(point))
 	for u in group_order:
+		if u.frame.size!=SHIP:
+			var goal_pos:Vector2=destinations.get(u,point)
+			var path:=hull_path(u,goal_pos,taken)
+			if path.is_empty(): continue
+			taken.append(Rect2(path[-1]-u.frame.size/2,u.frame.size))
+			u.course=path
+			u.convoy=convoy
+			u.moving=false
+			u.waiting=0
+			sent+=1
+			continue
 		var start := cell_at(u.pos)
 		var region := region_for(start)
 		if not nav.is_point_solid(goal) and regions.get(goal,-1)!=region: continue
@@ -408,7 +440,27 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	sound.emit(1)
 	return true
 
+func hull_path(u:Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> PackedVector2Array:
+	var grid:=pursuit_grid(u.frame.size)
+	var start:=Vector2i(((u.pos-grid.offset)/CELL).round())
+	var target:=Vector2i(((goal-grid.offset)/CELL).round())
+	var marked:Array[Vector2i]=[]
+	for other in units:
+		if other!=u and other.kind<44: mask_hull(grid,u.frame.size,other.reserved,marked)
+	for area in taken: mask_hull(grid,u.frame.size,area,marked)
+	var path:=PackedVector2Array()
+	if grid.is_in_boundsv(start) and grid.is_in_boundsv(target) and not grid.is_point_solid(start):
+		path=grid.get_point_path(start,target,partial)
+		if not path.is_empty() and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+	for cell in marked: grid.set_point_solid(cell,false)
+	return path
+
 func detour(u:Unit, blocker:Unit):
+	if u.frame.size!=SHIP:
+		# A partial detour can stop across another group member's destination.
+		var alternate:=hull_path(u,u.course[-1],[],false)
+		if not alternate.is_empty(): u.course=alternate
+		return
 	# Overlay live hulls for this one search. Never clear a terrain or
 	# station cell, or change the cached connectivity of the static map.
 	var start:=cell_at(u.pos)
@@ -420,7 +472,7 @@ func detour(u:Unit, blocker:Unit):
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
 		path=nav.get_point_path(start,goal)
 	var yield_path:=PackedVector2Array()
-	if path.is_empty() and blocker.owner==u.owner and blocker.kind in [0,33] and blocker.course.is_empty():
+	if path.is_empty() and blocker.owner==u.owner and blocker.mobile and blocker!=mother and blocker.frame.size==SHIP and blocker.course.is_empty():
 		# A parked scout may seal the entire channel. Give it a reachable
 		# berth outside the incoming ship's route, without pushing it through walls.
 		var candidates:Array[Unit]=[blocker]
@@ -545,6 +597,8 @@ func restriction(id:int) -> String:
 	var base:=owned(70+floori(id/16.0))
 	if id%16==0 and base: return "База уже построена"
 	if id%16!=0 and not base: return "Сначала построй базу этой расы"
+	if id in [60,61] and not owned(65): return "Сначала построй Droid HQ"
+	if id==63 and not owned(69): return "Сначала построй StatCon"
 	for i in MATERIALS.size():
 		if stock[MATERIALS[i]]<data.costs[id][i]: return "Недостаточно ресурсов"
 	if production<CAPACITY: return "До готовности %.1f с"%cooldown()
@@ -555,9 +609,10 @@ func site(id:int,point:Vector2) -> Rect2:
 	var size:=Vector2(frame[1],frame[2])
 	var pos:=nav.get_point_position(cell_at(point))
 	if size.x==144: pos+=Vector2(1,-1)
+	elif size.y==92: pos+=Vector2(1 if size.x==92 else 0,-23)
 	return Rect2(pos-size/2,size)
 
-func occupied(area:Rect2) -> bool:
+func occupied(area:Rect2,ignore:Array=[]) -> bool:
 	if not Rect2(Vector2.ZERO,WORLD).encloses(area): return true
 	var first:=Vector2i((area.position/CELL).floor())
 	var last:=Vector2i(((area.end-Vector2.ONE*.01)/CELL).floor())
@@ -565,7 +620,7 @@ func occupied(area:Rect2) -> bool:
 		for y in range(first.y,last.y+1):
 			if Vector2i(x,y) in terrain_solid: return true
 	for u in units:
-		if area.intersects(u.reserved): return true
+		if u not in ignore and area.intersects(u.reserved): return true
 	return false
 
 func site_issue(area:Rect2) -> String:
@@ -574,7 +629,19 @@ func site_issue(area:Rect2) -> String:
 	if occupied(area): return "Место занято"
 	return ""
 
-func berth(station:Unit) -> Vector2:
+func berth(station:Unit,size:=SHIP) -> Vector2:
+	if size!=SHIP:
+		var grid:=pursuit_grid(size)
+		var center:=Vector2i(((station.pos-grid.offset)/CELL).round())
+		var reach:=Vector2i(((station.frame.size+size)/(2*CELL)).ceil())
+		for y in range(-reach.y,reach.y+1):
+			for x in range(-reach.x,reach.x+1):
+				if absi(x)!=reach.x and absi(y)!=reach.y: continue
+				var cell:=center+Vector2i(x,y)
+				if not grid.is_in_boundsv(cell) or grid.is_point_solid(cell): continue
+				var point:=grid.get_point_position(cell)
+				if not occupied(Rect2(point-size/2,size)): return point
+		return Vector2.INF
 	var radius:=roundi(station.frame.size.x/48.0)+1
 	for y in range(-radius,radius+1):
 		for x in range(-radius,radius+1):
@@ -585,9 +652,30 @@ func berth(station:Unit) -> Vector2:
 			if not occupied(Rect2(pos-SHIP/2,SHIP)): return pos
 	return Vector2.INF
 
+func switch_places(actor:Unit,other:Unit) -> bool:
+	if not battle.in_range(actor,other) or actor.readiness<State.READY:
+		notice.emit("Switcher должен быть готов и находиться в радиусе цели")
+		return false
+	var a:=Rect2(actor.pos-other.frame.size/2,other.frame.size)
+	var b:=Rect2(other.pos-actor.frame.size/2,actor.frame.size)
+	if a.intersects(b) or occupied(a,[actor,other]) or occupied(b,[actor,other]):
+		notice.emit("Недостаточно места для обмена")
+		return false
+	actor.spend_charge()
+	for u in [actor,other]:
+		battle.forget(u)
+		u.course.clear()
+		u.moving=false
+		pulse.emit(u.pos,Color("65ffe1"))
+	actor.pos=b.get_center()
+	other.pos=a.get_center()
+	if other.kind>=50: update_routes(other)
+	sound.emit(31)
+	return true
+
 func transfer(portal:Unit,u:Unit) -> bool:
 	if not u or not u.mobile: return false
-	var dest:=berth(portal)
+	var dest:=berth(portal,u.frame.size)
 	if dest==Vector2.INF:
 		notice.emit("Нет места у телепорта")
 		return false
@@ -611,8 +699,18 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 	var problem:=restriction(id)
 	var pos:=Vector2.ZERO
 	if problem.is_empty():
-		if id%16==1:
-			pos=berth(owned(70+floori(id/16.0)))
+		if id==63:
+			if not Rect2(Vector2.ZERO,WORLD).has_point(point): return false
+		elif id in [60,61]:
+			pos=Vector2.INF
+			for factory in units:
+				if factory.kind!=65 or factory.owner!=0: continue
+				pos=droid_exit(factory)
+				if pos!=Vector2.INF: break
+			if pos==Vector2.INF: problem="Нет свободного выхода из Droid HQ"
+		elif is_unit_order(id):
+			var sprite:Array=data.sprites[str(PRODUCTS[id])]
+			pos=berth(owned(70+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
 			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
 		else:
 			var area:=site(id,point)
@@ -626,28 +724,33 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 	production=maxi(0,production-int(cost[5]))
 	charge_ticks=0
 	var race:=58+floori(id/16.0)
+	if id==63:
+		battle.controller(owned(69),point)
+		sound.emit(1)
+		return true
 	last_built=spawn(PRODUCTS[id],0,pos,Research.PANEL[race][id%16])
-	if id%16==1:
-		explorers.append(last_built)
-	else:
+	if last_built.kind in SCOUTS: explorers.append(last_built)
+	if not is_unit_order(id):
 		if id%16==0:
 			for slot in Research.START:
 				if slot not in research[race].slots: research[race].slots.append(slot)
-		# A new building can invalidate a pending movement order.
-		rebuild_paths()
-		for u in units:
-			if not u.navigating or u.course.is_empty(): continue
-			var previous:=u.bounds
-			for pt in u.course:
-				var next:=Rect2(pt-u.frame.size/2,u.frame.size)
-				if previous.merge(next).intersects(last_built.bounds):
-					u.course.clear()
-					u.moving=false
-					break
-				previous=next
+		update_routes(last_built)
 	pulse.emit(pos,Color("62eedd"))
 	sound.emit(1)
 	return true
+
+func update_routes(station:Unit):
+	rebuild_paths()
+	for u in units:
+		if not u.navigating or u.course.is_empty(): continue
+		var previous:=u.bounds
+		for pt in u.course:
+			var next:=Rect2(pt-u.frame.size/2,u.frame.size)
+			if previous.merge(next).intersects(station.bounds):
+				u.course.clear()
+				u.moving=false
+				break
+			previous=next
 
 func find_type(kind:int) -> Unit:
 	for u in units:
@@ -699,8 +802,8 @@ func train():
 			mother.learning_at=time
 			pulse=true
 			study(school.kind)
-		for u in explorers:
-			if not eligible(u,school): continue
+		for u in units:
+			if u==mother or not eligible(u,school): continue
 			pulse=true
 			if u.gain_credit(true):
 				u.promoted_at=time
@@ -721,6 +824,8 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array()):
 		effect=source.roll_effect(rng)
 		# 0x15E7B: all four scout types add 25 to the rolled shield hit.
 		if victim.kind==PACK and source.kind in SCOUTS: effect[0]+=25
+		if source.kind==36 and victim.kind>=50: effect[0]+=10
+		if source.kind==43 and victim.kind<44 and victim.kind%11 in [9,10]: effect[0]+=10
 	resolve_effect(victim,effect,source.owner)
 
 func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int):

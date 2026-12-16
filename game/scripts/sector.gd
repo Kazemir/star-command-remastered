@@ -6,11 +6,14 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
+const TERRAN_STRIPS:=[34,35,36,37,38,42,43]
+var terran:=preload("res://assets/terran.png")
 var turrets:=preload("res://assets/turrets.png")
 var structures:=preload("res://assets/structures.png")
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
 	if u.owner==0 and u.kind in [54,70]: return structures
+	if u.kind in TERRAN_STRIPS or u.kind in [40,57,65,69]: return terran
 	if u.is_turret: return turrets
 	if u.kind==Sim.PACK: return solinite
 	if u.kind==0: return patrol
@@ -94,7 +97,7 @@ func art(u:Sim.Unit) -> Rect2:
 		0: region.position.y=PATROL_ROWS[0]
 		6:
 			region.position.x = region.size.x*sim.bay_frame
-		33:
+		33,34,35,36,37,38,42,43:
 			var frame := roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
 			region.position.x = region.size.x*frame
 	return region
@@ -112,7 +115,7 @@ func draw_unit(u:Sim.Unit):
 	if u.kind in PATROL_ROWS:
 		sheet=patrol
 		tile.position=Vector2(size.x*roundi(absf(wrapf(u.heading,-PI,PI))*8/PI),PATROL_ROWS[u.kind])
-	var flip := (u.kind==33 or u.kind in PATROL_ROWS) and wrapf(u.heading,-PI,PI)<0
+	var flip := (u.kind==33 or u.kind in TERRAN_STRIPS or u.kind in PATROL_ROWS) and wrapf(u.heading,-PI,PI)<0
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
 	draw_texture_rect_region(sheet,dest,tile)
 	draw_set_transform(Vector2.ZERO)

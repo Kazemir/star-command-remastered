@@ -492,6 +492,150 @@ func test_production():
 	sim.production=15
 	check(sim.build(1) and sim.last_built.mobile and sim.last_built.kind==0,"XPLR production")
 
+func test_terran_orders():
+	var sim:=Mission.new()
+	sim.production=15
+	check(not sim.build(50) and not sim.build(60),"new orders require academy projects")
+	for i in 45: sim.study(61)
+	check(not sim.build(60) and not sim.build(61) and not sim.build(63),"orders require Droid HQ or StatCon")
+	for id in [58,59,62]:
+		var placed:=false
+		for x in range(13,27):
+			if placed: break
+			for y in range(9,24):
+				var point:=Vector2(x*24+23,y*24)
+				if not sim.site_issue(sim.site(id,point)).is_empty(): continue
+				sim.production=15
+				placed=sim.build(id,point)
+				break
+		check(placed and sim.last_built.kind==Mission.Research.kind_for(id),"Terran station %d"%id)
+	for code in Mission.MATERIALS: sim.stock[code]=100
+	for id in [49,50,51,52,53,54,55,60,61]:
+		sim.production=15
+		var stock:=sim.stock.duplicate()
+		var count:=sim.units.size()
+		var built:=sim.build(id)
+		var u:=sim.last_built
+		var kind:=Mission.Research.kind_for(id)
+		check(built and sim.units.size()==count+1 and u.kind==kind and u.mobile and u.owner==0,"produce %d as mobile unit %d"%[id,kind])
+		if not built: continue
+		var size:=Vector2(92,46) if id==55 else (Vector2(23,23) if id in [60,61] else Mission.SHIP)
+		check(u.frame.size==size and not sim.occupied(u.bounds,[u]),"free berth for %d"%kind)
+		var cost:Array=sim.data.costs[id]
+		for index in Mission.MATERIALS.size(): stock[Mission.MATERIALS[index]]-=int(cost[index])
+		check(sim.stock==stock and sim.production==15-int(cost[5]) and not sim.build(id),"charge once for %d"%kind)
+		sim.select_unit(u)
+		check(sim.order(Vector2(335,240)) and not u.course.is_empty(),"move production unit %d"%kind)
+		sim.halt()
+	check(sim.explorers.size()==5,"scout shortcut excludes specialists")
+	var trainees:=sim.units.filter(func(u): return u.mobile and u!=sim.mother)
+	for u in trainees: u.pos=sim.academy.pos+Vector2.LEFT*48
+	for i in 5:
+		sim.time+=Mission.PULSE_INTERVAL
+		sim.train()
+	check(trainees.all(func(u): return u.level==2),"academy trains all Terran ship classes")
+
+	var hq:=sim.owned(65)
+	sim.destroy(hq)
+	sim.production=15
+	var before:=sim.stock.duplicate()
+	check(not sim.build(61) and sim.production==15 and sim.stock==before,"no charge after HQ demolition")
+	var station:=sim.owned(69)
+	check(sim.build(63,station.pos+Vector2.RIGHT*120) and sim.production==0 and sim.battle.repairs.size()==1,"Controller launches from StatCon")
+	sim=Mission.new()
+	for i in 45: sim.study(61)
+	sim.production=15
+	check(sim.build(59,Vector2(383,336)),"place HQ at base")
+	for i in 16: sim.release_droid(sim.owned(65),12)
+	before=sim.stock.duplicate()
+	sim.production=15
+	check(not sim.build(60) and sim.stock==before and sim.production==15,"blocked droid exits do not cost anything")
+
+func test_terran_fleet():
+	var sim:=Mission.new()
+	for i in 45: sim.study(61)
+	sim.production=15
+	check(sim.build(59,Vector2(383,336)),"Droid HQ available after research")
+	for id in [55,60,61,53]:
+		var wait:=sim.cooldown()
+		sim.tick(wait-Mission.STEP_DT)
+		check(not sim.build(id),"order waits for last charge %d"%id)
+		sim.tick(Mission.STEP_DT)
+		check(sim.build(id),"normal cooldown allows %d"%id)
+	var carrier:=sim.owned(40)
+	var droid:=sim.owned(42)
+	var rocket:=sim.owned(37)
+	if not carrier or not droid or not rocket: return
+	sim.units.assign([carrier,droid,rocket])
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	carrier.pos=Vector2(286,240)
+	droid.pos=Vector2(251.5,323.5)
+	rocket.pos=Vector2(263,384)
+	sim.select_box(Rect2(200,190,170,230),false)
+	check(sim.selected.size()==3 and sim.order(Vector2(527,312)),"order mixed hulls by rectangle")
+	var clear:=true
+	for i in 400:
+		sim.step_units()
+		for a in sim.units:
+			for b in sim.units:
+				if a!=b and a.bounds.intersects(b.bounds): clear=false
+	check(clear and sim.units.all(func(u): return u.course.is_empty() and u.pos.x>450),"carrier, droid and ROC4 move together without overlaps")
+	# Same passage for a single-cell droid and a four-cell carrier.
+	for y in range(Mission.GRID.y):
+		if y!=13: sim.terrain_solid[Vector2i(25,y)]=true
+	sim.rebuild_paths()
+	sim.select_unit(droid)
+	sim.order(Vector2(779.5,323.5))
+	for i in 200: sim.step_units()
+	sim.select_unit(carrier)
+	sim.order(Vector2(782,240))
+	for i in 400: sim.step_units()
+	check(droid.pos.x>720 and carrier.bounds.end.x<=600,"only droid fits one-cell opening")
+
+func test_terran_roles():
+	var model:=Mission.new()
+	var roc:=model.spawn(37,0,Vector2(359,216),"ROC4")
+	var sizes:=[]
+	for i in 7:
+		sizes.append(roc.volley_size)
+		for j in roc.threshold: roc.gain_credit()
+	check(sizes==[1,1,1,2,2,3,4],"ROC4 volley increases at IV, VI and VII")
+	for pair in [[36,51],[43,20]]:
+		var unit:=model.spawn(pair[0],0,Vector2(287,216),"attacker")
+		var victim:=model.find_type(pair[1])
+		var hp:=victim.hp[0]
+		model.contact(unit,victim)
+		check(hp-victim.hp[0]>=11,"special damage bonus for %d"%unit.kind)
+
+	var sim:=Mission.new()
+	var scout:=sim.explorers[0]
+	var repair:=sim.spawn(34,0,scout.pos+Vector2.LEFT*96,"Tech Repair")
+	scout.hp[2]=1
+	repair.readiness=10
+	sim.select_unit(repair)
+	check(sim.order(scout.pos) and scout.hp[2]==1,"Tech Repair sends a charge")
+	for i in 24: sim.battle.fly()
+	check(scout.hp[2]==10,"Tech Repair restores Tech on arrival")
+	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
+	switcher.readiness=10
+	sim.select_unit(switcher)
+	var old:=switcher.pos
+	check(sim.order(sim.mother.pos) and sim.mother.pos==old,"Switcher swaps allied ships")
+	for kind in [36,37,38,40,42,43]:
+		sim=Mission.new()
+		var attacker:=sim.spawn(kind,0,Vector2(335,240),"attacker")
+		var target:=sim.spawn(57,0,Vector2(407,240),"Target")
+		sim.units.assign([attacker,target])
+		sim.select_unit(attacker)
+		sim.rng.seed=1234
+		check(sim.order(target.pos),"order %d to attack training target"%kind)
+		for i in 200:
+			sim.step_units()
+			sim.battle.update()
+			if attacker.xp>0: break
+		check(attacker.xp>0,"unit %d scores a hit"%kind)
+
 func test_solinite():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
@@ -534,6 +678,9 @@ func _initialize():
 	test_demolition()
 	test_salvage()
 	test_production()
+	test_terran_orders()
+	test_terran_roles()
+	test_terran_fleet()
 	test_effects()
 	test_droids()
 	test_defenders()
