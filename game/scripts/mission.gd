@@ -108,7 +108,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var on_minimap:bool:
 		get: return kind!=PACK and (kind!=25 or owner==0)
 	var can_attack:bool:
-		get: return mobile and not is_flagship and kind not in REPAIRS and kind not in [13,16,35]
+		get: return mobile and (not is_flagship or armed_flagship) and kind not in REPAIRS and kind not in [13,16,35]
 	var speed: float:
 		get: return step_size * STEP_HZ / divisor(System.ENGINE)
 	var frame: Rect2
@@ -176,7 +176,7 @@ var computron:Research:
 	get: return research[Research.COMPUTRON]
 var schools:Array[Unit]=[]
 var packs := 0
-# COSTSTAT and BASIC use Solinite, plasma, asteroids, gas, crystals.
+# COSTSTAT and BASIC use Solinite, gas, asteroids, plasma, crystals.
 const MATERIALS:=[106,104,102,105,103]
 const CAPACITY:=15
 static func is_facility(kind:int) -> bool:
@@ -216,6 +216,41 @@ var gates:Dictionary={}
 var lock_open:=false
 var jump_to:=0
 var completed:Array=[]
+var briefing:Dictionary={}
+# Race order is Computron, Nomad, Triumverite, Terran.
+const RECRUIT_SECTORS:=[24,42,22,43]
+const SALVAGE_SECTORS:=[45,41,25,44]
+const REGEN_SECTORS:={30:State.System.ENGINE,53:State.System.TECH,13:State.System.CONTROL}
+
+# CD 0x2CA3C..0x2CCFC. Apply absolute upgrades on unlock and after loading
+# old checkpoints. The periodic repair also restores permanent damage.
+func apply_upgrades():
+	if 37 in completed: mother.stats[9]=3
+	if 67 in completed: mother.stats[28]=16
+	if 66 in completed: mother.stats[10]=480
+	if 48 in completed:
+		mother.armed_flagship=true
+		mother.stats[11]=37
+		for i in 4: mother.stats[12+i]=[4,5,3,2][i]
+	if sector_id in completed:
+		data.hints[0]={"title":"Сектор %d выполнен"%sector_id,"text":briefing.reward}
+	elif (sector_id==21 and 33 not in completed) or (sector_id==38 and 36 not in completed):
+		# CD 0x39239 and 0x3926D reveal the solution only after finding the clue.
+		data.hints[0].text="Открой гиперзамок. Найди подсказку в секторе %d."%(33 if sector_id==21 else 36)
+	update_exploration()
+
+func regenerate():
+	for id in REGEN_SECTORS:
+		if id not in completed: continue
+		var system:int=REGEN_SECTORS[id]
+		mother.maximum[system]=mini(100,mother.maximum[system]+1)
+		mother.hp[system]=mini(mother.maximum[system],mother.hp[system]+1)
+	if 10 in completed: mother.readiness=mini(State.READY,mother.readiness+1)
+
+# CD 0x7A69..0x7D8C: production only. Preplaced hulls keep their CAMP stats.
+func recruit_level(kind:int) -> int:
+	if kind<44 and kind%11!=6 and RECRUIT_SECTORS[floori(kind/11.0)] in completed: return 4
+	return 1
 
 func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	sector_id=number
@@ -227,6 +262,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
 	if sector_id:
 		data.merge(JSON.parse_string(FileAccess.get_file_as_string("res://assets/camp%d.json"%sector_id)),true)
+		briefing=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))[str(sector_id)]
 		find_gates()
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
@@ -289,6 +325,10 @@ func unlock():
 	if sector_id==21: gates[Vector2i(0,102)]=20
 	if sector_id==38: gates[Vector2i(126,119)]=48
 
+func goal_reached() -> bool:
+	if sector_id in [21,38]: return lock_open
+	return not units.any(func(u): return u.objective and u.owner>1 and u.alive)
+
 func check_gates():
 	var cell:=cell_at(mother.pos)
 	if not lock_open and sector_id in [21,38]:
@@ -298,13 +338,10 @@ func check_gates():
 				if u.kind==21 and u.owner==0 and cell_at(u.pos)==Vector2i(2,102):
 					unlock()
 					break
-		if lock_open: notice.emit("Гиперзамок открыт")
-	if sector_id not in completed:
-		if sector_id in [21,38]:
-			if lock_open: completed.append(sector_id)
-		elif not units.any(func(u): return u.objective and u.owner>1 and u.alive):
-			completed.append(sector_id)
-			notice.emit("Задание сектора %d выполнено"%sector_id)
+	if sector_id not in completed and goal_reached():
+		completed.append(sector_id)
+		apply_upgrades()
+		notice.emit("Сектор %d   ·   %s"%[sector_id,briefing.reward])
 	for gate:Vector2i in gates:
 		var delta:=cell-gate
 		var vertical:=absi(int(gates[gate])-sector_id)==10
@@ -423,15 +460,15 @@ func region_for(start:Vector2i) -> int:
 # CD 0x7D32: creation signals the owner's flagship. Map records and
 # simulator fixtures use spawn directly, without a production order.
 func produce(kind:int,owner:int,pos:Vector2,label:String) -> Unit:
-	var u:=spawn(kind,owner,pos,label)
+	var u:=spawn(kind,owner,pos,label,[],recruit_level(kind) if owner==0 else 1)
 	if kind!=PACK: battle.destruction.production(u.bounds)
 	if mother and mother.alive and mother.owner==owner: bay_goal=BAY_FULL
 	return u
 
-func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[]) -> Unit:
+func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[],rank:=1) -> Unit:
 	var u := Unit.new()
 	u.pos = pos
-	u.configure(kind,owner,ship_stats[kind],record)
+	u.configure(kind,owner,ship_stats[kind],record,rank)
 	u.title = NAMES.get(kind,label.replace("_"," "))
 	var sprite:Array = data.sprites[str(kind)]
 	u.frame = Rect2(0,sprite[0],sprite[1],sprite[2])
@@ -539,7 +576,9 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 # level and damage, but does not occupy a second cell or acquire targets.
 func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 	var delta:=(point-launcher.pos).abs()
-	if not Rect2(Vector2.ZERO,WORLD).has_point(point) or maxf(delta.x,delta.y)>=launcher.stats[10]:
+	# CD 0x2DD76 checks a loaded launcher before bypassing the range check.
+	var unlimited:=launcher.payload!=null and 20 in completed
+	if not Rect2(Vector2.ZERO,WORLD).has_point(point) or (not unlimited and maxf(delta.x,delta.y)>=launcher.stats[10]):
 		notice.emit("Вне радиуса Droid Launcher")
 		return false
 	if not launcher.payload:
@@ -817,7 +856,7 @@ func owned(kind:int) -> Unit:
 
 # CD 0x16A7E, 0x16B69. Strictly greater than 36 minus four per base.
 func charge_period() -> int:
-	var period:=37
+	var period:=31 if 77 in completed else 37 # CD 0x16BE6, counter > 30 - 4*bases
 	for kind in range(70,74):
 		if owned(kind): period-=4
 	return period
@@ -1128,7 +1167,7 @@ func train():
 # Called once for each confirmed contact. Tests may supply a resolved effect.
 func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2.INF):
 	if finished or source not in units or victim not in units: return
-	if source.is_flagship or not source.alive or not victim.alive: return
+	if (source.is_flagship and not source.armed_flagship) or not source.alive or not victim.alive: return
 	if source.gain_credit():
 		source.start_wave(Wave.LEVEL,time)
 		sound.emit(LEVEL_SOUND)
@@ -1224,6 +1263,7 @@ func tick(dt:float):
 
 func step_mission():
 	time+=STEP_DT
+	if sector_id: regenerate()
 	charge()
 	step_units()
 	update_exploration()
@@ -1268,7 +1308,8 @@ func drop_salvage(u:Unit):
 	var race:=(u.kind-50)%4 if u.kind>=50 else floori(u.kind/11.0)
 	drop_item(u.pos,106,2)
 	var spread:=Vector2(rng.randi_range(-12,12),rng.randi_range(-12,12))
-	drop_item(u.pos+spread,MATERIALS[1+race],1)
+	var boosted:bool=u.owner>1 and SALVAGE_SECTORS[race] in completed
+	drop_item(u.pos+spread,MATERIALS[1+race],3 if boosted else 1)
 
 func scatter(origin:Vector2):
 	# 0x1449A..0x1453D creates 15 immediately available type-117 pickups.
@@ -1284,7 +1325,10 @@ func advance_bay():
 
 func mine():
 	advance_bay()
+	# CD 0xDBF0..0xDEB7 shares one readiness check between shuttle and missiles.
+	var armed:=mother.armed_flagship and mother.readiness>=State.READY
 	try_launch()
+	if armed: battle.fire_flagship(mother)
 	if mother.readiness<State.READY: mother.recharge(rng.randi())
 	var active:Array[Shuttle]=[]
 	for craft in shuttles:

@@ -155,5 +155,5 @@ func restore() -> Sim:
 				sim.mother.pos=point
 				best=distance
 	sim.mother.sight_cell=Vector2i(-1,-1)
-	sim.update_exploration()
+	sim.apply_upgrades()
 	return sim

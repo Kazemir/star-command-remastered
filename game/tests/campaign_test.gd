@@ -10,6 +10,8 @@ func check(test:bool,label:String):
 	else: print("OK ",label)
 
 func _init():
+	test_upgrades()
+	test_rewards()
 	var c:=Campaign.new()
 	c.path=OS.get_temp_dir().path_join("scr-jump-%d.save"%OS.get_process_id())
 	var sim:=c.begin()
@@ -92,3 +94,88 @@ func _init():
 	DirAccess.remove_absolute(c.path)
 	print("Campaign test failures: ",failures)
 	quit(failures)
+
+func test_upgrades():
+	var game:=Campaign.new()
+	# Exercise migration of the existing save format, including a checkpoint
+	# produced before campaign bonuses were implemented.
+	game.checkpoint={"sector":32,"seed":1,"entry":Vector2i(-1,-1),"fields":{},
+		"completed":[10,13,30,37,48,53,66,67,77],"player":{}}
+	var sim:=game.restore()
+	var u:=sim.mother
+	check(u.step_size==3 and u.stats[10]==480 and u.stats[28]==16 and u.sight_radius==16,"flagship speed, range and vision")
+	var period:=sim.charge_period()
+	sim.completed.erase(77)
+	check(sim.charge_period()==period+6,"six ticks saved per production segment")
+	u.hp=PackedInt32Array([85,65,57,0])
+	u.maximum=PackedInt32Array([90,74,68,85])
+	u.readiness=-100
+	sim.tick(Sim.STEP_DT)
+	check(u.hp==PackedInt32Array([85,66,58,1]) and u.maximum==PackedInt32Array([90,75,69,86]),"repair current and permanent subsystem damage only")
+	check(u.readiness==-98,"extra mining readiness")
+	for i in 120: sim.regenerate()
+	check(u.hp==PackedInt32Array([85,100,100,100]) and u.readiness==10,"regeneration capped")
+	sim.units.assign([u])
+	sim.resources.clear()
+	sim.battle.shots.clear()
+	var target:=sim.spawn(53,2,u.pos+Vector2(220,0),"Target")
+	sim.mine()
+	var shots:Array=sim.battle.shots
+	check(u.can_attack and shots.size()==2 and shots.all(func(s): return s.source==u and s.target==target and s.model==37),"two guided flagship missiles")
+	sim.mine()
+	check(sim.battle.shots.size()==2 and u.readiness<0,"shared recharge prevents repeated fire")
+	for i in 70: sim.battle.fly()
+	check(target.hp[0]<target.maximum[0] and u.xp==0,"flagship missiles damage target without earning XP")
+	game.checkpoint.player=Campaign.player_state(sim)
+	var again:=game.restore()
+	check(again.mother.armed_flagship and again.mother.stats==u.stats and again.mother.readiness==u.readiness,"upgrades survive restore without stacking")
+	for pair in [[21,33],[38,36]]:
+		game.checkpoint.sector=pair[0]
+		var gate:=game.restore()
+		check(gate.data.hints[0].text!=gate.briefing.goal,"hidden lock solution %s"%pair[0])
+		game.checkpoint.completed.append(pair[1])
+		gate=game.restore()
+		check(gate.data.hints[0].text==gate.briefing.goal,"sector clue %s"%pair[1])
+
+func test_rewards():
+	var sim:=Sim.new(32)
+	var p:=Vector2(200,100)
+	var existing:=sim.produce(33,0,p,"Explorer")
+	for race in 4:
+		sim.completed.append([24,42,22,43][race])
+		for index in [0,7,9,10]:
+			var kind:int=race*11+index
+			var recruit:=sim.produce(kind,0,p,"Recruit")
+			check(recruit.level==4 and recruit.stats==PackedInt32Array(sim.ship_stats[kind][3]) and recruit.hp==recruit.maximum,"recruit IV %d"%kind)
+		check(sim.produce(11*race,2,p,"Enemy").level==1 and sim.produce(70+race,0,p,"Base").level==1,"recruit restrictions %d"%race)
+		sim.completed.append([45,41,25,44][race])
+		for kind in [race*11,50+race]:
+			for owner in [0,2]:
+				sim.resources.clear()
+				sim.drop_salvage(sim.spawn(kind,owner,p,"Wreck"))
+				var totals:={}
+				for deposit in sim.resources.values(): totals[deposit.code]=deposit.quantity
+				var code:int=[104,102,105,103][race]
+				check(totals[106]==2 and totals[code]==(1 if owner==0 else 3),"salvage %d owner %d"%[kind,owner])
+	check(existing.level==1,"existing fleet stays at its original level")
+	var launcher:=sim.spawn(13,0,p,"Launcher")
+	var cargo:=sim.spawn(21,0,p+Vector2(48,0),"Droid")
+	var far:=Vector2(1500,1100)
+	sim.terrain_solid.clear()
+	sim.units.assign([launcher,cargo])
+	check(sim.launcher_order(launcher,cargo.pos,cargo) and not sim.launcher_order(launcher,far,null),"launcher has normal range")
+	sim.completed.append(20)
+	check(sim.launcher_order(launcher,far,null) and cargo.pos.distance_to(far)<20,"unlimited launch")
+	check(not sim.launcher_order(launcher,cargo.pos,cargo),"cannot remotely load droid")
+	sim.completed.append_array([12,23,31,32,34,35,58,68])
+	for kind in [50,51,52,53]:
+		for owner in [0,3]:
+			var shooter:=sim.spawn(kind,owner,p,"Station")
+			var victim:=sim.spawn(33,3-owner,p+Vector2(100,0),"Target")
+			shooter.readiness=10
+			sim.battle.shots.clear()
+			if kind in [50,53]: sim.battle.launch(shooter,victim)
+			else: sim.battle.fire_driver(shooter,victim)
+			var count:int=[3,2,4,3][kind-50] if owner==0 else 1
+			check(sim.battle.shots.size()==count,"campaign salvo %d owner %d"%[kind,owner])
+			if kind==51: check(shooter.readiness==(9 if owner==0 else 0),"Mass Driver recharge %d"%owner)

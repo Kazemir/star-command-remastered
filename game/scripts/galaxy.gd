@@ -105,7 +105,7 @@ func render(menu,size:Vector2):
 		menu.draw_circle(foot+Vector2(430,0),6,Color("69e5ae"))
 		menu.label("Посещено   %d / 31"%visited.size(),foot+Vector2(446,6),17,menu.PALE)
 	else: menu.label("31 сектор",foot+Vector2(694,6),17,menu.MUTED)
-	details(menu,p+Vector2(864,0))
+	details(menu,p+Vector2(864,0),selected in completed)
 	menu.label("← ↑ ↓ →    Переходы       ЛКМ    Обзор сектора       Enter    Играть",p+Vector2(0,690),18,menu.MUTED)
 	var title:="Начать кампанию" if not saved else "Продолжить"
 	if menu.app.campaign_sim and menu.app.campaign_sim.finished: title="Повторить"
@@ -119,7 +119,7 @@ func draw_lock(menu,p:Vector2):
 	menu.draw_arc(p+Vector2(0,-2),4,PI,TAU,16,LOCK,2,true)
 	menu.draw_rect(Rect2(p-Vector2(6,2),Vector2(12,9)),LOCK)
 
-func details(menu,p:Vector2):
+func details(menu,p:Vector2,done:bool):
 	var sector:Dictionary=data[str(selected)]
 	menu.draw_rect(Rect2(p,Vector2(480,630)),Color("0a1322f5"))
 	menu.draw_rect(Rect2(p,Vector2(480,630)),menu.LINE,false)
@@ -130,5 +130,5 @@ func details(menu,p:Vector2):
 	menu.draw_texture_rect_region(preview,Rect2(p+Vector2(6,105),Vector2(468,261)),Rect2(51,14,260,145))
 	for i in 2:
 		var pos:=p+Vector2(24,405+108*i)
-		menu.label("ЦЕЛЬ" if i==0 else "РЕЗУЛЬТАТ",pos,16,menu.GOLD,true)
+		menu.label("ЦЕЛЬ" if i==0 else ("ПОЛУЧЕНО" if done else "РЕЗУЛЬТАТ"),pos,16,Color("69e5ae") if done and i==1 else menu.GOLD,true)
 		menu.draw_multiline_string(menu.font,pos+Vector2(0,32),sector.goal if i==0 else sector.reward,HORIZONTAL_ALIGNMENT_LEFT,432,19,-1,menu.PALE)

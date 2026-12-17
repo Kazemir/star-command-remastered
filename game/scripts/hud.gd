@@ -120,7 +120,7 @@ func topbar(w:float):
 		draw_texture_rect_region(app.sector.minerals,Rect2(x,14,32,32),src)
 		text("%02d"%sim.stock[code],Vector2(x+33,37),18,WHITE,true)
 		if Rect2(x,0,66,TOP).has_point(mouse):
-			var label:String=["Астероиды","Кристаллы","Плазма","Газовые аномалии","Солинит"][code-102]
+			var label:String=["Астероиды","Кристаллы","Газовые аномалии","Плазма","Солинит"][code-102]
 			var area:=Rect2(x-60,TOP+4,186,34)
 			panel(area,BG)
 			center(label,area,15)
@@ -258,6 +258,7 @@ func selected_panel(y:float):
 	text(title,Vector2(368,y+27),19,WHITE,true)
 	center(status,Rect2(207,y+134,159,23),13,CYAN,true)
 	var lines:=unit_traits(u.kind,u.level)
+	if u.armed_flagship: lines=lines+["Две самонаводящиеся ракеты"]
 	bullets(lines,Vector2(368,y+67-9.5*(lines.size()-1)),14,19)
 	gauges(u,y)
 
@@ -329,7 +330,8 @@ func unit_traits(kind:int,level:int) -> Array:
 	return traits[kind][level-1]
 
 func build_traits(id:int) -> Array:
-	return unit_traits(Sim.Research.kind_for(id),7 if id%16==15 else 1)
+	var kind:=Sim.Research.kind_for(id)
+	return unit_traits(kind,7 if id%16==15 else sim.recruit_level(kind))
 
 func bullets(lines:Array,p:Vector2,size:int,spacing:int):
 	for line in lines:
@@ -340,7 +342,7 @@ func bullets(lines:Array,p:Vector2,size:int,spacing:int):
 func build_stats(id:int) -> Dictionary:
 	var slot:=id%16
 	var kind:=Sim.Research.kind_for(id)
-	var row:Array=sim.ship_stats[kind][0]
+	var row:Array=sim.ship_stats[kind][sim.recruit_level(kind)-1]
 	if slot==15: return {}
 	var stats:={"Щит":str(int(row[0]))}
 	if slot==8:
@@ -353,7 +355,7 @@ func build_stats(id:int) -> Dictionary:
 		stats["Управление"]=str(int(row[3]))
 	else:
 		if row[9]>0: stats["Скорость"]="%d пкс/с"%int(row[9]*Sim.STEP_HZ)
-		stats["Дальность"]="%d пкс"%int(row[10])
+		stats["Дальность"]="∞" if kind==13 and 20 in sim.completed else "%d пкс"%int(row[10])
 		if row[13]>0:
 			var low:=int(row[13])
 			var high:=low+maxi(1,int(row[12]))-1
@@ -371,9 +373,10 @@ func build_card(id:int,anchor:Vector2):
 	panel(box,Color("081522fc"),Color("38556c"))
 	var p:=box.position+Vector2(18,15)
 	draw_texture_rect_region(INDUSTRY,Rect2(p,Vector2(60,48)),Rect2(slot%8*50,128+floori(id/8.0)*40,50,40))
+	var rank:="IV" if sim.recruit_level(Sim.Research.kind_for(id))==4 else "I"
 	var category:="Станция"
-	if slot in [1,2,3,4,5,6,7]: category="Корабль   ·   I уровень"
-	elif slot in [12,13]: category="Дроид   ·   I уровень"
+	if slot in [1,2,3,4,5,6,7]: category="Корабль   ·   %s уровень"%rank
+	elif slot in [12,13]: category="Дроид   ·   %s уровень"%rank
 	elif slot==15: category="Способность"
 	text(FACTION_NAMES[race]+"    /    "+category,p+Vector2(76,14),13,CYAN,true)
 	text(Sim.Research.PANEL[58+race][slot],p+Vector2(76,42),22,WHITE,true)

@@ -29,22 +29,25 @@ var step_size:int:
 	get: return stats[9]
 var readiness:=0
 var follow_up:=false
+var armed_flagship:=false
 var is_flagship:bool:
 	get: return kind in [6,17,28,39]
 var volley_size:int:
 	get:
-		if is_flagship or not alive: return 0
+		if not alive: return 0
+		if is_flagship: return 2 if armed_flagship else 0
 		if kind==37: return 1+int(level>=4)+int(level>=6)+int(level>=7)
 		# CD 0xF24F/0xF34B and 0xF5BF/0xF6CB compare zero-based ranks.
 		if kind in [26,27]: return 1+int(level>=4)+int(level>=7)
 		if kind==52: return 3
 		return 2 if kind in [50,53] or (kind in [0,11,22,33] and level==MAX_LEVEL) else 1
 
-func configure(model:int, player:int, levels:Array, record:Array=[]):
+func configure(model:int, player:int, levels:Array, record:Array=[],rank:=1):
 	kind=model
 	owner=player
 	rows=levels
-	stats=PackedInt32Array(rows[0])
+	level=rank
+	stats=PackedInt32Array(rows[level-1])
 	if not record.is_empty():
 		# BASIC stores four current/max pairs followed by the remaining 25 fields.
 		for i in range(4,29): stats[i]=int(record[i+8])
@@ -95,7 +98,7 @@ func spend_charge() -> bool:
 
 # Alternating current and maximum damage, negative values repair.
 func roll_effect(rng:RandomNumberGenerator) -> PackedInt32Array:
-	if is_flagship or not alive: return PackedInt32Array()
+	if (is_flagship and not armed_flagship) or not alive: return PackedInt32Array()
 	return roll_pairs(stats,12,rng)
 
 static func roll_pairs(values:PackedInt32Array,start:int,rng:RandomNumberGenerator) -> PackedInt32Array:

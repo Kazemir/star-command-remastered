@@ -238,7 +238,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
-	if not v or u.kind not in PURSUERS: return
+	if not v or (u.kind not in PURSUERS and not u.armed_flagship): return
 	if not hostile(u,v):
 		forget(u)
 		u.course.clear()
@@ -270,7 +270,16 @@ func respond(u:Sim.Unit):
 	rescan[u]=true
 	u.repath_delay=10
 
-# BASIC Mass Driver, CD 0x108FD: mode 0, fixed destination and burst pauses.
+func fixed_count(u:Sim.Unit) -> int:
+	# CD 0x10A81 adds one Mass Driver round. The Obliteroid always
+	# fires the last round, skipping the first pair or adding a fourth.
+	if u.kind==DRIVER and u.owner==0 and 68 in sim.completed: return 2
+	if u.kind==52:
+		if u.owner>1 and 23 in sim.completed: return 1
+		if u.owner==0 and 12 in sim.completed: return 4
+	return u.volley_size
+
+# CD 0x108FD: mode 0, fixed destination and burst pauses.
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if cooling.has(u) or not u.spend_charge(): return
 	var origin:=u.pos
@@ -282,8 +291,9 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 			if target.owner!=u.owner and target.kind!=Sim.PACK and in_range(u,target):
 				fixed_shot(u,target,origin,u.stats[6])
 	else:
-		for i in u.volley_size:
+		for i in fixed_count(u):
 			fixed_shot(u,v,origin,u.stats[6],i)
+	if u.kind==DRIVER and u.owner>1 and 31 in sim.completed: u.readiness=0
 	if u.kind in [DRIVER,14]:
 		heat[u]=heat.get(u,0)+5
 		if heat[u]>50: cooling[u]=true
@@ -318,7 +328,7 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	# at the muzzle until 0x1EAC4 advances it on the next tick.
 	s.flight_pos=s.pos
 	if u.kind not in Sim.PADS:
-		var double_step:=(u.kind in [26,27,52] and u.volley_size==3 and index==1) or (u.kind==26 and u.volley_size==2 and index==0)
+		var double_step:=(u.kind in [26,27,52] and fixed_count(u)>=3 and index==1) or (u.kind==26 and u.volley_size==2 and index==0)
 		s.pos+=step_vector(s.primary)*s.speed*(2 if double_step else 1)
 	if u.kind==DRIVER: u.heading=sector(delta)*PI/8
 	# CD 0xE578 / 0xE6C4: the Nomad head takes the actual shot direction.
@@ -477,8 +487,19 @@ func fly_fighters():
 		active.append(f)
 	fighters=active
 
+# CD 0xDD48: no hull alignment required. Both projectiles leave the
+# flagship with model 37 and the same +/- quarter-turn as a Missile Base.
+func fire_flagship(u:Sim.Unit):
+	var target:=acquire(u)
+	if not target: return
+	u.readiness=u.stats[8]
+	guided_volley(u,target)
+
 func launch(u:Sim.Unit,v:Sim.Unit):
 	if not u.spend_charge(): return
+	guided_volley(u,v)
+
+func guided_volley(u:Sim.Unit,v:Sim.Unit):
 	var count:=u.volley_size
 	# CD 0x10760 and 0x10FE5: skip one enemy shot or add a central allied shot.
 	if u.kind in [50,BASE]:
@@ -496,17 +517,17 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		if u.kind==37:
 			s.turn_period=5
 			offset=[4,2,-2][i] if i<count-1 else -4
-		elif u.kind in [50,BASE]:
+		elif u.kind in [6,50,BASE]:
 			offset=[4,0,-4][i] if count==3 else (-4 if i==count-1 else 4)
 		elif count==2 and u.kind!=11:
 			offset=-4 if i==0 else 4
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
 		s.pos=u.pos
-		if u.kind in [37,50,BASE]: s.pos.y-=8
+		if u.kind in [6,37,50,BASE]: s.pos.y-=8
 		if u.kind!=EXPLORER or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
-	sim.sound.emit(GUIDED[u.kind])
+	sim.sound.emit(GUIDED[BASE if u.armed_flagship else u.kind])
 
 # 0x15982 and 0x15C27: resolve the whole impact area on arrival.
 # A straight shot can miss its intended target and hit another hull.
@@ -669,6 +690,9 @@ func update():
 	advance_effects()
 	for u in sim.units:
 		if not u.alive: continue
+		if u.armed_flagship:
+			follow(u)
+			continue
 		if u.kind in Sim.REPAIRS:
 			auto_repair(u)
 			continue
