@@ -718,6 +718,42 @@ func test_defenders():
 		check(battle.fighters.is_empty() and parent.pads.all(func(p): return not p.away),"fighter docks after recall or target loss")
 		scout.hp[0]=scout.maximum[0]
 
+func test_carrier_idle():
+	for kind in [7,18,29,40,56]:
+		var sim:=Mission.new()
+		sim.units.clear()
+		var u:=sim.spawn(kind,0,Vector2(359,240),"carrier")
+		var battle=sim.battle
+		var last:=7 if kind==56 else 15
+		var parked:=true
+		var hull:=[]
+		for i in 160:
+			sim.step_units()
+			battle.update()
+			if i<8: hull.append(u.hull_frame)
+			for p in u.pads:
+				parked=parked and not p.away and p.deck_frame==mini(i+1,last)
+		check(parked and battle.fighters.is_empty(),"idle deck holds all craft %d"%kind)
+		if kind!=56: check(hull==[0,0,1,0,1,0,1,0],"CD hull blit timing %d"%kind)
+		var v:=sim.spawn(71,2,u.pos+Vector2.RIGHT*240,"target")
+		var reversed:=[]
+		for i in 6:
+			battle.sortie(u,v if i<3 else null)
+			reversed.append(last-u.pads[0].deck_frame)
+		check(reversed==[1,2,3,2,1,0],"cancel launch folds wing %d"%kind)
+		for i in last: battle.sortie(u,v)
+		battle.fly_fighters()
+		check(battle.visible_fighters.size()==u.pads.size() and battle.visible_fighters.all(func(f): return f.draw_pos==u.pos+f.pad.offset and f.draw_heading==4 and f.pad.deck_frame==0),"takeoff at deck anchor %d"%kind)
+		sim.units.erase(v)
+		battle.sortie(u,null)
+		for f in battle.fighters: f.pos=u.pos+f.pad.offset+Vector2.RIGHT*5
+		battle.fly_fighters()
+		check(battle.fighters.is_empty() and battle.visible_fighters.size()==u.pads.size() and u.pads.all(func(p): return p.deck_frame==-1),"landing tick keeps final flight sprite %d"%kind)
+		battle.update()
+		check(battle.visible_fighters.is_empty() and u.pads.all(func(p): return p.deck_frame==1),"landing strip starts at one %d"%kind)
+		for i in 20: battle.update()
+		check(u.pads.all(func(p): return p.deck_frame==p.last),"entire wing parked again %d"%kind)
+
 func test_carrier_wings():
 	for kind in [7,18,29,40,56]:
 		var sim:=Mission.new()
@@ -1509,6 +1545,7 @@ func _initialize():
 	test_effects()
 	test_droids()
 	test_defenders()
+	test_carrier_idle()
 	test_carrier_wings()
 	test_blockade()
 	test_transit()

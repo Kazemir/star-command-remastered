@@ -17,6 +17,7 @@ const PADS:={
 class Pad:
 	var offset:Vector2
 	var frame:=0
+	var deck_frame:=-1
 	var ticks:=0
 	var away:=false
 	var last:int
@@ -67,6 +68,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var pads:Array[Pad]=[]
 	var hull_frame:=0
 	var hull_goal:=0
+	var next_hull_frame:=0
 	var station_frame:=0
 	var is_turret:bool:
 		get: return kind>=50 and kind<=53
@@ -1133,9 +1135,10 @@ func step_units():
 			u.hull_frame+=2
 			if u.hull_frame>15: u.hull_frame=0
 			continue
-		# CD 0x8A97: move toward the current goal, then alternate 0 and 2.
+		# CD 0x8A17 draws both halves before 0x8A97 advances the hull.
 		if not u.pads.is_empty() and u.kind!=56:
-			u.hull_frame+=signi(u.hull_goal-u.hull_frame)
+			u.hull_frame=u.next_hull_frame
+			u.next_hull_frame+=signi(u.hull_goal-u.next_hull_frame)
 			u.hull_goal=2-u.hull_goal
 		# CD 0x8C97: advance once per tick, independent of charge and targeting.
 		if u.kind in STATION_FRAMES:

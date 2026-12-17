@@ -56,6 +56,8 @@ class Shot extends Sim.Guided:
 class Fighter extends Shot:
 	var row:=0
 	var pad:Sim.Pad
+	var draw_pos:Vector2
+	var draw_heading:int
 	var ammo:int
 	var cooldown:=0
 
@@ -63,6 +65,9 @@ class Beam:
 	var start:Vector2
 	var shot:Shot
 	var color:Color
+
+	func endpoint() -> Vector2:
+		return shot.draw_pos if shot is Fighter else shot.pos
 
 class Spark:
 	var pos:Vector2
@@ -138,6 +143,7 @@ var heat:Dictionary={}
 var cooling:Dictionary={}
 var shots:Array[Shot]=[]
 var fighters:Array[Fighter]=[]
+var visible_fighters:Array[Fighter]=[]
 var effects_rng:=RandomNumberGenerator.new()
 var beams:Array[Beam]=[]
 var sparks:Array[Spark]=[]
@@ -380,12 +386,17 @@ func intercept(u:Sim.Unit):
 func sortie(u:Sim.Unit,v:Sim.Unit):
 	var omni:=u.kind==OMNI
 	for pad in u.pads:
-		if pad.away: continue
+		if pad.away:
+			pad.deck_frame=-1
+			continue
 		if not v or pad.ticks<u.stats[8] or u.hp[Sim.State.System.TECH]==0:
 			pad.ticks=mini(u.stats[8],pad.ticks+1)
 			pad.frame=mini(pad.last,pad.frame+1)
-			continue
-		pad.frame-=1
+		else:
+			pad.frame-=1
+		# The launch tick still blits frame zero (0x1F728). A landing
+		# starts a new strip on the next pass, advancing to frame one.
+		pad.deck_frame=pad.frame
 		if pad.frame>0: continue
 		pad.away=true
 		var f:=Fighter.new()
@@ -426,8 +437,13 @@ func fighter_volley(f:Fighter):
 
 func fly_fighters():
 	var active:Array[Fighter]=[]
+	visible_fighters.clear()
 	for f in fighters:
 		if not f.source.alive or f.source not in sim.units: continue
+		# 0x2F5E1 draws the fighter before 0x2F65A moves or docks it.
+		f.draw_pos=f.pos
+		f.draw_heading=f.primary
+		visible_fighters.append(f)
 		if not hostile(f.source,f.target): f.ammo=0
 		var omni:=f.source.kind==OMNI
 		var returning:=f.ammo==0
@@ -695,7 +711,7 @@ func update():
 	fly_fighters()
 	fly()
 	# Both effects must meet the craft or projectile at its rendered position.
-	for beam in beams: scatter_sparks(beam.shot.pos)
+	for beam in beams: scatter_sparks(beam.endpoint())
 
 # CD 0x1EC45 and 0x1EBA4. The diagonal steps deliberately aren't normalized.
 static func sector(delta:Vector2) -> int:
@@ -762,14 +778,14 @@ func fly():
 	shots=active
 
 func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
-	for pool in [shots,fighters,repairs]:
+	for pool in [shots,visible_fighters,repairs]:
 		for shot:Shot in pool:
 			if shot is Fighter:
 				var size:=46 if shot.source.kind==OMNI else 23
-				var facing:=shot.primary
+				var facing:int=shot.draw_heading
 				var frame:=mini(facing,16-facing)
 				var flip:=Vector2(-1,1) if facing>8 else Vector2.ONE
-				canvas.draw_set_transform(origin+shot.pos*scale_factor,0,flip*scale_factor)
+				canvas.draw_set_transform(origin+shot.draw_pos*scale_factor,0,flip*scale_factor)
 				canvas.draw_texture_rect_region(CARRIERS,Rect2(-Vector2.ONE*size/2,Vector2.ONE*size),Rect2(frame*size,shot.row,size,size))
 				continue
 			var tile:=shot.sprite()
@@ -778,7 +794,7 @@ func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_facto
 			canvas.draw_texture_rect_region(effects,Rect2(-(tile.size/2).floor(),tile.size),tile)
 	canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 	for beam in beams:
-		canvas.draw_line(beam.start,beam.shot.pos,beam.color,1.0)
+		canvas.draw_line(beam.start,beam.endpoint(),beam.color,1.0)
 	for spark in sparks:
 		canvas.draw_texture_rect_region(SPARKS,Rect2(spark.pos-Vector2(11,11),Vector2(23,23)),
 				Rect2(spark.frame*23,spark.variant*23,23,23))

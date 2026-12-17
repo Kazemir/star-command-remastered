@@ -965,3 +965,62 @@ for category,(dx,dy) in enumerate([(0.5,-0.5)]*2+[(1.5,-0.5)]+[(0.5,-0.5)]*3+
               if (i-50-dx)**2+(j-50-dy)**2<=16}
     assert cleared==expected,(category,len(cleared),len(expected))
 print("CD fog: all nine class centres and circular reveal OK")
+
+# Compare the sprite pointers actually passed to both hull blits and the
+# deck blit. Skip screen positioning and dirty rectangle bookkeeping only.
+for addr in (0x3c0bd,0x3d802,0x59bd):
+    cpu.hook_add(UC_HOOK_CODE,record_pack if addr==0x3d802 else skip_creation_service,
+                 begin=addr,end=addr)
+deck=0x270000
+cpu.mem_write(ship,bytes(0x230))
+put(deck,impact)
+put(deck+0xc,view,world+0x200)
+put(ship+0x10,2)
+put(ship+0x194,150)
+put(world+0x204,0x280000)
+for race,kind in enumerate((7,18,29,40,56)):
+    if kind!=56:
+        put(ship+0x14,kind)
+        put(ship+0xac,0,0,0)
+        put(world+0x9c0+64*kind,0,1,2)
+        frames.clear()
+        for tick in range(20):
+            run(0x8dd6,0x8afd,esi=ship,ebp=world)
+        # Both halves use the same frame before the state update.
+        assert frames==[0,0,0,0]+[1,1,0,0]*9,(kind,frames)
+    model=60+4*race if kind!=56 else 88
+    last=15 if kind!=56 else 7
+    put(deck+0x20+model*64,*range(last+1))
+    cpu.mem_write(impact,bytes(64))
+    put(impact+4,ship,model,2)
+    dx,dy=[(7,-22),(7,-19),(9,-23),(10,-24),(0,-20)][race]
+    put(impact+0x18,dx,dy)
+    put(ship,0)
+    frames.clear()
+    for tick in range(160):
+        run(0x1f548,0x1de0a,eax=deck,edx=2)
+    assert frames==[min(i,last) for i in range(1,161)] and get(impact+0x30)==160
+    # Losing a target mid-unfold reverses progress from the current frame.
+    for locked in [target]*3+[0]*3:
+        put(ship,locked)
+        run(0x1f548,0x1de0a,eax=deck,edx=2)
+    assert frames[-6:]==[last-n for n in (1,2,3,2,1,0)]
+    put(ship,target)
+    created.clear()
+    for tick in range(last):
+        run(0x1f548,0x1de0a,eax=deck,edx=2)
+    assert frames[-last:]==list(reversed(range(last))) and len(created)==1
+    assert get(impact+0x2c)==1 and get(created[0]+0x3c)==4
+    # A fighter landing within five pixels creates a fresh effect with
+    # the original deck model, ship reference and anchor.
+    f=created[0]
+    put(f,0)
+    assert (get(f+0x28),get(f+0x2c))==(dx,dy)
+    put(f+0x28,dx+5,dy)
+    put(deck+0x14,0x260000)
+    put(0x260004,impact)
+    pickups.clear()
+    run(0x1e199,0x1e286,eax=deck,edi=deck,esi=f)
+    assert pickups==[model] and get(f+0x78)==1,(model,pickups)
+    assert (get(impact+4),get(impact+0x18),get(impact+0x1c))==(ship,dx,dy)
+print("CD carriers: mirrored hulls, parked frames, abort, takeoff and return OK")

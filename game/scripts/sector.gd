@@ -200,9 +200,9 @@ func draw_deck(canvas:CanvasItem,u:Sim.Unit,dest:Rect2):
 	var size:=46 if u.kind==56 else 23
 	var ratio:=dest.size/u.frame.size
 	for pad in u.pads:
-		if pad.away: continue
+		if pad.deck_frame<0: continue
 		var rect:=Rect2(dest.get_center()+(pad.offset-Vector2.ONE*size/2)*ratio,Vector2.ONE*size*ratio)
-		canvas.draw_texture_rect_region(carriers,rect,Rect2(pad.frame*size,y,size,size))
+		canvas.draw_texture_rect_region(carriers,rect,Rect2(pad.deck_frame*size,y,size,size))
 
 func halo(p:Vector2, radius:float, color:Color, intensity:float):
 	draw_texture_rect(glow,Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(color,intensity))
