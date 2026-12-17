@@ -21,6 +21,9 @@ func handle(menu,e:InputEvent):
 	if e is InputEventKey and e.pressed and not e.echo:
 		hovered=-1
 		menu.current=""
+		if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+			menu.app.enter_campaign()
+			return
 		if e.keycode==KEY_ESCAPE:
 			menu.back()
 		elif e.keycode in STEPS:
@@ -30,19 +33,29 @@ func handle(menu,e:InputEvent):
 		menu.queue_redraw()
 	if not e is InputEventMouse: return
 	var click:bool=e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT
-	var back:bool=menu.buttons.has("back") and menu.buttons.back.has_point(e.position)
-	menu.current="back" if back else ""
+	menu.current=""
+	for key in menu.buttons:
+		if menu.buttons[key].has_point(e.position): menu.current=key
 	hovered=-1
 	for id in cells:
 		if cells[id].has_point(e.position):
 			hovered=id
 			break
 	menu.queue_redraw()
-	if click and back: menu.back()
-	elif click and hovered!=-1: select(menu,hovered)
+	if not click: return
+	match menu.current:
+		"back": menu.back()
+		"launch": menu.app.enter_campaign()
+		"fresh": menu.open("new_campaign")
+		_:
+			if hovered!=-1: select(menu,hovered)
 
 func render(menu,size:Vector2):
 	var p:=(size-Vector2(1344,630))*.5
+	var campaign=menu.app.campaign
+	var saved:bool=not campaign.checkpoint.is_empty()
+	var completed:Array=menu.app.campaign_sim.completed if menu.app.campaign_sim else campaign.checkpoint.get("completed",[])
+	var visited:Array=campaign.checkpoint.visited if saved else []
 	menu.label("КАМПАНИЯ",p+Vector2(0,-74),16,menu.GOLD,true)
 	menu.label("Карта галактики",p+Vector2(0,-29),36,menu.PALE,true)
 	menu.action_button("back",Rect2(p+Vector2(1152,-82),Vector2(192,48)),"Назад    Esc")
@@ -63,6 +76,7 @@ func render(menu,size:Vector2):
 			var a:Vector2=cells[id].get_center()
 			var b:Vector2=cells[other].get_center()
 			var locked:bool=data[str(id)].exits[key] or data[key].exits[str(id)]
+			if locked and (id in completed or other in completed): locked=false
 			var color:Color=menu.GOLD if selected in [id,other] else ROUTE
 			menu.draw_line(a,b,Color("030916"),6)
 			menu.draw_line(a,b,LOCK if locked else color,3)
@@ -71,6 +85,12 @@ func render(menu,size:Vector2):
 		var c:Vector2=cells[id].get_center()
 		var active:bool=id==selected
 		var tint:Color=menu.GOLD if active else (menu.PALE if id==hovered else ROUTE)
+		if id in visited: tint=Color("69e5ae") if not active else tint
+		if id in completed:
+			menu.draw_circle(c+Vector2(16,-16),9,menu.INK)
+			menu.draw_polyline(PackedVector2Array([c+Vector2(11,-16),c+Vector2(15,-12),c+Vector2(21,-20)]),Color("69e5ae"),2,true)
+		if id==campaign.current:
+			menu.draw_colored_polygon(PackedVector2Array([c+Vector2(-6,-32),c+Vector2(6,-32),c+Vector2(0,-25)]),menu.GOLD)
 		menu.draw_circle(c,22,menu.INK)
 		menu.draw_circle(c,20,tint if active else Color("102138"))
 		menu.draw_arc(c,20,0,TAU,48,tint,2,true)
@@ -81,9 +101,18 @@ func render(menu,size:Vector2):
 	menu.label("Гиперпереход",foot+Vector2(44,6),17,menu.PALE)
 	draw_lock(menu,foot+Vector2(236,0))
 	menu.label("Гиперзамок",foot+Vector2(256,6),17,menu.PALE)
-	menu.label("31 сектор",foot+Vector2(694,6),17,menu.MUTED)
+	if saved:
+		menu.draw_circle(foot+Vector2(430,0),6,Color("69e5ae"))
+		menu.label("Посещено   %d / 31"%visited.size(),foot+Vector2(446,6),17,menu.PALE)
+	else: menu.label("31 сектор",foot+Vector2(694,6),17,menu.MUTED)
 	details(menu,p+Vector2(864,0))
-	menu.label("← ↑ ↓ →    По переходам         ЛКМ    Выбрать сектор         Home    Штаб",p+Vector2(0,690),18,menu.MUTED)
+	menu.label("← ↑ ↓ →    Переходы       ЛКМ    Обзор сектора       Enter    Играть",p+Vector2(0,690),18,menu.MUTED)
+	var title:="Начать кампанию" if not saved else "Продолжить"
+	if menu.app.campaign_sim and menu.app.campaign_sim.finished: title="Повторить"
+	if saved and not menu.from_pause:
+		menu.action_button("fresh",Rect2(p+Vector2(864,658),Vector2(158,52)),"Заново")
+	if menu.current=="": menu.current="launch"
+	menu.action_button("launch",Rect2(p+Vector2(1036,658),Vector2(308,52)),title+"   ·   %d"%campaign.current)
 
 func draw_lock(menu,p:Vector2):
 	menu.draw_circle(p,11,menu.INK)

@@ -44,7 +44,10 @@ func setup(parent):
 func open(which:String,selection:=""):
 	page=which
 	current=selection if selection else items()[0]
-	if page=="home" and not selection and app.started and not app.sim.finished: current="play"
+	if page=="home" and not selection and app.started and not app.sim.finished and not app.sim.sector_id: current="play"
+	if page=="campaign":
+		galaxy.hovered=-1
+		galaxy.select(self,app.campaign.current)
 	drag=""
 	buttons.clear()
 	tracks.clear()
@@ -55,7 +58,7 @@ func items() -> Array:
 	match page:
 		"settings": return OPTIONS
 		"credits": return ["back"]
-		"exit","restart": return ["cancel","confirm"]
+		"exit","restart","new_campaign": return ["cancel","confirm"]
 	return HOME
 
 func label(s:String,p:Vector2,sz:int,col:Color,heavy:=false,width:=-1.0,align:=HORIZONTAL_ALIGNMENT_LEFT):
@@ -91,7 +94,7 @@ func home(size:Vector2):
 		draw_colored_polygon(points,GOLD if hot else Color("0d1726ed"))
 		draw_polyline(points,PALE if hot else LINE,1.3,true)
 		var title:String=LABELS[key]
-		if key=="play" and app.started and not app.sim.finished: title="Продолжить"
+		if key=="play" and app.basic_started and not app.basic.finished: title="Продолжить обучение"
 		label(title,Vector2(x+29,c.y+8),24,INK if hot else PALE,true)
 		var arrow:=Vector2(edge-32,c.y)
 		draw_polyline(PackedVector2Array([arrow+Vector2(-6,-7),arrow+Vector2(1,0),arrow+Vector2(-6,7)]),INK if hot else MUTED,2,true)
@@ -172,9 +175,10 @@ func _draw():
 		var box:=Rect2(size*.5-Vector2(272,120),Vector2(544,240))
 		draw_rect(box,INK)
 		draw_rect(box,LINE,false,1)
-		var restart:=page=="restart"
+		var fresh:=page=="new_campaign"
+		var restart:=page=="restart" or fresh
 		label("Начать заново?" if restart else "Выйти из игры?",box.position+Vector2(32,61),30,PALE,true)
-		label("Текущая партия будет потеряна.",box.position+Vector2(32,107),19,MUTED)
+		label("Сохранение кампании будет заменено." if fresh else "Текущая партия будет потеряна.",box.position+Vector2(32,107),19,MUTED)
 		for i in 2:
 			var key:=["cancel","confirm"][i] as String
 			action_button(key,Rect2(box.position+Vector2(32+i*248,154),Vector2(232,52)),"Начать заново" if i and restart else LABELS[key])
@@ -184,12 +188,14 @@ func back():
 		app.prefs.save()
 		drag=""
 	app.button_sound()
-	if from_pause:
+	if page=="new_campaign":
+		open("campaign")
+	elif from_pause:
 		app.show_training()
 	elif page!="home":
 		open("home",page)
 	elif app.started and not app.sim.finished:
-		app.enter_training()
+		app.resume_match()
 
 func activate(key:String):
 	match key:
@@ -206,7 +212,8 @@ func activate(key:String):
 			if app.started and not app.sim.finished: open("exit")
 			else: app.quit_game()
 		"confirm":
-			if page=="restart": app.restart()
+			if page=="new_campaign": app.enter_campaign(true)
+			elif page=="restart": app.restart()
 			else: app.quit_game()
 		"reset": app.reset_preferences()
 		_: change(key,1)
@@ -239,7 +246,7 @@ func handle(e:InputEvent):
 				current=list[posmod(list.find(current)+step,list.size())]
 			KEY_LEFT,KEY_RIGHT:
 				if current in OPTIONS.slice(0,7): change(current,1 if e.keycode==KEY_RIGHT else -1)
-				elif page in ["exit","restart"] or current in ["reset","back"] and page=="settings":
+				elif page in ["exit","restart","new_campaign"] or current in ["reset","back"] and page=="settings":
 					current=list[-2] if e.keycode==KEY_LEFT else list[-1]
 			KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: activate(current)
 		queue_redraw()

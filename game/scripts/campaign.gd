@@ -1,0 +1,159 @@
+extends RefCounted
+
+const Sim=preload("mission.gd")
+const VERSION:=1
+var path:="user://campaign.save"
+var checkpoint:Dictionary={}
+var write_failed:=false
+var current:int:
+	get: return checkpoint.get("sector",32)
+
+func read():
+	if not FileAccess.file_exists(path): return
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if not file: return
+	var state=file.get_var(false)
+	if state is Dictionary and state.get("version")==VERSION and state.has_all(["sector","entry","fields","seed","visited","completed","player"]) and FileAccess.file_exists("res://assets/camp%d.json"%state.sector):
+		checkpoint=state
+
+func save():
+	# Preserve the previous jump if the new checkpoint cannot be written.
+	write_failed=true
+	var temp:=path+".tmp"
+	var file:=FileAccess.open(temp,FileAccess.WRITE)
+	if not file: return
+	file.store_var(checkpoint,false)
+	file.flush()
+	var error:=file.get_error()
+	file.close()
+	if error==OK: write_failed=DirAccess.rename_absolute(temp,path)!=OK
+
+func begin() -> Sim:
+	checkpoint={"version":VERSION,"sector":32,"seed":randi(),"entry":Vector2i(-1,-1),
+		"visited":[32],"completed":[],"fields":{},"player":{}}
+	var sim:=restore()
+	checkpoint.player=player_state(sim)
+	save()
+	return sim
+
+static func hull(u:Sim.Unit) -> Dictionary:
+	return {"objective":u.objective,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
+		"maximum":u.maximum.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
+		"heading":u.heading,"readiness":u.readiness,"payload":hull(u.payload) if u.payload else {}}
+
+static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
+	u.objective=state.objective
+	u.hp=state.hp.duplicate()
+	u.maximum=state.maximum.duplicate()
+	u.stats=state.stats.duplicate()
+	u.level=state.level
+	u.xp=state.xp
+	u.heading=state.heading
+	u.readiness=state.readiness
+	if state.payload:
+		u.payload=restore_unit(sim,state.payload)
+		sim.units.erase(u.payload)
+
+static func restore_unit(sim:Sim,state:Dictionary) -> Sim.Unit:
+	var u:=sim.spawn(state.kind,state.owner,state.pos,state.title)
+	apply_hull(sim,u,state)
+	if u.owner==0 and u.kind in Sim.SCOUTS: sim.explorers.append(u)
+	if u.owner==0 and u.kind==61: sim.academy=u
+	return u
+
+static func player_state(sim:Sim) -> Dictionary:
+	var tech:Dictionary={}
+	for id in sim.research:
+		var branch:Sim.Research=sim.research[id]
+		tech[id]={"slots":branch.slots.duplicate(),"remaining":branch.remaining.duplicate(),
+			"waves":branch.waves,"treaty":branch.treaty}
+	return {"mother":hull(sim.mother),"stock":sim.stock.duplicate(),"tech":tech,
+		"production":sim.production,"charge":sim.charge_ticks}
+
+static func field_state(sim:Sim) -> Dictionary:
+	var units:=[]
+	for u in sim.units:
+		if u!=sim.mother and u.alive: units.append(hull(u))
+	var deposits:=[]
+	for p in sim.resources:
+		var item:=sim.resources[p]
+		deposits.append([p,item.code,item.quantity,sim.resource_frame(item)])
+	for craft in sim.shuttles:
+		if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
+	return {"units":units,"resources":deposits,"fog":sim.discoveries.duplicate()}
+
+# CD 0x36FC2, 0x37493, 0x37976 and 0x37E18 retain the perpendicular
+# coordinate, including on borders with two distinct gates.
+static func arrival(cell:Vector2i,direction:int) -> Vector2i:
+	match direction:
+		1: return Vector2i(3,cell.y)
+		-1: return Vector2i(155,cell.y)
+		10: return Vector2i(cell.x,4)
+		-10: return Vector2i(cell.x,115)
+	return Vector2i(-1,-1)
+
+func jump(sim:Sim) -> Sim:
+	assert(sim.jump_to in sim.gates.values() and sim.sector_id==current and not sim.finished)
+	checkpoint.fields[current]=field_state(sim)
+	checkpoint.completed=sim.completed.duplicate()
+	checkpoint.player=player_state(sim)
+	checkpoint.entry=arrival(sim.cell_at(sim.mother.pos),sim.jump_to-current)
+	checkpoint.sector=sim.jump_to
+	checkpoint.seed=randi()
+	if current not in checkpoint.visited: checkpoint.visited.append(current)
+	var next:=restore()
+	save()
+	return next
+
+func restore() -> Sim:
+	var sim:=Sim.new(current,checkpoint.entry,checkpoint.seed)
+	sim.completed=checkpoint.completed.duplicate()
+	if current in [21,38] and current in sim.completed: sim.unlock()
+	var player:Dictionary=checkpoint.player
+	if player:
+		apply_hull(sim,sim.mother,player.mother)
+		sim.stock=player.stock.duplicate()
+		sim.production=player.production
+		sim.charge_ticks=player.charge
+		for id in player.tech:
+			var branch:Sim.Research=sim.research[id]
+			var tech:Dictionary=player.tech[id]
+			# next_slots is shared with another race.
+			branch.slots.assign(tech.slots)
+			branch.remaining.assign(tech.remaining)
+			branch.waves=tech.waves
+			branch.treaty=tech.treaty
+	if current in checkpoint.fields:
+		var field:Dictionary=checkpoint.fields[current]
+		sim.units.assign([sim.mother])
+		sim.schools.clear()
+		sim.explorers.clear()
+		sim.academy=null
+		for state in field.units: restore_unit(sim,state)
+		sim.resources.clear()
+		for item in field.resources: sim.add_deposit(item[0],item[1],item[2],item[3])
+		sim.discoveries=field.fog.duplicate()
+		sim.explored.fill(0)
+		for index in sim.discoveries: sim.explored[index]=1
+		sim.rebuild_paths()
+	# A station or a parked ship can occupy the normal entry on a return trip.
+	var start:=sim.cell_at(sim.mother.pos)
+	var blocked:Array[Rect2]=[]
+	for u in sim.units:
+		if u!=sim.mother: blocked.append(u.bounds)
+	if sim.nav.is_point_solid(start) or blocked.any(func(b): return b.intersects(sim.mother.bounds)):
+		var best:=INF
+		for y in range(start.y-6,start.y+7):
+			for x in range(start.x-6,start.x+7):
+				var cell:=Vector2i(x,y)
+				if x<1 or y<2 or x>157 or y>118 or sim.nav.is_point_solid(cell): continue
+				var distance:=cell.distance_squared_to(start)
+				if distance>=best: continue
+				var point:=sim.nav.get_point_position(cell)
+				var rect:=Rect2(point-Sim.SHIP/2,Sim.SHIP)
+				if blocked.any(func(b): return b.intersects(rect)): continue
+				sim.mother.pos=point
+				best=distance
+	sim.mother.sight_cell=Vector2i(-1,-1)
+	sim.update_exploration()
+	return sim

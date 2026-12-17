@@ -110,6 +110,10 @@ func topbar(w:float):
 	draw_line(Vector2(0,TOP),Vector2(w,TOP),LINE,2)
 	chevron(Vector2(39,30),17,CYAN)
 	text("STAR COMMAND",Vector2(70,37),20,WHITE,true)
+	if sim.sector_id:
+		buttons["galaxy"]=Rect2(266,10,150,40)
+		panel(buttons.galaxy,PANEL,CYAN if buttons.galaxy.has_point(mouse) else LINE)
+		center("Сектор  %d"%sim.sector_id,buttons.galaxy,16,CYAN,true)
 	var x := w*.5-172
 	for code in range(102,107):
 		var src:Rect2=app.sector.mineral_frame(code,2,0)
@@ -152,6 +156,9 @@ func minimap(y:float):
 	mini=Rect2(18,y+14,184,138)
 	panel(mini.grow(3),BG,LINE)
 	draw_texture_rect(app.sector.mini,mini,false)
+	for gate:Vector2i in sim.gates:
+		var dot:=mini.position+mini.size*sim.nav.get_point_position(gate)/Sim.WORLD
+		draw_circle(dot,3,Color("65ffa1"))
 	for u in sim.units:
 		if not u.on_minimap or not app.sector.on_radar(u): continue
 		var p := mini.position+mini.size*u.pos/Sim.WORLD
@@ -266,7 +273,7 @@ func commands(w:float,y:float):
 		var active:=key=="0" and sim.selected==[sim.mother]
 		var col:=CYAN if active or a.has_point(mouse) else DIM
 		panel(a,Color("143238") if active else PANEL,col if a.has_point(mouse) else LINE)
-		center(COMMANDS[key],a,14,col,true)
+		center("F   Задание" if sim.sector_id and key=="3" else COMMANDS[key],a,14,col,true)
 	production_panel(start,y+46,width)
 
 func production_panel(x:float,y:float,width:float):
@@ -455,7 +462,7 @@ func dialog(sz:Vector2):
 	var box:=Rect2(sz/2-Vector2(276,226),Vector2(552,452))
 	panel(box,BG,LINE)
 	var p:=box.position
-	text("STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
+	text("STAR COMMAND     /     СЕКТОР %d"%sim.sector_id if sim.sector_id else "STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
 	var title:="Флагман потерян" if done else "Пауза"
 	text(title,p+Vector2(32,92),34,WHITE,true)
 	var rows:=["ЛКМ или рамка     Выбрать корабли","ПКМ     Переместить    ·    Shift     Добавить","WASD или средняя кнопка мыши     Камера","Колесо     Масштаб    ·    Пробел     Следить","Enter     Флагман    ·    L     Последний заказ","M     Звук    ·    Esc     Отмена или пауза"]
@@ -465,7 +472,7 @@ func dialog(sz:Vector2):
 	var b:=Rect2(p+Vector2(284,309),Vector2(232,49))
 	buttons["restart"]=a
 	panel(a,PANEL,CYAN if a.has_point(mouse) else LINE)
-	center("Начать заново",a,17,WHITE,true)
+	center("К началу сектора" if sim.sector_id else "Начать заново",a,17,WHITE,true)
 	buttons["quit" if done else "resume"]=b
 	panel(b,CYAN.lightened(.2) if b.has_point(mouse) else CYAN)
 	center("Выйти" if done else "Продолжить",b,17,BG,true)

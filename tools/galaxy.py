@@ -37,14 +37,30 @@ SECTORS = {
 }
 
 
-def prepare_galaxy(cd, out, copy):
+def prepare_galaxy(cd, out, copy, allowed):
+    template = (cd / 'cd/STARCOM/DATA/GAMEA.TXT').read_text().splitlines()
+    initial = list(map(int, template[1].split()))
+    assert template[0].split() == ['2', '3']
     # Each exit spans five tiles. The western gate of 21 and southern gate
     # of 38 have a closed 5x5 lock instead of a normal strip on that side.
     copy('screens/CAMPMAP.png')
     data = {}
     for number, (title, goal, reward) in SECTORS.items():
         copy(f'screens/HYPER{number}.png')
-        rows = json.loads((cd / f'fields/CAMP{number}.json').read_text())['terrain']
+        field = json.loads((cd / f'fields/CAMP{number}.json').read_text())
+        rows = field['terrain']
+        copy(f"tiles/MAP{field['banks'][2]}.png")
+        # Slot 1 is the co-op lieutenant. Give the solo player the allied
+        # contingent, excluding the second flagship.
+        objects = [dict(owner=0 if o[0] == 1 else o[0], type=o[1], x=o[2], y=o[3], raw=o)
+                   for o in field['initial'] if o and o[:2] != [1, 6]]
+        level = dict(banks=field['banks'], terrain=rows, objects=objects, initial=initial,
+                     blocked=[[x,y] for y,row in enumerate(rows) for x,v in enumerate(row) if v not in allowed],
+                     resources=[[x,y,v] for y,row in enumerate(field['layer']) for x,v in enumerate(row)
+                                if 102 <= v <= 107],
+                     hints=[dict(title=f'{number} · {title}', text=goal),
+                            dict(title='Гиперпереход', text='Приведи флагман к зелёному проходу на краю сектора. При переходе игра сохранится. ПКМ по радару открывает карту галактики.')])
+        (out / f'camp{number}.json').write_text(json.dumps(level, ensure_ascii=False, separators=(',',':')), encoding='utf-8')
         edges = ((-10, rows[0], 6235), (10, rows[-1], 6240),
                  (-1, [r[0] for r in rows], 6230), (1, [r[-1] for r in rows], 6225))
         exits = {}

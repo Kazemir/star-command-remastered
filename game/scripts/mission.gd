@@ -97,6 +97,7 @@ class Unit extends "res://scripts/ship_state.gd":
 		if frame.size.x==92: return Rect2(bounds.position+Vector2(24,0),SHIP)
 		return bounds
 
+	var objective:=false
 	var computer_pilot:=false
 	var repath_delay:=0
 	var navigating: bool:
@@ -210,12 +211,23 @@ class Shuttle extends Guided:
 
 var shuttles:Array[Shuttle]=[]
 
-func _init():
+var sector_id:=0
+var gates:Dictionary={}
+var lock_open:=false
+var jump_to:=0
+var completed:Array=[]
+
+func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
+	sector_id=number
+	if sector_id: mineral_rng.seed=seed_value
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
 	for branch:Research in research.values():
 		branch.next_slots=research[branch.next_university].slots
 	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/ship_stats.json"))
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
+	if sector_id:
+		data.merge(JSON.parse_string(FileAccess.get_file_as_string("res://assets/camp%d.json"%sector_id)),true)
+		find_gates()
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
 	explored.resize(GRID.x*GRID.y)
@@ -242,16 +254,65 @@ func _init():
 			var quantity:=3 if code==106 else mineral_rng.randi_range(1,3)
 			add_deposit(point,code,quantity,mineral_rng.randi_range(0,7))
 	for o in data.objects:
-		var u := spawn(int(o.type), int(o.owner), Vector2(o.x,o.y)*CELL, o.name, o.raw)
+		var kind:=int(o.type)
+		var u := spawn(kind, int(o.owner), Vector2(o.x,o.y)*CELL, model_name(kind) if sector_id else o.name, o.raw)
 		# DOS anchors the left edge at the column and the bottom at row*24+23.
 		u.pos += Vector2(u.frame.size.x*0.5,23-u.frame.size.y*0.5)
-		if u.kind == 6: mother = u
+		# CD 0x3912F: flagged hostiles except the third faction's Switchers.
+		u.objective=sector_id!=0 and o.raw[38]<-1 and u.owner>1 and not (kind==35 and u.owner==3)
+		if u.kind==6 and u.owner==0:
+			mother=u
+			if entry.x>=0: mother.pos=Vector2(entry)*CELL+nav.offset
 		if u.kind == 61: academy = u
 		if u.kind in SCOUTS and u.owner==0: explorers.append(u)
 	rebuild_paths()
 	update_exploration()
 	selected.assign([mother])
 	battle=load("res://scripts/combat.gd").new(self)
+
+static func model_name(kind:int) -> String:
+	for order_id in 64:
+		if Research.kind_for(order_id)==kind:
+			return Research.PANEL[58+floori(order_id/16.0)][order_id%16]
+	return NAMES.get(kind,"Корабль")
+
+func find_gates():
+	for x in GRID.x:
+		if int(data.terrain[0][x])==6235: gates[Vector2i(x+1,1)]=sector_id-10
+		if int(data.terrain[-1][x])==6240: gates[Vector2i(x+1,119)]=sector_id+10
+	for y in GRID.y:
+		if int(data.terrain[y][0])==6230: gates[Vector2i(0,y+2)]=sector_id-1
+		if int(data.terrain[y][-1])==6225: gates[Vector2i(158,y+2)]=sector_id+1
+
+func unlock():
+	lock_open=true
+	if sector_id==21: gates[Vector2i(0,102)]=20
+	if sector_id==38: gates[Vector2i(126,119)]=48
+
+func check_gates():
+	var cell:=cell_at(mother.pos)
+	if not lock_open and sector_id in [21,38]:
+		if sector_id==38 and cell==Vector2i(126,117): unlock()
+		if sector_id==21:
+			for u in units:
+				if u.kind==21 and u.owner==0 and cell_at(u.pos)==Vector2i(2,102):
+					unlock()
+					break
+		if lock_open: notice.emit("Гиперзамок открыт")
+	if sector_id not in completed:
+		if sector_id in [21,38]:
+			if lock_open: completed.append(sector_id)
+		elif not units.any(func(u): return u.objective and u.owner>1 and u.alive):
+			completed.append(sector_id)
+			notice.emit("Задание сектора %d выполнено"%sector_id)
+	for gate:Vector2i in gates:
+		var delta:=cell-gate
+		var vertical:=absi(int(gates[gate])-sector_id)==10
+		var along:=delta.x if vertical else delta.y
+		var across:=delta.y if vertical else delta.x
+		if across==0 and along>=-1 and along<=2:
+			jump_to=gates[gate]
+			return
 
 func cell_at(p:Vector2) -> Vector2i:
 	return Vector2i(((p-nav.offset)/CELL).round())
@@ -546,7 +607,7 @@ func issue_order(point:Vector2,convoy:bool,destinations:Dictionary,enemy:Unit) -
 		var actor:=selected[0]
 		if actor.kind==35 and enemy!=actor: return switch_places(actor,enemy)
 		if actor.kind in REPAIRS and enemy!=actor: return battle.request_repair(actor,enemy)
-	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==57) and enemy.kind!=54
+	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==57) and (sector_id!=0 or enemy.kind!=54)
 	if attack:
 		group_units=group_units.filter(func(u): return u.can_attack and battle.can_target(u,enemy))
 		if group_units.is_empty():
@@ -582,6 +643,8 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	var sent := 0
 	var goal := cell_at(point)
+	if sector_id and mother in group_units and Rect2(Vector2.ZERO,WORLD).has_point(point):
+		goal=goal.clamp(Vector2i(0,1),GRID-Vector2i(2,1))
 	if not nav.is_in_boundsv(goal): return false
 	# The nearest hull takes the lead. Followers using Shift stop along
 	# the leader's approach, two cells apart, instead of passing it.
@@ -1157,6 +1220,7 @@ func tick(dt:float):
 			battle.advance_effects()
 		else:
 			step_mission()
+			if jump_to: break
 
 func step_mission():
 	time+=STEP_DT
@@ -1168,6 +1232,7 @@ func step_mission():
 		if finished: return
 	mine()
 	train()
+	if sector_id: check_gates()
 
 func free_pickup(point:Vector2) -> Vector2:
 	while resources.has(point) or shuttles.any(func(craft:Shuttle): return craft.sample==point):

@@ -22,12 +22,12 @@ def copy(path, newname=None):
     if not target.exists() or (CD / path).read_bytes() != target.read_bytes():
         shutil.copyfile(CD / path, target)
 
-prepare_galaxy(CD, OUT, copy)
 field = read('fields/BASIC.json')
 objects = read('fields/BASIC-objects.json')
 hints = read('fields/BASIC-hints.ru.json')
 allowed = set(map(int, (CD / 'tables/TERRSTAT.TXT').read_text().split()))
 allowed.add(-1)
+prepare_galaxy(CD, OUT, copy, allowed)
 assert field['banks'] == [2, 1, 16] and len(field['terrain']) == 120
 hint_tiles = {hint['tile'] + k for hint in hints for k in range(25)}
 walkable = allowed | hint_tiles
@@ -49,7 +49,7 @@ assert all(len(levels)==7 and all(len(row)==29 for row in levels) for levels in 
 # PCX screens extracted from the CD. BACK has no baked-in menu buttons.
 for screen in ('BACK','CREDITS'):
     copy(f'screens/{screen}.png')
-for bank in (1,2):
+for bank in range(1,6):
     copy(f'tiles/TERRAIN{bank}.png')
 for sheet in ['basic-units','resources','solinite','shuttle','selection']:
     copy(f'ships/{sheet}.png')

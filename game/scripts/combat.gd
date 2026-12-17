@@ -181,7 +181,7 @@ func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
 	if v.kind==32 and u.kind<44: return false
 	if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
-	return v.alive and (v.kind!=54 or v.owner==0) and (u.owner==0)!=(v.owner==0)
+	return v.alive and (sim.sector_id!=0 or v.kind!=54 or v.owner==0) and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
@@ -480,6 +480,10 @@ func fly_fighters():
 func launch(u:Sim.Unit,v:Sim.Unit):
 	if not u.spend_charge(): return
 	var count:=u.volley_size
+	# CD 0x10760 and 0x10FE5: skip one enemy shot or add a central allied shot.
+	if u.kind in [50,BASE]:
+		if u.owner>1 and (34 if u.kind==50 else 32) in sim.completed: count=1
+		if u.owner==0 and (35 if u.kind==50 else 58) in sim.completed: count=3
 	for i in count:
 		var s:=Shot.new()
 		s.source=u
@@ -492,8 +496,10 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		if u.kind==37:
 			s.turn_period=5
 			offset=[4,2,-2][i] if i<count-1 else -4
+		elif u.kind in [50,BASE]:
+			offset=[4,0,-4][i] if count==3 else (-4 if i==count-1 else 4)
 		elif count==2 and u.kind!=11:
-			offset=(4 if i==0 else -4) if u.kind in [50,BASE] else (-4 if i==0 else 4)
+			offset=-4 if i==0 else 4
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
 		s.pos=u.pos
@@ -516,7 +522,7 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	if model==15: center+=Vector2(12,-12)
 	elif model==114: center+=Vector2(23,-23)
 	for v:Sim.Unit in victims:
-		if not v.alive or (v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
+		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
 		var distance:=(center-v.pos).abs()
 		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
 		var owner:=v.owner

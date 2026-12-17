@@ -5,6 +5,10 @@ const Sector = preload("sector.gd")
 const Hud = preload("hud.gd")
 var test_view
 var sim := Sim.new()
+var basic:=sim
+var campaign:=preload("campaign.gd").new()
+var campaign_sim:Sim
+var basic_started:=false
 var sector := Sector.new()
 var hud := Hud.new()
 var camera := Camera2D.new()
@@ -24,6 +28,8 @@ var muted:bool:
 var remembered:={"music":80,"effects":80}
 var zoom := 1.8
 var focus := Vector2(504,364)
+var basic_focus:=focus
+var basic_zoom:=zoom
 var sounds:Array[AudioStreamPlayer] = []
 var ui_sound:=AudioStreamPlayer.new()
 var radio:=AudioStreamPlayer.new()
@@ -81,7 +87,10 @@ func _ready():
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза")
 	hud.left=6
 	var testing:="--smoke-test" in OS.get_cmdline_user_args() and ResourceLoader.exists("res://tests/smoke.gd")
-	if testing: prefs.path=""
+	if testing:
+		prefs.path=""
+		campaign.path=OS.get_temp_dir().path_join("scr-campaign-%d.save"%OS.get_process_id())
+	else: campaign.read()
 	prefs.read()
 	var restarting:=get_tree().has_meta("restart_training")
 	if restarting: get_tree().remove_meta("restart_training")
@@ -112,15 +121,71 @@ func show_training():
 	update_camera()
 	apply_audio()
 
+func switch_field(model:Sim):
+	if sim==basic:
+		basic_focus=focus
+		basic_zoom=zoom
+	if model==basic: zoom=basic_zoom
+	pointer=Vector2.ZERO
+	for player in sounds: player.stop()
+	sim.voice.disconnect(play_voice)
+	sim.notice.disconnect(hud.toast)
+	sim.sound.disconnect(play_sound)
+	sector.hide()
+	sector.queue_free()
+	sim=model
+	sector=Sector.new()
+	add_child(sector)
+	sector.setup(sim)
+	hud.sim=sim
+	hud.buttons.clear()
+	hud.hint_index=-1
+	hud.left=0
+	sim.voice.connect(play_voice)
+	sim.notice.connect(hud.toast)
+	sim.sound.connect(play_sound)
+	follow=null
+	placing=-1
+	holding=false
+	dragging=false
+	map_drag=false
+	panning=false
+	last_sound_frame.clear()
+	focus=basic_focus if sim==basic else sim.mother.pos
+	started=true
+	paused=false
+	show_training()
+	if sim.sector_id:
+		hud.hint_index=0
+		hud.toast("Ошибка записи сохранения" if campaign.write_failed else "Сектор %d   ·   ПКМ по радару — галактика"%sim.sector_id)
+
+func enter_campaign(fresh:=false):
+	if fresh or campaign.checkpoint.is_empty(): campaign_sim=campaign.begin()
+	elif not campaign_sim or campaign_sim.finished: campaign_sim=campaign.restore()
+	if campaign_sim==sim: resume_match()
+	else: switch_field(campaign_sim)
+
+func resume_match():
+	if paused: pause_game()
+	show_training()
+
 func enter_training():
+	basic_started=true
+	if sim.sector_id:
+		if basic.finished: basic=Sim.new()
+		switch_field(basic)
+		return
 	if sim.finished:
 		restart()
 		return
 	started=true
-	if paused: pause_game()
-	show_training()
+	resume_match()
 
 func restart():
+	if sim.sector_id:
+		campaign_sim=campaign.restore()
+		switch_field(campaign_sim)
+		return
 	# Complete the current input dispatch before replacing the scene.
 	get_tree().set_meta("restart_training",true)
 	get_tree().reload_current_scene.call_deferred()
@@ -281,6 +346,7 @@ func button(action:String):
 			if sim.finished: restart()
 			else: show_menu("restart",true)
 		"home": show_menu()
+		"galaxy": show_menu("campaign",true)
 		"settings": show_menu("settings",true)
 		"quit": quit_game()
 		"audio": set_preference("sound",muted)
@@ -401,6 +467,8 @@ func _input(e:InputEvent):
 		if id==MOUSE_BUTTON_LEFT:
 			map_drag=true
 			pan_map()
+		elif id==MOUSE_BUTTON_RIGHT and sim.sector_id:
+			show_menu("campaign",true)
 		elif id==MOUSE_BUTTON_RIGHT:
 			sim.order((pointer-hud.mini.position)/hud.mini.size*Sim.WORLD,e.shift_pressed)
 		return
@@ -439,6 +507,9 @@ func _physics_process(dt):
 	if paused: return
 	if sim.finished and not sim.battle.destruction.active(): return
 	sim.tick(dt)
+	if sim.jump_to and not sim.finished:
+		campaign_sim=campaign.jump(sim)
+		switch_field(campaign_sim)
 	if sim.finished: sector.queue_redraw()
 
 func _process(dt):

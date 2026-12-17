@@ -73,25 +73,32 @@ func make_grid():
 	rocks.material.shader = preload("rocks.gdshader")
 	rocks.z_index = -1
 	add_child(rocks)
-	for bank in [1,2]:
+	var banks:Array=sim.data.get("banks",[2,1])
+	for i in banks.size():
+		var bank:=int(banks[i])
+		var special:=i==2
 		var source := TileSetAtlasSource.new()
-		source.texture = load("res://assets/TERRAIN%d.png"%bank)
+		source.texture = load(("res://assets/MAP%d.png" if special else "res://assets/TERRAIN%d.png")%bank)
 		source.texture_region_size = Vector2i(24,24)
 		source.use_texture_padding = false
-		rocks.tile_set.add_source(source,bank)
-		for index in 1605: source.create_tile(Vector2i(index%45,floori(index/45.0)))
+		rocks.tile_set.add_source(source,i+1)
+		var width:=30 if special else 45
+		for index in (300 if special else 1605): source.create_tile(Vector2i(index%width,floori(float(index)/width)))
 	var map := Image.create(160,120,false,Image.FORMAT_RGB8)
 	map.fill(Color("071523"))
 	for y in 120:
 		for x in 160:
 			var id := int(sim.data.terrain[y][x])
-			if id<0 or id>=6000: continue # lettering is replaced by localised objectives
+			if id<0: continue
+			if id>=6000:
+				if sim.sector_id: rocks.set_cell(Vector2i(x,y),3,Vector2i((id-6000)%30,floori((id-6000)/30.0)))
+				continue
 			var idx := id%3000
 			if idx>=1000: idx-=445
-			var bank := 2 if id<3000 else 1
+			var bank := 1 if id<3000 else 2
 			rocks.set_cell(Vector2i(x,y),bank,Vector2i(idx%45,floori(idx/45.0)))
 			if Vector2i(x,y) in sim.terrain_solid:
-				map.set_pixel(x,y,Color("28494f") if bank==2 else Color("374c64"))
+				map.set_pixel(x,y,Color("28494f") if int(banks[bank-1])==2 else Color("374c64"))
 	terrain_map=map
 	radar_known.resize(RADAR_SIZE.x*RADAR_SIZE.y)
 	radar.fill(UNKNOWN)
@@ -269,6 +276,11 @@ func _draw():
 	refresh_fog()
 	var t := sim.time
 	draw_resources()
+	for gate:Vector2i in sim.gates:
+		var p:=sim.nav.get_point_position(gate)
+		var offset:=Vector2(0,34 if gate.y==1 else -34) if gate.y in [1,119] else Vector2(30 if gate.x==0 else -30,0)
+		halo(p,86,Color("53ff90"),.4+.2*sin(t*4))
+		draw_string(ThemeDB.fallback_font,p+offset+Vector2(-12,5),str(sim.gates[gate]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("89ffc2"))
 	for u in sim.units:
 		draw_unit(u)
 		if sim.battle and (u in sim.battle.targets or u.hp[0]<u.maximum[0]):
