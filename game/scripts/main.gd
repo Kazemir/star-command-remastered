@@ -3,8 +3,7 @@ extends Node
 const Sim = preload("mission.gd")
 const Sector = preload("sector.gd")
 const Hud = preload("hud.gd")
-const DuelView=preload("duel_view.gd")
-var duel_view:DuelView
+var test_view
 var sim := Sim.new()
 var sector := Sector.new()
 var hud := Hud.new()
@@ -20,7 +19,6 @@ var paused := false
 var prefs:=preload("preferences.gd").new()
 var menu:=preload("title_menu.gd").new()
 var started:=false
-var duel_from_menu:=false
 var muted:bool:
 	get: return not prefs.values.sound
 var remembered:={"music":80,"effects":80}
@@ -82,7 +80,7 @@ func _ready():
 	sim.sound.connect(play_sound)
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза")
 	hud.left=6
-	var testing:="--smoke-test" in OS.get_cmdline_user_args()
+	var testing:="--smoke-test" in OS.get_cmdline_user_args() and ResourceLoader.exists("res://tests/smoke.gd")
 	if testing: prefs.path=""
 	prefs.read()
 	var restarting:=get_tree().has_meta("restart_training")
@@ -154,9 +152,9 @@ func apply_audio():
 		var channel:="voices" if player==radio else "effects"
 		player.volume_db=prefs.volume(channel,-9 if player==radio else -13)
 		if muted or not prefs.values[channel]: player.stop()
-		player.stream_paused=paused and not duel_view
+		player.stream_paused=paused and not test_view
 	score.volume_db=prefs.volume("music",-19)
-	var silent:bool=muted or not prefs.values.music or (paused and not menu.visible and not duel_view)
+	var silent:bool=muted or not prefs.values.music or (paused and not menu.visible and not test_view)
 	score.stream_paused=silent
 	if not silent and not score.playing and DisplayServer.get_name()!="headless": score.play()
 
@@ -173,7 +171,7 @@ func audio_channel(key:String):
 var last_sound_frame:Dictionary={}
 
 func play_voice(fx:int):
-	if muted or not prefs.values.voices or (paused and not duel_view): return
+	if muted or not prefs.values.voices or (paused and not test_view): return
 	radio.stream=voices[fx]
 	radio.play()
 
@@ -183,30 +181,6 @@ func play_sound(n:int):
 	last_sound_frame[n]=frame
 	if (n in [Sim.LEARN_SOUND,Sim.LEVEL_SOUND] or n>=11) and sounds[n].playing: return
 	sounds[n].play()
-
-func toggle_duel():
-	holding=false
-	dragging=false
-	map_drag=false
-	panning=false
-	for player in sounds: player.stop()
-	if duel_view:
-		duel_view.queue_free()
-		duel_view=null
-		if duel_from_menu:
-			show_menu()
-			menu.current="duel"
-			return
-	else:
-		duel_from_menu=menu.visible
-		menu.hide()
-		duel_view=DuelView.new()
-		hud.get_parent().add_child(duel_view)
-		duel_view.open(self)
-	hud.visible=duel_view==null
-	sector.visible=duel_view==null
-	hud.set_process(duel_view==null)
-	apply_audio()
 
 func quit_game(code:=0):
 	paused=true
@@ -300,9 +274,8 @@ func button(action:String):
 			hud.left=0
 			follow=null
 		return
-	if action in ["0","1","2","4","duel"]: placing=-1
+	if action in ["0","1","2","4"]: placing=-1
 	match action:
-		"duel": toggle_duel()
 		"pause","resume": pause_game()
 		"restart":
 			if sim.finished: restart()
@@ -354,8 +327,8 @@ func _input(e:InputEvent):
 	if menu.visible:
 		menu.handle(e)
 		return
-	if duel_view:
-		duel_view.handle(e)
+	if test_view:
+		test_view.handle(e)
 		return
 	var complete:=sim.finished
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -365,7 +338,6 @@ func _input(e:InputEvent):
 			return
 		if paused or complete: return
 		match e.physical_keycode:
-			KEY_F2: toggle_duel()
 			KEY_1: button("0")
 			KEY_2: button("1")
 			KEY_X,KEY_H: button("2")
@@ -461,8 +433,8 @@ func axis(a:Key,b:Key) -> int:
 func _physics_process(dt):
 	if menu.visible: return
 	dt*=prefs.rate
-	if duel_view:
-		duel_view.duel.advance(dt)
+	if test_view:
+		test_view.advance(dt)
 		return
 	if paused: return
 	if sim.finished and not sim.battle.destruction.active(): return
@@ -470,7 +442,7 @@ func _physics_process(dt):
 	if sim.finished: sector.queue_redraw()
 
 func _process(dt):
-	if menu.visible or duel_view or paused or sim.finished: return
+	if menu.visible or test_view or paused or sim.finished: return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
 	if not dir.is_zero_approx():
 		follow=null

@@ -6,6 +6,7 @@ import subprocess
 import struct
 import zlib
 
+from galaxy import prepare_galaxy
 from ship_info import descriptions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,7 @@ def copy(path, newname=None):
     if not target.exists() or (CD / path).read_bytes() != target.read_bytes():
         shutil.copyfile(CD / path, target)
 
+prepare_galaxy(CD, OUT, copy)
 field = read('fields/BASIC.json')
 objects = read('fields/BASIC-objects.json')
 hints = read('fields/BASIC-hints.ru.json')

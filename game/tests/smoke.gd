@@ -4,6 +4,25 @@ extends Node
 var app
 var failed := false
 
+func open_duel():
+	for player in app.sounds: player.stop()
+	app.test_view=preload("duel_view.gd").new()
+	app.hud.get_parent().add_child(app.test_view)
+	app.test_view.open(app)
+	app.test_view.closed.connect(close_duel)
+	app.hud.hide()
+	app.sector.hide()
+	app.hud.set_process(false)
+	app.apply_audio()
+
+func close_duel():
+	app.test_view.queue_free()
+	app.test_view=null
+	app.hud.show()
+	app.sector.show()
+	app.hud.set_process(true)
+	app.apply_audio()
+
 func snap(id, crop:=Rect2i()):
 	# A covered macOS window can skip drawing while the simulation advances.
 	await get_tree().process_frame
@@ -160,12 +179,38 @@ func check_title():
 	check(app.prefs.values==app.prefs.DEFAULTS,"reset settings")
 	key(KEY_ESCAPE)
 	await step(0)
-	click(menu.buttons.duel.get_center())
+	check(not menu.buttons.has("duel"),"no test duel on title")
+	click(menu.buttons.campaign.get_center())
 	await step(0)
-	check(app.duel_view!=null and not menu.visible,"duel from title")
+	var galaxy=menu.galaxy
+	check(menu.page=="campaign" and galaxy.selected==32 and galaxy.data.size()==31,"campaign map starts at HQ")
+	await snap("galaxy")
+	var links:=0
+	var locks:=0
+	var fits:=true
+	for id in galaxy.cells:
+		var record:Dictionary=galaxy.data[str(id)]
+		links+=record.exits.size()
+		locks+=record.exits.values().count(true)
+		galaxy.select(menu,id)
+		fits=fits and galaxy.preview.get_size()==Vector2(320,200)
+		fits=fits and menu.bold.get_string_size(record.title,HORIZONTAL_ALIGNMENT_LEFT,-1,26).x<=432
+		for line in [record.goal,record.reward]:
+			fits=fits and menu.font.get_multiline_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,432,19).y<=90
+	check(links==76 and locks==2,"38 paired routes and two hyperspace locks")
+	check(fits,"all 31 briefings fit their cards")
+	key(KEY_HOME)
+	key(KEY_LEFT)
+	check(galaxy.selected==31,"follow west gate")
+	key(KEY_DOWN)
+	key(KEY_RIGHT)
+	check(galaxy.selected==41,"no gate to adjacent sector 42")
+	click(galaxy.cells[38].get_center())
+	await step(0)
+	check(galaxy.selected==38 and galaxy.data["38"].exits["48"],"inspect hyperspace lock")
 	key(KEY_ESCAPE)
 	await step(0)
-	check(menu.visible and menu.page=="home" and m.time==0,"duel returns to title")
+	check(menu.visible and menu.page=="home" and menu.current=="campaign" and m.time==0,"map returns to title")
 	click(menu.buttons.play.get_center())
 	await step(0)
 	check(app.started and not menu.visible and app.sector.visible and app.hud.visible,"start BASIC")
@@ -186,6 +231,12 @@ func check_title():
 	click(app.hud.buttons.home.get_center())
 	await step(0)
 	check(menu.visible and menu.page=="home" and app.paused,"return to main menu with paused match")
+	var frozen:float=m.time
+	click(menu.buttons.campaign.get_center())
+	await step(0)
+	click(menu.buttons.back.get_center())
+	await step(0)
+	check(menu.page=="home" and app.paused and app.sim==m and m.time==frozen,"map preserves paused BASIC")
 	click(menu.buttons.exit.get_center())
 	await step(0)
 	check(menu.page=="exit","confirm exit during a match")
@@ -258,17 +309,19 @@ func run(scene):
 	check_descriptions()
 	var before:float=m.time
 	key(KEY_F2)
+	check(app.test_view==null and not app.hud.buttons.has("duel"),"no test duel via F2 or HUD")
+	open_duel()
 	await step(0)
-	check(app.duel_view!=null and not app.sector.visible,"enter duel from BASIC")
+	check(app.test_view!=null and not app.sector.visible,"enter duel from BASIC")
 	await snap("duel")
-	click(app.duel_view.buttons["size"].get_center())
+	click(app.test_view.buttons["size"].get_center())
 	await step(0)
-	var panel=app.duel_view
+	var panel=app.test_view
 	await drag_selection(panel.origin+Vector2(155,190)*panel.scale_factor,panel.origin+Vector2(84,91)*panel.scale_factor)
 	check(panel.sim.selected.size()==2,"duel reverse box selects two scouts")
 	key(KEY_2)
 	key(KEY_SPACE)
-	var arena=app.duel_view.duel
+	var arena=app.test_view.duel
 	arena.sim.rng.seed=123
 	arena.advance(5.5)
 	await step(0)
@@ -277,7 +330,7 @@ func run(scene):
 	key(KEY_V)
 	key(KEY_SPACE)
 	key(KEY_X)
-	var mobile=app.duel_view.duel
+	var mobile=app.test_view.duel
 	mobile.sim.rng.seed=123
 	mobile.advance(7.5)
 	await step(0)
@@ -285,13 +338,13 @@ func run(scene):
 	await snap("pursuit")
 	key(KEY_ESCAPE)
 	await step(0)
-	check(app.duel_view==null and app.sector.visible and app.sim==m and m.time==before,"resume original BASIC")
-	click(app.hud.buttons["duel"].get_center())
+	check(app.test_view==null and app.sector.visible and app.sim==m and m.time==before,"resume original BASIC")
+	open_duel()
 	await step(0)
-	check(app.duel_view!=null,"duel via header")
+	check(app.test_view!=null,"test arena reopens")
 	key(KEY_B)
 	await step(0)
-	var view=app.duel_view
+	var view=app.test_view
 	var bomb=view.sim.find_type(55)
 	var matrix=view.sim.find_type(68)
 	click(view.origin+bomb.pos*view.scale_factor)
@@ -299,7 +352,7 @@ func run(scene):
 	click(view.origin+matrix.pos*view.scale_factor)
 	click(view.origin+view.sim.explorers[0].pos*view.scale_factor,MOUSE_BUTTON_RIGHT)
 	check(view.duel.battle.repairs.size()==1,"Repair Matrix dispatch")
-	key(KEY_F2)
+	key(KEY_ESCAPE)
 	await step(0)
 	await snap("initial")
 	var dark=m.point_unit(m.BLOCKADE,1)

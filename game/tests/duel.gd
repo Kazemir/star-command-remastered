@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Sim=preload("mission.gd")
-const Combat=preload("combat.gd")
+const Sim=preload("res://scripts/mission.gd")
+const Combat=preload("res://scripts/combat.gd")
 const FIELD:=Vector2(624,384)
 const DT:=Sim.STEP_DT
 var sim:=Sim.new()

@@ -1,5 +1,5 @@
 extends SceneTree
-const Duel=preload("res://scripts/duel.gd")
+const Duel=preload("res://tests/duel.gd")
 var failures:=0
 func check(ok:bool,what:String):
 	if ok: print("OK  ",what)

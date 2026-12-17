@@ -13,6 +13,11 @@ func marquee() -> Rect2:
 	var end:=mouse.clamp(origin,origin+Duel.FIELD*scale_factor)
 	return Rect2(start_point,end-start_point).abs()
 
+signal closed
+
+func advance(dt):
+	duel.advance(dt)
+
 func open(parent):
 	setup(parent)
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -28,7 +33,7 @@ func reset(size:int, mobile_enemy:=false, support:=false):
 
 func action(key:String):
 	match key:
-		"exit": app.toggle_duel()
+		"exit": closed.emit()
 		"again": reset(duel.count,duel.opponent.kind==33,duel.support)
 		"size": reset(4 if duel.count==1 else 1,duel.opponent.kind==33,duel.support)
 		"play":
@@ -41,7 +46,7 @@ func action(key:String):
 func handle(e:InputEvent):
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
-			KEY_ESCAPE,KEY_F2: action("exit")
+			KEY_ESCAPE: action("exit")
 			KEY_SPACE: action("play")
 			KEY_R: action("again")
 			KEY_G: action("size")
@@ -154,7 +159,7 @@ func _draw():
 	text("Попадания   %d"%duel.battle.contacts,Vector2(245,46),16,DIM)
 	control("size","G    "+("Взять группу" if duel.count==1 else "Один корабль"),Rect2(sz.x-595,16,190,44))
 	control("again","R    Сначала",Rect2(sz.x-391,16,160,44))
-	control("exit","Esc    В меню" if app.duel_from_menu else "Esc    В BASIC",Rect2(sz.x-218,16,198,44))
+	control("exit","Esc    В BASIC",Rect2(sz.x-218,16,198,44))
 	draw_rect(Rect2(0,y,sz.x,148),BG)
 	if not sim.selected.is_empty(): draw_info(sim.selected[0],Vector2(34,y+44))
 	else: text("Флот потерян" if sim.explorers.is_empty() else "Нет выделения",Vector2(34,y+56),20,END,true)

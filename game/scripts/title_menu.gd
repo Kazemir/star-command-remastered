@@ -5,10 +5,10 @@ const PALE:=Color("fff1d7")
 const MUTED:=Color("a7b3c5")
 const INK:=Color("080e19")
 const LINE:=Color("394151")
-const HOME:=["play","duel","settings","credits","exit"]
+const HOME:=["campaign","play","settings","credits","exit"]
 const OPTIONS:=["sound","music","effects","voices","speed","camera","fullscreen","reset","back"]
 const LABELS:={
-	"play":"Обучение","duel":"Учебный бой","settings":"Настройки","credits":"Авторы","exit":"Выход",
+	"play":"Обучение","campaign":"Кампания","settings":"Настройки","credits":"Авторы","exit":"Выход",
 	"sound":"Звук","music":"Музыка","effects":"Эффекты","voices":"Голоса","speed":"Скорость игры",
 	"camera":"Скорость камеры","fullscreen":"На весь экран","reset":"Сбросить","back":"Назад",
 	"cancel":"Отмена","confirm":"Выйти",
@@ -18,6 +18,7 @@ const SPEEDS:=["Медленно","Обычно","Быстро"]
 const COVER:=preload("res://assets/BACK.png")
 const CREDITS:=preload("res://assets/CREDITS.png")
 var app
+var galaxy=preload("galaxy.gd").new()
 var page:="home"
 var from_pause:=false
 var buttons:Dictionary={}
@@ -43,6 +44,7 @@ func setup(parent):
 func open(which:String,selection:=""):
 	page=which
 	current=selection if selection else items()[0]
+	if page=="home" and not selection and app.started and not app.sim.finished: current="play"
 	drag=""
 	buttons.clear()
 	tracks.clear()
@@ -152,7 +154,10 @@ func _draw():
 	var scale_factor:=minf(size.y/454.0,size.x*.76/640.0)
 	cover.scale=Vector2.ONE*scale_factor
 	cover.position=Vector2(size.x*.685,size.y*.51)
-	cover.visible=page!="credits"
+	cover.visible=page not in ["credits","campaign"]
+	if page=="campaign":
+		galaxy.render(self,size)
+		return
 	if page=="home":
 		home(size)
 		return
@@ -196,7 +201,7 @@ func activate(key:String):
 			app.button("audio")
 			return
 		"play": app.enter_training()
-		"duel": app.toggle_duel()
+		"campaign": open(key)
 		"exit":
 			if app.started and not app.sim.finished: open("exit")
 			else: app.quit_game()
@@ -222,6 +227,9 @@ func slide(x:float):
 	app.set_preference(drag,roundi(50+k*150) if drag=="camera" else roundi(k*100),false)
 
 func handle(e:InputEvent):
+	if page=="campaign":
+		galaxy.handle(self,e)
+		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		var list:=items()
 		match e.keycode:
