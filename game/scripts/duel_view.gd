@@ -24,6 +24,7 @@ func reset(size:int, mobile_enemy:=false, support:=false):
 	duel=Duel.new(size,mobile_enemy,support)
 	sim=duel.sim
 	sim.sound.connect(app.play_sound)
+	sim.voice.connect(app.play_voice)
 
 func action(key:String):
 	match key:

@@ -284,6 +284,54 @@ func test_all_panels():
 			check(valid,"all colours and directions %d"%kind)
 	sector.free()
 
+func test_radio():
+	var sim:=Mission.new()
+	sim.voice_rng.seed=7
+	var state:=sim.rng.state
+	var spoken:Array[int]=[]
+	var effects:Array[int]=[]
+	sim.voice.connect(func(fx): spoken.append(fx))
+	sim.sound.connect(func(index): effects.append(index))
+	sim.select_unit(sim.owned(73))
+	sim.select_unit(sim.academy)
+	sim.select_unit(sim.find_type(71))
+	sim.select_unit(null)
+	check(effects==[0,0] and spoken.is_empty() and sim.reply_count==0,"friendly facilities click, enemies and empty space are silent")
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	for race in 4:
+		var scout:=sim.spawn(race*11,0,Vector2(503,600),"")
+		var tower:=sim.spawn(50+race,0,Vector2(600,600),"")
+		var base:=69+11*race
+		spoken.clear()
+		sim.select_unit(tower)
+		sim.select_unit(scout)
+		check(spoken.size()==2 and spoken.all(func(id): return id in range(base,base+3)),"faction selection %d"%race)
+		sim.select_unit(scout,true)
+		check(spoken.size()==2 and sim.selected.is_empty(),"shift toggle stays silent")
+		sim.select_unit(scout)
+		check(sim.order(Vector2(503,840)) and spoken.back() in range(base+4,base+7),"move reply %d"%race)
+		check(not sim.order(Vector2(-100,-100)) and spoken.size()==4,"failed order does not speak")
+		for i in 6: sim.select_unit(scout)
+		sim.select_unit(scout)
+		check(spoken.size()==11 and spoken.back()==base+3 and sim.reply_count==0,"eleventh selection %d"%race)
+		sim.units.clear()
+	spoken.clear()
+	var leader:=sim.spawn(11,0,Vector2(503,600),"")
+	sim.spawn(33,0,Vector2(575,600),"")
+	var enemy:=sim.spawn(33,1,Vector2(647,600),"")
+	sim.select_box(Rect2(450,550,200,100),false)
+	check(sim.selected.size()==2 and spoken.size()==1 and spoken[0] in range(80,83),"one voice for a mixed box")
+	check(sim.order(enemy.pos) and spoken.size()==2 and spoken[1] in range(84,87),"first ship acknowledges attack")
+	for i in 8: sim.select_unit(leader)
+	sim.halt()
+	check(spoken.back() in range(87,90) and sim.reply_count==0,"shared counter for selections and orders")
+	sim.units.append(sim.mother)
+	for i in 10: sim.group(false)
+	check(sim.order(Vector2(503,360)) and spoken.back()==109,"BASIC flagship special movement reply")
+	check(sim.rng.state==state,"radio choices never consume combat randomness")
+
 func test_new_fleet():
 	for kind in Mission.REPAIRS:
 		var sim:=Mission.new()
@@ -1322,6 +1370,7 @@ func _initialize():
 	test_faction_progression()
 	test_all_panels()
 	test_new_fleet()
+	test_radio()
 	test_paths()
 	test_group()
 	test_harvest()

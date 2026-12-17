@@ -656,3 +656,45 @@ for kind in range(58,62):
     build_bay(kind+12,0,0)
     assert [i for i in range(64) if get(world+0x805a+4*i)]==[16*(kind-58)+i for i in (0,1,8,9)]
 print("CD production: four treaties, skip known bases, four starting panels OK")
+
+# CD radio dispatch. Intercept the clock and mixer, keeping the game's
+# first selected object, faction lookup, modulo and shared counter intact.
+radio = []
+def record_radio(machine, addr, size, data):
+    radio.append(machine.reg_read(x.UC_X86_REG_EAX))
+    skip_creation_service(machine, addr, size, data)
+
+cpu.hook_add(UC_HOOK_CODE, stub, begin=0x3694d, end=0x3694d)
+cpu.hook_add(UC_HOOK_CODE, record_radio, begin=0x3656c, end=0x3656c)
+put(0xce8b8,0)
+put(0xce8d2,3)  # BASIC starts as Terran, even when viewing another panel.
+put(0x13db4,ship,target)
+put(0xfe94,0)
+put(ship+0xc,0)
+for mode,start,end in [('select',0x2e124,0x2e1ce),('move',0x2e822,0x2e6c7),('target',0x2dba1,0x2da2d)]:
+    for kind in [*range(44),*range(50,74)]:
+        put(ship+0x14,kind)
+        race = 3 if kind==6 else kind//11 if kind<44 else (kind-50)%4
+        for count in (0,10):
+            for draw in range(3):
+                radio.clear()
+                put(0xfe98,count)
+                run(start,end,esi=ship,edi=1,ebp=1)
+                if kind>=58:
+                    expected = [61] if mode=='select' else []
+                    after = count
+                else:
+                    base = 69+11*race
+                    if mode=='select':
+                        expected = [base+(3 if count==10 else draw)]
+                    elif count==10:
+                        expected = [base+7+(0 if kind==6 and mode=='move' else draw)]
+                    else:
+                        expected = [base+4+draw]
+                    after = (count+1)%11
+                assert (radio,get(0xfe98))==(expected,after),(kind,mode,count,draw,radio,get(0xfe98))
+put(ship+0xc,1)
+radio.clear()
+run(0x2e124,0x2e1ce,esi=ship)
+assert not radio
+print("CD radio: selection, moves, targeted orders, base click and 11th reply OK")

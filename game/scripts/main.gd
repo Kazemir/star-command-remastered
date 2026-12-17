@@ -21,6 +21,8 @@ var muted := true
 var zoom := 1.8
 var focus := Vector2(504,364)
 var sounds:Array[AudioStreamPlayer] = []
+var radio:=AudioStreamPlayer.new()
+var voices:Dictionary[int,AudioStream]={}
 var score := AudioStreamPlayer.new()
 var follow: Sim.Unit
 var faction:=3
@@ -51,6 +53,15 @@ func _ready():
 		player.volume_db=-13
 		add_child(player)
 		sounds.append(player)
+	# Keep speech intelligible when a second command follows a selection.
+	for race in 4:
+		for variant in 10:
+			var fx:=69+race*11+variant
+			voices[fx]=load("res://assets/fx-%03d.wav"%fx)
+	radio.volume_db=-9
+	add_child(radio)
+	sounds.append(radio)
+	sim.voice.connect(play_voice)
 	score.stream=load("res://assets/score.ogg")
 	score.volume_db=-19
 	score.finished.connect(score.play)
@@ -62,6 +73,11 @@ func _ready():
 	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
 
 var last_sound_frame:Dictionary={}
+
+func play_voice(fx:int):
+	if muted or paused: return
+	radio.stream=voices[fx]
+	radio.play()
 
 func play_sound(n:int):
 	var frame:=Engine.get_process_frames()

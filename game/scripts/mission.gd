@@ -110,6 +110,7 @@ class Unit extends "res://scripts/ship_state.gd":
 signal pulse(pos:Vector2, color:Color)
 signal notice(msg:String)
 signal sound(index:int)
+signal voice(fx:int)
 
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
@@ -371,6 +372,32 @@ func point_unit(point:Vector2, tolerance:float) -> Unit:
 			closest = u
 	return closest
 
+# CD 0x2E124, 0x2E822 and 0x2DBA1. The first selected hull speaks
+# for the group. One counter covers all races, selections and orders.
+enum Reply { SELECT, MOVE, TARGET }
+var reply_count:=0
+var voice_rng:=RandomNumberGenerator.new()
+
+func respond_to_player(action:Reply):
+	if selected.is_empty(): return
+	var speaker:=selected[0]
+	if speaker.owner!=0 or not speaker.alive or speaker.kind==PACK: return
+	if speaker.kind>=58:
+		if action==Reply.SELECT: sound.emit(0) # fx-061
+		return
+	var race:=floori(speaker.kind/11.0) if speaker.kind<44 else (speaker.kind-50)%4
+	if speaker.kind==6: race=3 # BASIC starting race, independent of production tab
+	var fx:=69+11*race
+	reply_count=(reply_count+1)%11
+	if action==Reply.SELECT:
+		fx+=3 if reply_count==0 else voice_rng.randi_range(0,2)
+	else:
+		fx+=7 if reply_count==0 else 4
+		# 0x2E752 fixes the special Terran flagship move to fx-109.
+		if reply_count!=0 or speaker.kind!=6 or action!=Reply.MOVE:
+			fx+=voice_rng.randi_range(0,2)
+	voice.emit(fx)
+
 func select_unit(u:Unit, add:bool=false):
 	if not add: selected.clear()
 	if not u: return
@@ -382,25 +409,25 @@ func select_unit(u:Unit, add:bool=false):
 		if not u.mobile: selected.clear()
 		elif not selected.is_empty() and not selected[0].mobile: selected.clear()
 		selected.append(u)
-	sound.emit(0)
+	if not add: respond_to_player(Reply.SELECT)
 
 func select_box(box:Rect2, add:bool):
 	if not add or (not selected.is_empty() and not selected[0].mobile): selected.clear()
 	for u in units:
 		if u.mobile and box.has_point(u.pos) and u not in selected: selected.append(u)
-	if not selected.is_empty(): sound.emit(0)
+	if not add: respond_to_player(Reply.SELECT)
 
 func group(scouts:bool):
 	if scouts: selected.assign(explorers)
 	else: selected.assign([mother])
-	sound.emit(0)
+	respond_to_player(Reply.SELECT)
 
 func halt():
 	for u in selected:
 		if battle: battle.forget(u)
 		u.course.clear()
 		u.moving=false
-	sound.emit(0)
+	respond_to_player(Reply.TARGET)
 
 func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) -> Vector2i:
 	var best := Vector2i(-1,-1)
@@ -457,8 +484,14 @@ func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 	return true
 
 func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
+	var target:=point_unit(point,0) if battle else null
+	if not issue_order(point,convoy,destinations,target): return false
+	respond_to_player(Reply.TARGET if target else Reply.MOVE)
+	return true
+
+func issue_order(point:Vector2,convoy:bool,destinations:Dictionary,enemy:Unit) -> bool:
 	if selected.size()==1 and selected[0].kind==54 and selected[0].owner==0:
-		return transfer(selected[0],point_unit(point,0))
+		return transfer(selected[0],enemy)
 	if selected.size()==1 and selected[0].kind==68 and selected[0].owner==0:
 		var station:=selected[0]
 		if station not in units or not station.alive or finished: return false
@@ -475,7 +508,6 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу")
 		return false
-	var enemy:=point_unit(point,0) if battle else null
 	if selected.size()==1 and selected[0].kind==13 and (selected[0].payload or (enemy and enemy.owner==0)):
 		return launcher_order(selected[0],point,enemy)
 	var group_units:=selected
@@ -515,7 +547,6 @@ func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
 			return false
 	for u in group_units: battle.focus(u,enemy)
 	pulse.emit(enemy.pos,Color("65ffe1"))
-	sound.emit(1)
 	return true
 
 func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false) -> bool:
@@ -568,7 +599,6 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		notice.emit("Нет прохода для корабля.")
 		return false
 	pulse.emit(point,Color("65ffe1"))
-	sound.emit(1)
 	return true
 
 func hull_path(u:Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> PackedVector2Array:
