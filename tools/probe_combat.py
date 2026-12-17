@@ -911,3 +911,57 @@ for kind,expected in [(12,(11,138,-2)),(37,(37,137,-3)),(11,(19,142,2)),
         if get(a+0x78): break
     assert (tick,get(a+0x28)-112,get(a+0x2c)-188)==expected,kind
 print('Six guided trajectories from launch to arrival OK')
+
+# Fog edge pass, one tile of the 20 x 15 viewport. N, E, S, W bits.
+put(view+0x28,50,50)
+put(world+8,view)
+def fog_cell(x,y):
+    return view+0x1db09+2*(x*120+y)
+edges=[]
+for mask in range(16):
+    for bit,(dx,dy) in enumerate([(0,-1),(1,0),(0,1),(-1,0)]):
+        cpu.mem_write(fog_cell(50+dx,50+dy),bytes([(mask>>bit)&1]))
+    cpu.mem_write(fog_cell(50,50),b'\0')
+    run(0x55d7,0x55fb,eax=view)
+    edges.append(cpu.mem_read(fog_cell(50,50),1)[0])
+assert edges==[0,4,5,6,2,4,7,6,3,9,3,9,8,9,8,9],edges
+# Reveal updates the 120x90 bottom-up radar at floor(0.75 * tile).
+# A second visit leaves the explored edge intact.
+cpu.mem_write(0x1b5,exe[0x881b5:0x881bd])
+for x0 in range(48,52):
+    cpu.mem_write(fog_cell(x0,50),b'\1')
+    cpu.mem_write(world+0xab8e,b'*'*10800)
+    put(stack,0x320000)
+    run(0x18aa4,0x320000,eax=world,edx=x0,ebx=50)
+    assert bytes(cpu.mem_read(world+0xab8e,10800)).index(0)==52*120+x0*3//4
+    assert cpu.mem_read(fog_cell(x0,50),1)==b'\0'
+    cpu.mem_write(fog_cell(x0,50),b'\x06')
+    run(0x18aa4,0x320000,eax=world,edx=x0,ebx=50)
+    assert cpu.mem_read(fog_cell(x0,50),1)==b'\x06'
+for code in range(10):
+    cpu.mem_write(fog_cell(50,50),bytes([code]))
+    put(stack,0x320000)
+    run(0x6b5a,0x320000,eax=view,edx=50,ebx=50)
+    assert cpu.reg_read(x.UC_X86_REG_EAX)==int(code!=1)
+print("CD fog: all 16 edge masks, radar projection, repeated visit and cursor visibility OK")
+# Execute each class's scan against an entirely unexplored field.
+cpu.mem_write(0x185,exe[0x88185:0x881bd])
+put(world,ship)
+put(ship+0x226,0)
+put(ship+0x2c,50,50)
+put(ship+0x1ec,4)
+for category,(dx,dy) in enumerate([(0.5,-0.5)]*2+[(1.5,-0.5)]+[(0.5,-0.5)]*3+
+                                  [(0.5,-1.5),(1.5,-1.5),(2.5,-2.5)]):
+    cpu.mem_write(fog_cell(0,0),b'\1\0'*(160*120))
+    put(ship+0x10,category)
+    put(ship+0x174,1)
+    cpu.reg_write(x.UC_X86_REG_ESP,stack)
+    cpu.reg_write(x.UC_X86_REG_EAX,world)
+    cpu.emu_start(0x186bc,0x32f81,count=500000)
+    assert cpu.reg_read(x.UC_X86_REG_EIP)==0x32f81
+    mask=cpu.mem_read(fog_cell(0,0),160*120*2)[::2]
+    cleared={divmod(i,120) for i,v in enumerate(mask) if v==0}
+    expected={(i,j) for i in range(40,61) for j in range(40,61)
+              if (i-50-dx)**2+(j-50-dy)**2<=16}
+    assert cleared==expected,(category,len(cleared),len(expected))
+print("CD fog: all nine class centres and circular reveal OK")

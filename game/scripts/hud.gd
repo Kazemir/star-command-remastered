@@ -157,7 +157,7 @@ func minimap(y:float):
 	panel(mini.grow(3),BG,LINE)
 	draw_texture_rect(app.sector.mini,mini,false)
 	for u in sim.units:
-		if not u.on_minimap: continue
+		if not u.on_minimap or not app.sector.on_radar(u): continue
 		var p := mini.position+mini.size*u.pos/Sim.WORLD
 		draw_circle(p,2.2 if u.owner==0 else 1.4,CYAN if u.owner==0 else Color("eb937c"))
 

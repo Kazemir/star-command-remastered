@@ -219,6 +219,9 @@ func run(scene):
 	key(KEY_F2)
 	await step(0)
 	await snap("initial")
+	var dark=m.point_unit(m.BLOCKADE,1)
+	check(dark and not app.sector.on_radar(dark) and not m.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
+	check(app.sector.displayed==m.discoveries.size() and app.sector.fog_mask.get_pixel(0,0).r>0 and app.sector.fog_mask.get_pixelv(m.cell_at(m.mother.pos)).r==0,"fog covers unknown space only")
 	await drag_selection(app.project(Vector2(755,530)),app.project(Vector2(679,310)),false,"marquee")
 	check(m.selected.size()==3 and not app.dragging,"reverse box selects three scouts")
 	await drag_selection(app.project(Vector2(571,300)),app.project(Vector2(627,366)),true)
@@ -301,6 +304,7 @@ func run(scene):
 	check(station not in m.units and m.resources.size()==before_drops+2,"Ctrl-click leaves two pickups at Missile Base")
 	# Place four ships in the open corridor and drive the real mouse handlers.
 	var pack=m.point_unit(Vector2(1583,504),0)
+	check(m.player_unit_at(pack.pos,0)==null,"unknown solinite cannot be inspected")
 	app.focus=pack.pos+Vector2.LEFT*70
 	app.update_camera()
 	for i in 4:
@@ -308,7 +312,9 @@ func run(scene):
 		u.pos=pack.pos+Vector2(-120+48*(i%2),-24+48*floori(i/2.0))
 		u.heading=PI/2
 		u.readiness=m.State.READY
+	m.update_exploration()
 	await step(0)
+	check(app.sector.displayed==m.discoveries.size() and app.sector.on_radar(pack),"radar cell revealed with scouts")
 	click(app.project(pack.pos))
 	await step(0)
 	check(m.selected==[pack],"inspect intact solinite")

@@ -304,7 +304,7 @@ func _input(e:InputEvent):
 				if dragging or pointer.distance_to(press)>3:
 					sim.select_box(Rect2(unproject(box().position),box().size/zoom),e.shift_pressed)
 				else:
-					sim.select_unit(sim.point_unit(unproject(pointer),12/zoom),e.shift_pressed)
+					sim.select_unit(sim.player_unit_at(unproject(pointer),12/zoom),e.shift_pressed)
 			holding=false
 			dragging=false
 			map_drag=false
@@ -335,8 +335,8 @@ func _input(e:InputEvent):
 				if sim.build(placing,point): placing=-1
 				else: button_sound(false)
 			elif e.ctrl_pressed or e.meta_pressed:
-				sim.destroy(sim.point_unit(point,0))
-			elif e.double_click and sim.point_unit(point,12/zoom) in sim.explorers:
+				sim.destroy(sim.player_unit_at(point,0))
+			elif e.double_click and sim.player_unit_at(point,12/zoom) in sim.explorers:
 				sim.group(true)
 			else:
 				press=pointer
@@ -367,11 +367,11 @@ func _process(dt):
 		focus+=dir.normalized()*dt*650/zoom
 		update_camera()
 	elif follow:
-		if follow not in sim.units: follow=null
+		if follow not in sim.units or not sim.known_unit(follow): follow=null
 		else:
 			focus=follow.pos
 			update_camera()
-	sector.hover=null if over_hud() else sim.point_unit(unproject(pointer),12/zoom)
+	sector.hover=null if over_hud() else sim.player_unit_at(unproject(pointer),12/zoom)
 	sector.queue_redraw()
 
 func smoke_test():

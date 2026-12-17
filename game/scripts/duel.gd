@@ -16,6 +16,7 @@ var support:=false
 func _init(size:=1, mobile_enemy:=false, stations:=false):
 	support=stations
 	count=size
+	sim.fog_enabled=false
 	sim.units.clear()
 	sim.schools.clear()
 	sim.explorers.clear()

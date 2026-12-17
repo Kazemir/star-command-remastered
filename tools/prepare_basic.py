@@ -66,6 +66,10 @@ def combat_sheet():
                 pixels.append(line)
         return pixels
 
+    # CD 0x4EC: three sets of 9 bottom-up fog tiles, immediately before
+    # the impact strips. Column 0 is opaque, 1..8 are edges and corners.
+    write_atlas("fog.png",strips(112624,24,9,range(3)),palette)
+
     # Keep DOS IDs as atlas rows. The two loader loops at 0x9B7 and
     # 0xA54 have variable strip lengths. 0xF81 loads four large models.
     pixels = []

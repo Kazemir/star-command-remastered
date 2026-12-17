@@ -120,6 +120,11 @@ signal voice(fx:int)
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
 var explored:=PackedByteArray()
+# Append only, at most GRID.x * GRID.y entries. Lets each view catch up
+# after a pause without scanning the entire map every frame.
+var discoveries:=PackedInt32Array()
+var fog_enabled:=true
+const FOG_EDGES:=[0,4,5,6,2,4,7,6,3,9,3,9,8,9,8,9]
 var regions := {}
 var pursuit_grids:Dictionary={}
 const DOORS:=[Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
@@ -374,6 +379,12 @@ func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[]) -> U
 	if owner==0 and kind in research: schools.append(u)
 	return u
 
+# CD 0x2E051 checks the tile beneath the cursor, including partial edges.
+func player_unit_at(point:Vector2,tolerance:float) -> Unit:
+	if fog_enabled and not is_explored(Vector2i((point/CELL).floor())): return null
+	var u:=point_unit(point,tolerance)
+	return u if u and known_unit(u) else null
+
 func point_unit(point:Vector2, tolerance:float) -> Unit:
 	var closest: Unit
 	var distance := INF
@@ -495,7 +506,7 @@ func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 	return true
 
 func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
-	var target:=point_unit(point,0) if battle else null
+	var target:=player_unit_at(point,0) if battle else null
 	if not issue_order(point,convoy,destinations,target): return false
 	respond_to_player(Reply.TARGET if target else Reply.MOVE)
 	return true
@@ -804,6 +815,30 @@ func occupied(area:Rect2,ignore:Array=[]) -> bool:
 		if u not in ignore and area.intersects(u.reserved): return true
 	return false
 
+func is_explored(cell:Vector2i) -> bool:
+	return Rect2i(Vector2i.ZERO,GRID).has_point(cell) and explored[cell.y*GRID.x+cell.x]!=0
+
+# CD 0x55D7 uses only the four orthogonal neighbours. Outside the
+# field there is no neighbour, so no artificial border is added.
+func fog_tile(cell:Vector2i) -> int:
+	if not is_explored(cell): return 1
+	var mask:=0
+	var i:=cell.y*GRID.x+cell.x
+	if cell.y>0 and not explored[i-GRID.x]: mask|=1
+	if cell.x<GRID.x-1 and not explored[i+1]: mask|=2
+	if cell.y<GRID.y-1 and not explored[i+GRID.x]: mask|=4
+	if cell.x>0 and not explored[i-1]: mask|=8
+	return FOG_EDGES[mask]
+
+func known_unit(u:Unit) -> bool:
+	if not fog_enabled or u.owner==0: return true
+	var first:=Vector2i((u.bounds.position/CELL).floor()).max(Vector2i.ZERO)
+	var last:=Vector2i((u.bounds.end/CELL).ceil()).min(GRID)
+	for y in range(first.y,last.y):
+		for x in range(first.x,last.x):
+			if explored[y*GRID.x+x]: return true
+	return false
+
 # 0x18698..0x18B46. Mark a circle in tile coordinates, centred on
 # the footprint. A cell stays explored after the scout has left.
 func update_exploration():
@@ -815,20 +850,27 @@ func update_exploration():
 		u.sight_cell=cell
 		u.sight_radius=radius
 		var center:=Vector2(cell)-Vector2.ONE*0.5
-		if u.frame.size.x==23: center=Vector2(cell)
+		# Class 3 uses the same (+0.5,-0.5) from the lower-left
+		# anchor as a two-cell hull (0x187F3).
+		if u.frame.size.x==23: center=Vector2(cell)+Vector2(0.5,-0.5)
 		for y in range(maxi(0,cell.y-radius-1),mini(GRID.y,cell.y+radius+2)):
 			for x in range(maxi(0,cell.x-radius-1),mini(GRID.x,cell.x+radius+2)):
 				if center.distance_squared_to(Vector2(x,y))<=radius*radius:
-					explored[y*GRID.x+x]=1
+					var index:=y*GRID.x+x
+					if explored[index]: continue
+					explored[index]=1
+					discoveries.append(index)
+	if not selected.is_empty() and not known_unit(selected[0]): selected.clear()
 
 func site_issue(area:Rect2,order_id:=-1) -> String:
 	if order_id==15:
-		if occupied(area): return "Место занято"
+		if not Rect2(Vector2.ZERO,WORLD).encloses(area): return "За пределами карты"
 		update_exploration()
 		var start:=Vector2i((area.position/CELL).floor())
 		for y in range(start.y,start.y+4):
 			for x in range(start.x,start.x+4):
 				if not explored[y*GRID.x+x]: return "Сначала разведай всю площадку"
+		if occupied(area): return "Место занято"
 		return ""
 	var delta:=(area.get_center()-mother.pos).abs()
 	if maxf(delta.x,delta.y)>mother.stats[10]: return "Слишком далеко от флагмана"

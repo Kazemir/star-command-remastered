@@ -31,6 +31,15 @@ const WAVES:=preload("res://assets/waves.png")
 const SMALL_WAVES:=preload("res://assets/waves-small.png")
 var glow: GradientTexture2D
 var mini: ImageTexture
+const RADAR_SIZE:=Vector2i(120,90)
+const UNKNOWN:=Color("000066")
+var radar:=Image.create(RADAR_SIZE.x,RADAR_SIZE.y,false,Image.FORMAT_RGB8)
+var radar_known:=PackedByteArray()
+var terrain_map:Image
+var fog_mask:=Image.create(Sim.GRID.x,Sim.GRID.y,false,Image.FORMAT_R8)
+var fog_texture:ImageTexture
+var variants:=PackedByteArray()
+var displayed:=0
 var hover: Sim.Unit
 var zoom := 1.7
 
@@ -83,7 +92,60 @@ func make_grid():
 			rocks.set_cell(Vector2i(x,y),bank,Vector2i(idx%45,floori(idx/45.0)))
 			if Vector2i(x,y) in sim.terrain_solid:
 				map.set_pixel(x,y,Color("28494f") if bank==2 else Color("374c64"))
-	mini = ImageTexture.create_from_image(map)
+	terrain_map=map
+	radar_known.resize(RADAR_SIZE.x*RADAR_SIZE.y)
+	radar.fill(UNKNOWN)
+	mini=ImageTexture.create_from_image(radar)
+	make_fog()
+
+func make_fog():
+	# Stable per-cell variants, independent of combat and resource RNG.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=1234567
+	variants.resize(Sim.GRID.x*Sim.GRID.y)
+	for i in variants.size():
+		variants[i]=(rng.randi()%3)*9
+		@warning_ignore("integer_division")
+		fog_mask.set_pixel(i%Sim.GRID.x,i/Sim.GRID.x,Color((1+variants[i])/255.0,0,0))
+	fog_texture=ImageTexture.create_from_image(fog_mask)
+	var cover:=Sprite2D.new()
+	cover.name="Fog"
+	cover.centered=false
+	cover.scale=Vector2.ONE*Sim.CELL
+	cover.texture=fog_texture
+	cover.material=ShaderMaterial.new()
+	cover.material.shader=preload("fog.gdshader")
+	cover.material.set_shader_parameter("atlas",preload("res://assets/fog.png"))
+	add_child(cover)
+	refresh_fog()
+
+# CD 0x18B23 and 0x1A6D7 truncate both coordinates onto a 120x90 radar.
+func radar_cell(cell:Vector2i) -> Vector2i:
+	return Vector2i((Vector2(cell)*0.75).floor()).clamp(Vector2i.ZERO,RADAR_SIZE-Vector2i.ONE)
+
+func on_radar(u:Sim.Unit) -> bool:
+	var anchor:=Vector2(u.bounds.position.x,u.bounds.end.y-1)
+	var pixel:=radar_cell(Vector2i((anchor/Sim.CELL).floor()))
+	return u.owner==0 or radar_known[pixel.y*RADAR_SIZE.x+pixel.x]!=0
+
+func refresh_fog():
+	if displayed==sim.discoveries.size(): return
+	while displayed<sim.discoveries.size():
+		var i:=sim.discoveries[displayed]
+		displayed+=1
+		@warning_ignore("integer_division")
+		var cell:=Vector2i(i%Sim.GRID.x,i/Sim.GRID.x)
+		var pixel:=radar_cell(cell)
+		radar_known[pixel.y*RADAR_SIZE.x+pixel.x]=1
+		radar.set_pixelv(pixel,terrain_map.get_pixelv(cell))
+		for offset:Vector2i in [Vector2i.ZERO,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
+			var p:=cell+offset
+			if not sim.is_explored(p): continue
+			var tile:=sim.fog_tile(p)
+			if tile: tile+=variants[p.y*Sim.GRID.x+p.x]
+			fog_mask.set_pixelv(p,Color(tile/255.0,0,0))
+	fog_texture.update(fog_mask)
+	mini.update(radar)
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
@@ -204,6 +266,7 @@ func draw_shuttle(craft:Sim.Shuttle):
 
 func _draw():
 	if not sim: return
+	refresh_fog()
 	var t := sim.time
 	draw_resources()
 	for u in sim.units:

@@ -1409,12 +1409,54 @@ func test_solinite_timing():
 		check(synced,"solinite 13,15,0 then 400 ms cycle and independent pickups at %d FPS"%fps)
 	sector.free()
 
+func test_fog():
+	var sim:=Mission.new()
+	var scout:=sim.explorers[0]
+	var point:=Vector2(2423,1680)
+	var cell:=Vector2i((point/Mission.CELL).floor())
+	var enemy:=sim.spawn(53,1,point,"")
+	sim.select_unit(scout)
+	check(scout.stats[28]==4 and sim.is_explored(sim.cell_at(scout.pos)),"BASIC Explorer uses field sight")
+	check(not sim.is_explored(Vector2i(-1,1)) and not sim.is_explored(Mission.GRID),"fog bounds")
+	check(sim.fog_tile(cell)==1 and not sim.known_unit(enemy) and not sim.player_unit_at(point,0),"fog hides enemy and its tooltip")
+	sim.order(point)
+	check(not sim.battle.pursuit.has(scout) and not sim.battle.targets.has(scout),"blind order cannot acquire hidden target")
+	sim.halt()
+	var before:=sim.discoveries.size()
+	scout.pos=point-Vector2(72,0)
+	sim.update_exploration()
+	check(sim.discoveries.size()-before==52,"four-cell circle from lower-left CD anchor")
+	check(sim.known_unit(enemy) and sim.player_unit_at(point,0)==enemy and sim.fog_tile(cell)==0,"reveal enemy and select it")
+	check(sim.order(point) and sim.battle.pursuit.get(scout)==enemy,"attack after reveal")
+	scout.pos=Vector2(719,360)
+	sim.update_exploration()
+	check(sim.is_explored(cell) and sim.known_unit(enemy),"scouted terrain persists after departure")
+	sim.select_unit(enemy)
+	enemy.pos+=Vector2(500,0)
+	sim.update_exploration()
+	check(sim.selected.is_empty() and not sim.known_unit(enemy),"enemy cannot reveal terrain or be followed into fog")
+	var known:=sim.discoveries.size()
+	sim.update_exploration()
+	check(known==sim.discoveries.size(),"stationary ships do not dirty fog")
+	# CD edge table from tools/probe_combat.py, N/E/S/W bits.
+	var offsets:=[Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
+	var expected:=[0,4,5,6,2,4,7,6,3,9,3,9,8,9,8,9]
+	for mask in 16:
+		for i in 4:
+			var p:Vector2i=cell+offsets[i]
+			sim.explored[p.y*Mission.GRID.x+p.x]=0 if mask&(1<<i) else 1
+		check(sim.fog_tile(cell)==expected[mask],"CD fog neighbours %d"%mask)
+
 func test_solinite():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
 	var pack:=sim.point_unit(Vector2(65*24+23,21*24),0)
 	var other:=sim.point_unit(Vector2(64*24+23,23*24),0)
 	var cell:=sim.cell_at(pack.pos)
+	# BASIC's initial Explorer has four cells of sight. Scout the
+	# deposit first, then return to the original firing distance.
+	scout.pos=pack.pos+Vector2.LEFT*72
+	sim.update_exploration()
 	scout.pos=pack.pos+Vector2.LEFT*120
 	sim.rng.seed=1234
 	sim.tick(4)
@@ -1451,6 +1493,7 @@ func test_solinite():
 	check(other.hp[0]==100,"halt cancels solinite fire")
 
 func _initialize():
+	test_fog()
 	test_demolition()
 	test_destruction()
 	test_salvage()
