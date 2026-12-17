@@ -17,7 +17,13 @@ var dragging := false
 var panning := false
 var map_drag := false
 var paused := false
-var muted := true
+var prefs:=preload("preferences.gd").new()
+var menu:=preload("title_menu.gd").new()
+var started:=false
+var duel_from_menu:=false
+var muted:bool:
+	get: return not prefs.values.sound
+var remembered:={"music":80,"effects":80}
 var zoom := 1.8
 var focus := Vector2(504,364)
 var sounds:Array[AudioStreamPlayer] = []
@@ -46,6 +52,8 @@ func _ready():
 	add_child(ui)
 	ui.add_child(hud)
 	hud.setup(self)
+	ui.add_child(menu)
+	menu.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
 	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046"]:
@@ -72,20 +80,106 @@ func _ready():
 	add_child(score)
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
-	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — помощь")
+	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза")
 	hud.left=6
-	if "--smoke-test" in OS.get_cmdline_user_args(): smoke_test()
+	var testing:="--smoke-test" in OS.get_cmdline_user_args()
+	if testing: prefs.path=""
+	prefs.read()
+	var restarting:=get_tree().has_meta("restart_training")
+	if restarting: get_tree().remove_meta("restart_training")
+	if restarting or "--basic" in OS.get_cmdline_user_args(): enter_training()
+	else: show_menu()
+	if OS.has_feature("web"): prefs.values.fullscreen=false
+	elif prefs.values.fullscreen: set_fullscreen(true)
+	if testing and not restarting: smoke_test()
+
+func show_menu(page:="home",from_pause:=false):
+	holding=false
+	dragging=false
+	map_drag=false
+	panning=false
+	menu.from_pause=from_pause
+	menu.open(page)
+	hud.hide()
+	hud.set_process(false)
+	sector.hide()
+	sky.material.set_shader_parameter("camera",Vector2.ZERO)
+	apply_audio()
+
+func show_training():
+	menu.hide()
+	hud.show()
+	hud.set_process(true)
+	sector.show()
+	update_camera()
+	apply_audio()
+
+func enter_training():
+	if sim.finished:
+		restart()
+		return
+	started=true
+	if paused: pause_game()
+	show_training()
+
+func restart():
+	# Complete the current input dispatch before replacing the scene.
+	get_tree().set_meta("restart_training",true)
+	get_tree().reload_current_scene.call_deferred()
+
+func set_fullscreen(enabled:bool):
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if enabled else DisplayServer.WINDOW_MODE_WINDOWED)
+
+func set_preference(key:String,value,save:=true):
+	if prefs.values[key]==value: return
+	prefs.values[key]=value
+	if key=="fullscreen": set_fullscreen(value)
+	if key in ["effects","voices","music","sound"]: apply_audio()
+	if save: prefs.save()
+	menu.queue_redraw()
+	hud.queue_redraw()
+
+func reset_preferences():
+	if prefs.values.fullscreen: set_fullscreen(false)
+	prefs.values=prefs.DEFAULTS.duplicate()
+	remembered={"effects":80,"music":80}
+	apply_audio()
+	prefs.save()
+	menu.queue_redraw()
+
+func apply_audio():
+	ui_sound.volume_db=prefs.volume("effects",-13)
+	if muted or not prefs.values.effects: ui_sound.stop()
+	for player in sounds:
+		var channel:="voices" if player==radio else "effects"
+		player.volume_db=prefs.volume(channel,-9 if player==radio else -13)
+		if muted or not prefs.values[channel]: player.stop()
+		player.stream_paused=paused and not duel_view
+	score.volume_db=prefs.volume("music",-19)
+	var silent:bool=muted or not prefs.values.music or (paused and not menu.visible and not duel_view)
+	score.stream_paused=silent
+	if not silent and not score.playing and DisplayServer.get_name()!="headless": score.play()
+
+func audio_channel(key:String):
+	# A channel shortcut must never lift the master mute.
+	if prefs.values[key]:
+		remembered[key]=prefs.values[key]
+		set_preference(key,0)
+	else:
+		set_preference(key,remembered[key])
+	var state:="вкл." if prefs.values[key] else "выкл."
+	hud.toast(menu.LABELS[key]+"  ·  "+state+("    M — включить звук" if muted else ""))
 
 var last_sound_frame:Dictionary={}
 
 func play_voice(fx:int):
-	if muted or paused: return
+	if muted or not prefs.values.voices or (paused and not duel_view): return
 	radio.stream=voices[fx]
 	radio.play()
 
 func play_sound(n:int):
 	var frame:=Engine.get_process_frames()
-	if muted or last_sound_frame.get(n,-1)==frame: return
+	if muted or not prefs.values.effects or last_sound_frame.get(n,-1)==frame: return
 	last_sound_frame[n]=frame
 	if (n in [Sim.LEARN_SOUND,Sim.LEVEL_SOUND] or n>=11) and sounds[n].playing: return
 	sounds[n].play()
@@ -99,13 +193,20 @@ func toggle_duel():
 	if duel_view:
 		duel_view.queue_free()
 		duel_view=null
+		if duel_from_menu:
+			show_menu()
+			menu.current="duel"
+			return
 	else:
+		duel_from_menu=menu.visible
+		menu.hide()
 		duel_view=DuelView.new()
 		hud.get_parent().add_child(duel_view)
 		duel_view.open(self)
 	hud.visible=duel_view==null
 	sector.visible=duel_view==null
 	hud.set_process(duel_view==null)
+	apply_audio()
 
 func quit_game(code:=0):
 	paused=true
@@ -164,16 +265,15 @@ func change_zoom(amount:float):
 
 func pause_game():
 	paused=not paused
-	for player in sounds: player.stream_paused=paused
 	holding=false
 	dragging=false
 	map_drag=false
 	panning=false
-	score.stream_paused=paused or muted
+	apply_audio()
 	hud.queue_redraw()
 
 func button_sound(accepted:=true):
-	if muted: return
+	if muted or not prefs.values.effects: return
 	# CD 0x2F395 and 0x2E9E6. A rejected action replaces the normal click.
 	ui_sound.stream=sounds[1 if accepted else 2].stream
 	ui_sound.play()
@@ -205,22 +305,12 @@ func button(action:String):
 		"duel": toggle_duel()
 		"pause","resume": pause_game()
 		"restart":
-			if not muted:
-				# Let the short click finish across scene replacement.
-				ui_sound.reparent(get_tree().root)
-				ui_sound.finished.connect(ui_sound.queue_free)
-				button_sound()
-			get_tree().reload_current_scene()
-			return
+			if sim.finished: restart()
+			else: show_menu("restart",true)
+		"home": show_menu()
+		"settings": show_menu("settings",true)
 		"quit": quit_game()
-		"audio":
-			muted=not muted
-			if muted:
-				ui_sound.stop()
-				for player in sounds: player.stop()
-			elif not score.playing and DisplayServer.get_name()!="headless":
-				score.play()
-			score.stream_paused=paused or muted
+		"audio": set_preference("sound",muted)
 		"0","1":
 			var scouts:=action=="1"
 			var same:=sim.selected==sim.explorers if scouts else sim.selected==[sim.mother]
@@ -245,6 +335,25 @@ func center_selected():
 
 func _input(e:InputEvent):
 	if not is_node_ready(): return
+	if e is InputEventKey and e.pressed and not e.echo:
+		var code:int=e.physical_keycode if e.physical_keycode else e.keycode
+		match code:
+			KEY_M:
+				button("audio")
+				return
+			KEY_F5:
+				set_preference("speed",(prefs.values.speed+1)%3)
+				hud.toast("Скорость игры  ·  "+menu.SPEEDS[prefs.values.speed])
+				return
+			KEY_F9,KEY_F10:
+				audio_channel("effects" if code==KEY_F9 else "music")
+				return
+			KEY_F11:
+				set_preference("fullscreen",not prefs.values.fullscreen)
+				return
+	if menu.visible:
+		menu.handle(e)
+		return
 	if duel_view:
 		duel_view.handle(e)
 		return
@@ -270,7 +379,6 @@ func _input(e:InputEvent):
 					center_selected()
 			KEY_F: button("3")
 			KEY_E: button("4")
-			KEY_M: button("audio")
 			KEY_SPACE: center_selected()
 			KEY_EQUAL,KEY_KP_ADD: change_zoom(1.2)
 			KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
@@ -279,11 +387,11 @@ func _input(e:InputEvent):
 	if paused or complete:
 		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 			var action:=hud.button_at(pointer)
-			if action in ["resume","restart","quit"]: button(action)
+			if action in ["resume","restart","quit","home","settings"]: button(action)
 		return
 	if e is InputEventPanGesture:
 		follow=null
-		focus+=e.delta*24/zoom
+		focus+=e.delta*24*prefs.values.camera/100.0/zoom
 		update_camera()
 	if e is InputEventMagnifyGesture:
 		pointer=e.position
@@ -351,6 +459,8 @@ func axis(a:Key,b:Key) -> int:
 	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
 
 func _physics_process(dt):
+	if menu.visible: return
+	dt*=prefs.rate
 	if duel_view:
 		duel_view.duel.advance(dt)
 		return
@@ -360,11 +470,11 @@ func _physics_process(dt):
 	if sim.finished: sector.queue_redraw()
 
 func _process(dt):
-	if duel_view or paused or sim.finished: return
+	if menu.visible or duel_view or paused or sim.finished: return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
 	if not dir.is_zero_approx():
 		follow=null
-		focus+=dir.normalized()*dt*650/zoom
+		focus+=dir.normalized()*dt*650*prefs.values.camera/100.0/zoom
 		update_camera()
 	elif follow:
 		if follow not in sim.units or not sim.known_unit(follow): follow=null

@@ -7,6 +7,7 @@ func _initialize():
 func demonstrate():
 	var app=load("res://training.tscn").instantiate()
 	root.add_child(app)
+	app.enter_training()
 	var sim=app.sim
 	var mother=sim.mother
 	var scout=sim.explorers.back()

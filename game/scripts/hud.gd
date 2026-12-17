@@ -456,7 +456,7 @@ func preview(y:float):
 func dialog(sz:Vector2):
 	var done:=sim.finished
 	draw_rect(Rect2(Vector2.ZERO,sz),Color("030918ce"))
-	var box:=Rect2(sz/2-Vector2(276,194),Vector2(552,388))
+	var box:=Rect2(sz/2-Vector2(276,226),Vector2(552,452))
 	panel(box,BG,LINE)
 	var p:=box.position
 	text("STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
@@ -473,6 +473,12 @@ func dialog(sz:Vector2):
 	buttons["quit" if done else "resume"]=b
 	panel(b,CYAN.lightened(.2) if b.has_point(mouse) else CYAN)
 	center("Выйти" if done else "Продолжить",b,17,BG,true)
+	for key in ["settings","home"]:
+		var r:Rect2=(a if key=="settings" else b)
+		r.position.y+=62
+		buttons[key]=r
+		panel(r,PANEL,CYAN if r.has_point(mouse) else LINE)
+		center("Настройки" if key=="settings" else "Главное меню",r,17,WHITE,true)
 
 func draw_marquee(area:Rect2):
 	# A single physical pixel, even at fractional viewport scales.

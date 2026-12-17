@@ -44,6 +44,9 @@ units = read('tables/units.json')
 ships = [[level["stats"] for level in unit["levels"]] for unit in units]
 assert all(len(levels)==7 and all(len(row)==29 for row in levels) for levels in ships)
 (OUT / 'ship_stats.json').write_text(json.dumps(ships,separators=(',',':')),encoding='utf8')
+# PCX screens extracted from the CD. BACK has no baked-in menu buttons.
+for screen in ('BACK','CREDITS'):
+    copy(f'screens/{screen}.png')
 for bank in (1,2):
     copy(f'tiles/TERRAIN{bank}.png')
 for sheet in ['basic-units','resources','solinite','shuttle','selection']:

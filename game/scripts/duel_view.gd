@@ -47,7 +47,6 @@ func handle(e:InputEvent):
 			KEY_G: action("size")
 			KEY_V: reset(duel.count,duel.opponent.kind!=33,duel.support)
 			KEY_B: reset(duel.count,duel.opponent.kind==33,not duel.support)
-			KEY_M: app.button("audio")
 			KEY_2: sim.group(true)
 			KEY_X: duel.halt()
 	if e is InputEventMouse: mouse=e.position
@@ -155,7 +154,7 @@ func _draw():
 	text("Попадания   %d"%duel.battle.contacts,Vector2(245,46),16,DIM)
 	control("size","G    "+("Взять группу" if duel.count==1 else "Один корабль"),Rect2(sz.x-595,16,190,44))
 	control("again","R    Сначала",Rect2(sz.x-391,16,160,44))
-	control("exit","Esc    В BASIC",Rect2(sz.x-218,16,198,44))
+	control("exit","Esc    В меню" if app.duel_from_menu else "Esc    В BASIC",Rect2(sz.x-218,16,198,44))
 	draw_rect(Rect2(0,y,sz.x,148),BG)
 	if not sim.selected.is_empty(): draw_info(sim.selected[0],Vector2(34,y+44))
 	else: text("Флот потерян" if sim.explorers.is_empty() else "Нет выделения",Vector2(34,y+56),20,END,true)

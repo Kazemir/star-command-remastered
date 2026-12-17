@@ -251,10 +251,15 @@ for inbound in (False,True):
     side=(heading+8)%16
 print("CD shuttle: outbound 29 ticks, inbound 32 ticks with controlled turns")
 
-# Standard game speed and hull updates. Stop before the real wait.
-put(0xfe14,1,1)
-run(0x315a8,0x31618)
-assert get(0xfe14)==50
+# F5 cycles normal, fast, slow. Test the delay with no CPU slowdown.
+put(0xfe18,1)
+for speed,delay in [(0,25),(2,100),(1,50)]:
+    run(0x3127c,0x3129d)
+    assert get(0xfe18)==speed
+    put(0xfe14,1)
+    run(0x315a8,0x31618)
+    assert get(0xfe14)==delay
+print("CD F5: normal to fast to slow to normal, 25/100/50 ms")
 put(ship+0x10,0)
 put(ship+0x58,10,10)
 for current in range(16):
