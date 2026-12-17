@@ -69,23 +69,25 @@ class Spark:
 	var variant:int
 
 class Transit:
-	const ATLAS:=preload("res://assets/transit.png")
-	enum Strip { TELEPORTAL, SWITCHER }
+	const ATLAS:=preload("res://assets/transfers.png")
+	enum Strip { TELEPORTAL, SWITCHER, FOLD, DROID }
 	var first:Rect2
 	var second:Rect2
 	var strip:Strip
-	# 0x1F5AF and 0x1F898 increment before drawing, then stop after frame 9.
+	var launcher:Sim.Unit
 	var frame:=1
 
 	func _init(a:Rect2,b:Rect2,kind:Strip):
 		strip=kind
-		# DOS stores the lower-left corner. Keep both anchors even if a ship moves.
-		first=Rect2(Vector2(a.position.x,a.end.y-Sim.SHIP.y),Sim.SHIP)
-		second=Rect2(Vector2(b.position.x,b.end.y-Sim.SHIP.y),Sim.SHIP)
+		# DOS stores the lower-left anchor, even for differently sized hulls.
+		var size:Vector2=Vector2.ONE*[46,46,92,23][kind]
+		first=Rect2(Vector2(a.position.x,a.end.y-size.y),size)
+		second=Rect2(Vector2(b.position.x,b.end.y-size.y),size)
 
 	func draw(canvas:CanvasItem):
-		var src:=Rect2(Vector2(frame,strip)*Sim.SHIP,Sim.SHIP)
+		var src:=Rect2(Vector2(frame*first.size.x,[0,46,92,184][strip]),first.size)
 		canvas.draw_texture_rect_region(ATLAS,first,src)
+		if launcher: second.position=launcher.bounds.position+Vector2(12,7)
 		canvas.draw_texture_rect_region(ATLAS,second,src)
 
 class Flash:
@@ -264,9 +266,10 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if cooling.has(u) or not u.spend_charge(): return
 	var origin:=u.pos
 	if u.kind>=44: origin.y-=8
-	if u.kind==2:
+	# 0xD165 singles out Target before the hostile sweep.
+	if u.kind==2 and v.kind!=57:
 		for target in sim.units:
-			if target.kind!=Sim.PACK and (target.owner!=u.owner or target==v) and in_range(u,target):
+			if target.owner!=u.owner and target.kind!=Sim.PACK and in_range(u,target):
 				fixed_shot(u,target,origin,u.stats[6])
 	else:
 		for i in u.volley_size:
@@ -592,13 +595,22 @@ func turn_head(u:Sim.Unit,goal:=-1):
 func show_transfer(departure:Rect2,arrival:Rect2):
 	transits.append(Transit.new(departure,arrival,Transit.Strip.TELEPORTAL))
 
+func show_fold(departure:Rect2,arrival:Rect2):
+	transits.append(Transit.new(departure,arrival,Transit.Strip.FOLD))
+
+func show_droid(launcher:Sim.Unit,droid:Sim.Unit):
+	var fx:=Transit.new(droid.bounds,launcher.bounds,Transit.Strip.DROID)
+	fx.launcher=launcher
+	transits.append(fx)
+
 func show_swap(actor:Rect2,other:Rect2):
 	transits.append(Transit.new(actor,other,Transit.Strip.SWITCHER))
 
 func advance_effects():
 	for i in range(transits.size()-1,-1,-1):
 		transits[i].frame+=1
-		if transits[i].frame>9: transits.remove_at(i)
+		var limit:=4 if transits[i].strip==Transit.Strip.FOLD else 9
+		if transits[i].frame>limit: transits.remove_at(i)
 	destruction.advance()
 	advance_lasers()
 	for f in flashes:

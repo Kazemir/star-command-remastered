@@ -156,7 +156,7 @@ func draw_unit(u:Sim.Unit):
 	draw_texture_rect_region(sheet,dest,tile)
 	draw_head(self,u.kind,u.head_dir,tile,dest)
 	draw_deck(self,u,dest)
-	if u.payload: draw_texture_rect_region(sheet_for(u.payload),Rect2(-11,-15,23,23),art(u.payload))
+	if u.payload: draw_texture_rect_region(sheet_for(u.payload),Rect2(-11,-16,23,23),art(u.payload))
 	draw_set_transform(Vector2.ZERO)
 	draw_waves(self,u,sim.time)
 

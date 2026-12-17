@@ -61,6 +61,8 @@ class Unit extends "res://scripts/ship_state.gd":
 	var head_goal:=0
 	var has_head:bool:
 		get: return kind in HEAD_OFFSETS
+	var sight_cell:=Vector2i(-1,-1)
+	var sight_radius:=-1
 	var payload:Unit
 	var pads:Array[Pad]=[]
 	var hull_frame:=0
@@ -99,6 +101,9 @@ class Unit extends "res://scripts/ship_state.gd":
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
 		get: return alive and owner==0 and kind<44 and kind%11!=8
+	# CD 0x1A6B5: Cloaker remains visible on the battlefield.
+	var on_minimap:bool:
+		get: return kind!=PACK and (kind!=25 or owner==0)
 	var can_attack:bool:
 		get: return mobile and not is_flagship and kind not in REPAIRS and kind not in [13,16,35]
 	var speed: float:
@@ -114,6 +119,7 @@ signal voice(fx:int)
 
 var nav := AStarGrid2D.new()
 var terrain_solid := {}
+var explored:=PackedByteArray()
 var regions := {}
 var pursuit_grids:Dictionary={}
 const DOORS:=[Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
@@ -205,6 +211,7 @@ func _init():
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
+	explored.resize(GRID.x*GRID.y)
 	nav.region = Rect2i(Vector2i.ZERO, GRID)
 	nav.cell_size = Vector2.ONE * CELL
 	# A 46x46 ship spans two cells. Keep route endpoints on the same
@@ -235,6 +242,7 @@ func _init():
 		if u.kind == 61: academy = u
 		if u.kind in SCOUTS and u.owner==0: explorers.append(u)
 	rebuild_paths()
+	update_exploration()
 	selected.assign([mother])
 	battle=load("res://scripts/combat.gd").new(self)
 
@@ -457,7 +465,7 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 # level and damage, but does not occupy a second cell or acquire targets.
 func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 	var delta:=(point-launcher.pos).abs()
-	if maxf(delta.x,delta.y)>launcher.stats[10]:
+	if not Rect2(Vector2.ZERO,WORLD).has_point(point) or maxf(delta.x,delta.y)>=launcher.stats[10]:
 		notice.emit("Вне радиуса Droid Launcher")
 		return false
 	if not launcher.payload:
@@ -467,6 +475,8 @@ func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 		battle.forget(droid)
 		droid.course.clear()
 		droid.moving=false
+		battle.show_droid(launcher,droid)
+		if last_built==droid: last_built=null
 		units.erase(droid)
 		launcher.payload=droid
 	else:
@@ -477,13 +487,10 @@ func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 		if occupied(area):
 			notice.emit("Место занято")
 			return false
-		if not launcher.spend_charge():
-			notice.emit("Droid Launcher перезаряжается")
-			return false
 		launcher.payload=null
 		cargo.pos=dest
 		units.append(cargo)
-		pulse.emit(dest,Color("65ffe1"))
+		battle.show_droid(launcher,cargo)
 	sound.emit(55)
 	return true
 
@@ -513,7 +520,7 @@ func issue_order(point:Vector2,convoy:bool,destinations:Dictionary,enemy:Unit) -
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу")
 		return false
-	if selected.size()==1 and selected[0].kind==13 and (selected[0].payload or (enemy and enemy.owner==0)):
+	if selected.size()==1 and selected[0].kind==13 and (selected[0].payload or (enemy and enemy.owner==0 and enemy.frame.size.x==23)):
 		return launcher_order(selected[0],point,enemy)
 	var group_units:=selected
 	if enemy and enemy.kind==PACK:
@@ -797,8 +804,32 @@ func occupied(area:Rect2,ignore:Array=[]) -> bool:
 		if u not in ignore and area.intersects(u.reserved): return true
 	return false
 
+# 0x18698..0x18B46. Mark a circle in tile coordinates, centred on
+# the footprint. A cell stays explored after the scout has left.
+func update_exploration():
+	for u in units:
+		if u.owner!=0 or not u.alive or u.kind==PACK: continue
+		var cell:=Vector2i((u.pos/CELL).floor() if u.frame.size.x==23 else (u.pos/CELL).round())
+		var radius:=u.stats[28]
+		if u.sight_cell==cell and u.sight_radius==radius: continue
+		u.sight_cell=cell
+		u.sight_radius=radius
+		var center:=Vector2(cell)-Vector2.ONE*0.5
+		if u.frame.size.x==23: center=Vector2(cell)
+		for y in range(maxi(0,cell.y-radius-1),mini(GRID.y,cell.y+radius+2)):
+			for x in range(maxi(0,cell.x-radius-1),mini(GRID.x,cell.x+radius+2)):
+				if center.distance_squared_to(Vector2(x,y))<=radius*radius:
+					explored[y*GRID.x+x]=1
+
 func site_issue(area:Rect2,order_id:=-1) -> String:
-	if order_id==15: return "Место занято" if occupied(area,[owned(66)]) else ""
+	if order_id==15:
+		if occupied(area): return "Место занято"
+		update_exploration()
+		var start:=Vector2i((area.position/CELL).floor())
+		for y in range(start.y,start.y+4):
+			for x in range(start.x,start.x+4):
+				if not explored[y*GRID.x+x]: return "Сначала разведай всю площадку"
+		return ""
 	var delta:=(area.get_center()-mother.pos).abs()
 	if maxf(delta.x,delta.y)>mother.stats[10]: return "Слишком далеко от флагмана"
 	if occupied(area): return "Место занято"
@@ -905,7 +936,7 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 		var departure:=station.bounds
 		station.pos=pos
 		update_routes(station)
-		battle.show_transfer(departure,station.bounds)
+		battle.show_fold(departure,station.bounds)
 		sound.emit(ABILITY_SOUNDS[0])
 		return true
 	if id%16==15:
@@ -1086,6 +1117,7 @@ func step_mission():
 	time+=STEP_DT
 	charge()
 	step_units()
+	update_exploration()
 	if battle:
 		battle.update()
 		if finished: return

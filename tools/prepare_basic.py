@@ -101,7 +101,19 @@ def combat_sheet():
     write_atlas("projectiles.png",pixels,palette)
 
     # CD 0x6E0 and 0x7B1, Teleportal (29) and Switcher (32).
-    write_atlas("transit.png", strips(269734,46,10,[0]) + strips(324750,46,10,[0]), palette)
+    transfers = strips(269734,46,10,[0]) + strips(324750,46,10,[0])
+    # 0x1F5BA composes effect 30 from successive top/bottom tiles and
+    # their horizontal reflections. 0x885 loads ten small frames for 37.
+    for tile in range(2):
+        for y in reversed(range(46)):
+            line = bytearray()
+            for pair in range(5):
+                start = 290894+((2*pair+tile)*46+y)*46
+                half = raw[start:start+46]
+                line.extend(half+half[::-1])
+            transfers.append(line)
+    transfers.extend(line.ljust(460,b'\0') for line in strips(422086,23,10,[0]))
+    write_atlas("transfers.png",transfers,palette)
 
     # CD 0x166C..0x1764, effects 118..121. The small pair follows
     # the large pair. Debris 59..88 has six strips per player colour.

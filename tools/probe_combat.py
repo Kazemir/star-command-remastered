@@ -724,3 +724,84 @@ for race,fx in enumerate((12,22,34,46)):
     run(0x17ec8,0x17ed4,edx=race,eax=4*race)
     assert radio==[fx]
 print("CD buttons: faction, placement, rejection, production and ability sounds OK")
+
+# Class 7 Foldspace needs all 16 tiles explored, even one missing corner fails.
+view=0x240000
+put(world+8,view)
+put(view+0x35614,0)
+put(stack,0x320000)
+for dark in (None,(0,0),(3,3),(1,2),(4,0)):
+    if dark:
+        tile=view+0x1db09+2*((50+dark[0])*120+50-dark[1])
+        cpu.mem_write(tile,b'\x01')
+    run(0x84fc,0x320000,eax=world,edx=7,ebx=50,ecx=50)
+    assert cpu.reg_read(x.UC_X86_REG_EAX)==int(dark in (None,(4,0)))
+    if dark: cpu.mem_write(tile,b'\x00')
+for model,size,frames in [(30,46,[2,4,6,8,-1]),(37,23,[*range(1,10),-1])]:
+    put(impact+8,model)
+    put(impact+0x20,0)
+    put(stack+4,stack+64,stack+68)
+    for frame in frames:
+        run(0x1f73a,0x1f7d4,eax=world,edx=impact,ebx=stack+56,ecx=stack+60)
+        assert get(impact+0x20)==frame and get(stack+56)==size
+
+# Load a friendly droid, then invoke deployment after the cell check.
+put(world,ship)
+put(world+0xc,0x250000)
+put(0x250004,impact)
+put(ship+4,target,0,0,0,13)
+put(ship+0x226,0)
+put(ship+0x24,100,200)
+put(target+0xc,0,3,20)
+put(target+0xd8,1)
+put(ship+0x7c,0)
+pickups.clear()
+run(0xe2a8,0xe440,edi=world,esi=ship)
+assert pickups==[37,37] and get(ship+8)==target and get(target+8)==ship
+assert (get(target+0x24),get(target+0x28),get(target+0xd8))==(112,184,0)
+put(stack,240)
+put(stack+0x1c,0x260000)
+put(0x260008,10,12)
+pickups.clear()
+run(0x17a76,0x17bbf,ebp=world,esi=ship,edi=311)
+assert pickups==[37,37] and get(ship+8)==get(target+8)==0
+assert (get(target+0x24),get(target+0x28),get(target+0xd8))==(240,311,1)
+assert get(ship+0x7c)==0
+
+# Cloaker skips the minimap pass only for a different owner.
+for owner,stop in [(0,0x1a6cd),(1,0x1a7de)]:
+    put(ship+0xc,owner,0,25)
+    run(0x1a6b5,stop,edi=ship,ebp=world)
+# Devastator converts a friendly hit to +1 maximum control, except Target.
+put(impact+4,ship)
+put(ship+0xc,0,0,27)
+for owner,kind,bonus in [(0,33,True),(1,33,False),(0,57,False)]:
+    put(target+0xc,owner,0,kind)
+    put(stack+12,0)
+    run(0x15eaf,0x16056,esi=target,ebp=impact,ebx=3)
+    assert (cpu.reg_read(x.UC_X86_REG_EBX),get(stack+12))==((0,-1) if bonus else (3,0))
+print("CD Foldspace, droid transfer, Cloaker and Devastator OK")
+
+# Reflex sweeps hostile hulls once each. Selecting the practice Target
+# instead jumps around this loop and consumes only a single shot.
+put(world,ship)
+put(world+0x1c,players)
+put(world+0x10,0x250000)
+put(0x250004,impact)
+put(ship,target)
+put(ship+0x226,target)
+put(target+0x226,second)
+put(second+0x226,0)
+put(ship+0x24,0,0)
+put(ship+0x17c,11,40,40)
+put(ship+0x1e4,2)
+put(target+0x24,80,0)
+draw=20
+for owner,kind,xpos,count in [(1,33,200,2),(1,33,201,1),(0,33,100,1),(1,44,100,1),(0,57,100,1)]:
+    opponents(True,2)
+    put(target+0xc,owner,0,kind)
+    put(second+0x24,xpos,0)
+    requests.clear()
+    run(0xd163,0xed69,esi=ship,edi=world)
+    assert requests==[2]*count,(owner,kind,xpos,requests)
+print("CD Reflex Weapon: sweep, strict radius, ally, solinite and Target OK")

@@ -338,6 +338,54 @@ func test_radio():
 	check(sim.order(Vector2(503,360)) and spoken.back()==109,"BASIC flagship special movement reply")
 	check(sim.rng.state==state,"radio choices never consume combat randomness")
 
+func test_special_abilities():
+	var sim:=Mission.new()
+	sim.units.clear()
+	sim.units.append(sim.mother)
+	sim.terrain_solid.clear()
+	sim.spawn(70,0,Vector2(400,800),"")
+	var station:=sim.spawn(66,0,Vector2(600,800),"")
+	sim.rebuild_paths()
+	sim.computron.slots.assign([0,14,15])
+	sim.stock[104]=10
+	sim.production=15
+	var point:=Vector2(2207,1200)
+	check(not sim.build(15,point) and sim.production==15 and sim.stock[104]==10,"unexplored Foldspace is free")
+	var scout:=sim.spawn(0,0,point,"")
+	sim.update_exploration()
+	scout.pos=Vector2(900,800)
+	var cell:=Vector2i((sim.site(15,point).position/Mission.CELL).floor())
+	var index:=cell.y*Mission.GRID.x+cell.x
+	sim.explored[index]=0
+	check(not sim.build(15,point),"Foldspace requires all sixteen cells")
+	sim.explored[index]=1
+	var before:=station.bounds
+	check(sim.build(15,point) and station.bounds==sim.site(15,point),"Foldspace remembers previously scouted area")
+	var fx=sim.battle.transits[0]
+	check(fx.first==before and fx.second==station.bounds and fx.strip==2,"Foldspace uses full 92px footprints")
+	for tick in 4: sim.battle.advance_effects()
+	check(sim.battle.transits.is_empty(),"four paired Foldspace frames")
+	var cloaker:=sim.spawn(25,1,Vector2(1000,800),"")
+	check(not cloaker.on_minimap and sim.battle.can_target(scout,cloaker),"hostile Cloaker is hidden only on minimap")
+	cloaker.owner=0
+	check(cloaker.on_minimap,"friendly Cloaker is visible")
+	var dev:=sim.spawn(27,0,Vector2(950,800),"")
+	var cap:=scout.maximum[3]
+	var hp:=scout.hp.duplicate()
+	sim.contact(dev,scout)
+	check(scout.hp==hp and scout.maximum[3]==cap+1,"friendly Devastator impact increases control limit only")
+	var gun:=sim.spawn(2,0,Vector2(1600,900),"")
+	var a:=sim.spawn(33,1,Vector2(1700,900),"")
+	var b:=sim.spawn(33,1,Vector2(1800,900),"")
+	var dummy:=sim.spawn(57,0,Vector2(1600,800),"")
+	gun.readiness=10
+	sim.battle.fire_driver(gun,a)
+	check(sim.battle.shots.size()==2 and sim.battle.shots[1].target==b,"Reflex fires at every hostile in reach")
+	sim.battle.shots.clear()
+	gun.readiness=10
+	sim.battle.fire_driver(gun,dummy)
+	check(sim.battle.shots.size()==1 and sim.battle.shots[0].target==dummy,"Reflex fires only at practice Target")
+
 func test_new_fleet():
 	for kind in Mission.REPAIRS:
 		var sim:=Mission.new()
@@ -359,9 +407,11 @@ func test_new_fleet():
 	model.rebuild_paths()
 	var launcher:=model.spawn(13,0,Vector2(400,600),"")
 	var droid:=model.spawn(20,0,Vector2(460,600),"")
-	launcher.readiness=10
+	launcher.readiness=0
 	model.select_unit(launcher)
 	check(model.order(droid.pos) and droid not in model.units and launcher.payload==droid,"load friendly droid")
+	check(model.battle.transits[0].first==droid.bounds and model.battle.transits[0].launcher==launcher,"droid effect joins cell and bay")
+	check(not model.order(Vector2(900,600)) and launcher.payload==droid,"launcher range is strict")
 	check(not model.order(Vector2(1600,600)) and launcher.payload==droid,"out of range retains payload")
 	check(model.order(Vector2(700,600)) and droid in model.units and droid.pos.x>680 and not launcher.payload,"deploy same droid")
 	for kind in [2,3,4,11,22,24,25,26,27,50,66]:
@@ -1376,6 +1426,7 @@ func _initialize():
 	test_faction_progression()
 	test_all_panels()
 	test_new_fleet()
+	test_special_abilities()
 	test_radio()
 	test_paths()
 	test_group()

@@ -157,7 +157,7 @@ func minimap(y:float):
 	panel(mini.grow(3),BG,LINE)
 	draw_texture_rect(app.sector.mini,mini,false)
 	for u in sim.units:
-		if u.kind==Sim.PACK or (u.kind==25 and u.owner!=0): continue
+		if not u.on_minimap: continue
 		var p := mini.position+mini.size*u.pos/Sim.WORLD
 		draw_circle(p,2.2 if u.owner==0 else 1.4,CYAN if u.owner==0 else Color("eb937c"))
 
@@ -450,7 +450,8 @@ func preview(y:float):
 	draw_rect(clip,col,false,2)
 	var tip:=Rect2((bounds.size.x-550)/2,y-54,550,38)
 	panel(tip,BG)
-	center((problem if problem else "ЛКМ — построить")+"    ·    ПКМ или Esc — отмена",tip,16,col,true)
+	var action:="ЛКМ — переместить Foldspacer" if id==15 else "ЛКМ — построить"
+	center((problem if problem else action)+"    ·    ПКМ или Esc — отмена",tip,16,col,true)
 
 func dialog(sz:Vector2):
 	var done:=sim.finished
