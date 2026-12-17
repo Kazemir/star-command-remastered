@@ -252,6 +252,8 @@ func test_all_panels():
 		var branch:Mission.Research=sim.research[58+race]
 		branch.slots.assign(range(16))
 		var panel:=16*race
+		var sounds:Array[int]=[]
+		sim.sound.connect(func(index): sounds.append(index))
 		for slot in [0,8,9,10,11,14,1,2,3,4,5,6,7,12,13,15]:
 			var id:int=panel+slot
 			var kind:=Mission.Research.kind_for(id)
@@ -261,7 +263,11 @@ func test_all_panels():
 			if slot==11: check(not sim.build(panel+12),"factory required %d"%race)
 			if slot==14: check(not sim.build(panel+15,point),"station required %d"%race)
 			var before:=sim.stock.duplicate()
+			sounds.clear()
 			check(sim.build(id,point),"order %d"%id)
+			var expected:=Mission.UNIT_BUILT_SOUND if kind<44 else Mission.STATION_BUILT_SOUND
+			if slot==15: expected=Mission.ABILITY_SOUNDS[race]
+			check(sounds==[expected],"single production sound %d"%id)
 			var cost:Array=sim.data.costs[id]
 			for i in Mission.MATERIALS.size(): before[Mission.MATERIALS[i]]-=int(cost[i])
 			check(sim.stock==before and sim.production==maxi(0,15-int(cost[5])),"cost %d"%id)

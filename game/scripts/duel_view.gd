@@ -70,6 +70,7 @@ func handle(e:InputEvent):
 		var key:=button_at(mouse)
 		if key!="":
 			action(key)
+			app.button_sound()
 			return
 	var world:=(mouse-origin)/scale_factor
 	if duel.ended or not Rect2(Vector2.ZERO,Duel.FIELD).has_point(world): return

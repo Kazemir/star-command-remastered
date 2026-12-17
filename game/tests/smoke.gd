@@ -129,18 +129,47 @@ func run(scene):
 	if OS.get_cmdline_user_args().has("--test-audio-toggle"):
 		key(KEY_M)
 		check(not app.muted and app.score.playing,"enable score")
+		var ui=app.ui_sound
+		var ok=app.sounds[1].stream
+		var denied=app.sounds[2].stream
+		check(ok.resource_path.ends_with("fx-062.wav") and denied.resource_path.ends_with("fx-117.wav"),"CD button clips")
+		ui.stop()
+		click(app.hud.buttons["race0"].get_center())
+		check(ui.playing and ui.stream==ok and app.faction==0,"race tab clicks")
+		await step(0)
+		click(app.hud.buttons["make0"].get_center())
+		check(ui.playing and ui.stream==denied and app.placing==-1,"unavailable order gets rejection tone")
+		click(app.hud.buttons["race3"].get_center())
+		await step(0)
+		var prev:int=m.production
+		m.production=15
+		ui.stop()
+		click(app.hud.buttons["make57"].get_center())
+		check(ui.playing and ui.stream==ok and app.placing==57,"placement clicks before construction")
+		click(app.view_center(),MOUSE_BUTTON_RIGHT)
+		m.production=prev
+		for i in 5:
+			var path:String=app.sounds[m.UNIT_BUILT_SOUND+i].stream.resource_path
+			check(path.ends_with("fx-%03d.wav"%[60,66,22,34,46][i]),"production clip %d"%i)
 		check(app.voices.size()==40 and app.voices.values().all(func(clip): return clip and clip.get_length()>0),"40 original radio clips")
 		m.group(false)
 		check(app.radio.playing and app.radio.stream in [app.voices[102],app.voices[103],app.voices[104]],"flagship selection voice")
 		m.halt()
 		check(app.radio.playing and app.radio.stream in [app.voices[106],app.voices[107],app.voices[108]],"command replaces selection voice")
-		app.pause_game()
-		check(app.radio.stream_paused,"pause radio")
-		app.pause_game()
+		ui.stop()
+		click(app.hud.buttons["pause"].get_center())
+		check(app.radio.stream_paused and ui.playing and not ui.stream_paused,"pause radio but hear button")
+		await step(0)
+		ui.stop()
+		click(app.hud.buttons["resume"].get_center())
+		check(not app.paused and ui.playing,"resume click")
+		await step(0)
 		key(KEY_M)
 		check(app.muted and app.score.stream_paused and not app.radio.playing,"mute again")
 		m.select_unit(m.explorers[0])
 		check(not app.radio.playing,"selection stays muted")
+		click(app.hud.buttons["race3"].get_center())
+		check(not ui.playing,"buttons stay muted")
 		m.selected.clear()
 	check_sprites(m)
 	check_descriptions()

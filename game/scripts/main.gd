@@ -21,6 +21,7 @@ var muted := true
 var zoom := 1.8
 var focus := Vector2(504,364)
 var sounds:Array[AudioStreamPlayer] = []
+var ui_sound:=AudioStreamPlayer.new()
 var radio:=AudioStreamPlayer.new()
 var voices:Dictionary[int,AudioStream]={}
 var score := AudioStreamPlayer.new()
@@ -47,12 +48,15 @@ func _ready():
 	hud.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
 		add_child(player)
 		sounds.append(player)
+	# UI feedback stays audible while gameplay audio is paused.
+	ui_sound.volume_db=-13
+	add_child(ui_sound)
 	# Keep speech intelligible when a second command follows a selection.
 	for race in 4:
 		for variant in 10:
@@ -168,8 +172,15 @@ func pause_game():
 	score.stream_paused=paused or muted
 	hud.queue_redraw()
 
+func button_sound(accepted:=true):
+	if muted: return
+	# CD 0x2F395 and 0x2E9E6. A rejected action replaces the normal click.
+	ui_sound.stream=sounds[1 if accepted else 2].stream
+	ui_sound.play()
+
 func button(action:String):
 	if action.begins_with("race"):
+		button_sound()
 		faction=int(action.trim_prefix("race"))
 		placing=-1
 		return
@@ -177,9 +188,14 @@ func button(action:String):
 		var id:=int(action.trim_prefix("make"))
 		var problem:=sim.restriction(id)
 		placing=-1
-		if not problem.is_empty(): hud.toast(problem)
-		elif Sim.is_unit_order(id): sim.build(id)
+		if not problem.is_empty():
+			hud.toast(problem)
+			button_sound(false)
+		elif Sim.is_unit_order(id):
+			# Instant orders already play the production effect.
+			if not sim.build(id): button_sound(false)
 		else:
+			button_sound()
 			placing=id
 			hud.left=0
 			follow=null
@@ -188,11 +204,19 @@ func button(action:String):
 	match action:
 		"duel": toggle_duel()
 		"pause","resume": pause_game()
-		"restart": get_tree().reload_current_scene()
+		"restart":
+			if not muted:
+				# Let the short click finish across scene replacement.
+				ui_sound.reparent(get_tree().root)
+				ui_sound.finished.connect(ui_sound.queue_free)
+				button_sound()
+			get_tree().reload_current_scene()
+			return
 		"quit": quit_game()
 		"audio":
 			muted=not muted
 			if muted:
+				ui_sound.stop()
 				for player in sounds: player.stop()
 			elif not score.playing and DisplayServer.get_name()!="headless":
 				score.play()
@@ -206,8 +230,12 @@ func button(action:String):
 		"3": hud.hint_index=(hud.hint_index+1)%sim.data.hints.size()
 		"mission": hud.hint_index=-1
 		"4":
-			if sim.selected.is_empty(): hud.toast("Сначала выбери объект")
-			else: center_selected()
+			if sim.selected.is_empty():
+				hud.toast("Сначала выбери объект")
+				button_sound(false)
+				return
+			center_selected()
+	button_sound()
 
 func center_selected():
 	if not sim.selected.is_empty():
@@ -305,6 +333,7 @@ func _input(e:InputEvent):
 		MOUSE_BUTTON_LEFT:
 			if placing>=0:
 				if sim.build(placing,point): placing=-1
+				else: button_sound(false)
 			elif e.ctrl_pressed or e.meta_pressed:
 				sim.destroy(sim.point_unit(point,0))
 			elif e.double_click and sim.point_unit(point,12/zoom) in sim.explorers:

@@ -147,6 +147,10 @@ var ship_stats:Array
 var step_fraction:=0.0
 var rng:=RandomNumberGenerator.new()
 const PULSE_INTERVAL := (State.READY + 30)*STEP_DT
+# Mixer indices. CD 0x179CC plays FX-060 for units and FX-066 for buildings.
+const UNIT_BUILT_SOUND:=56
+const STATION_BUILT_SOUND:=57
+const ABILITY_SOUNDS:=[STATION_BUILT_SOUND,58,59,60]
 const LEARN_SOUND := 5
 const LEVEL_SOUND := 6
 const TECH_SOUND := {61:7,58:8,59:9,60:10}
@@ -504,6 +508,7 @@ func issue_order(point:Vector2,convoy:bool,destinations:Dictionary,enemy:Unit) -
 			pay(47)
 		elif not station.spend_charge(): return false # The duel has no economy.
 		battle.launch_station_charge(station,point)
+		sound.emit(ABILITY_SOUNDS[2])
 		return true
 	if selected.is_empty() or not selected[0].mobile:
 		notice.emit("Выбери корабль или группу")
@@ -901,11 +906,11 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 		station.pos=pos
 		update_routes(station)
 		battle.show_transfer(departure,station.bounds)
-		sound.emit(2)
+		sound.emit(ABILITY_SOUNDS[0])
 		return true
 	if id%16==15:
 		battle.launch_station_charge(owned(Research.kind_for(id)),point)
-		sound.emit(1)
+		sound.emit(ABILITY_SOUNDS[race-58])
 		return true
 	last_built=produce(Research.kind_for(id),0,pos,Research.PANEL[race][id%16])
 	if last_built.kind in SCOUTS: explorers.append(last_built)
@@ -914,7 +919,7 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 			for slot in Research.START:
 				if slot not in research[race].slots: research[race].slots.append(slot)
 		update_routes(last_built)
-	sound.emit(1)
+	sound.emit(UNIT_BUILT_SOUND if is_unit_order(id) else STATION_BUILT_SOUND)
 	return true
 
 func update_routes(station:Unit):

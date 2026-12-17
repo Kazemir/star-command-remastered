@@ -698,3 +698,29 @@ radio.clear()
 run(0x2e124,0x2e1ce,esi=ship)
 assert not radio
 print("CD radio: selection, moves, targeted orders, base click and 11th reply OK")
+
+# Reuse the mixer hook for panel feedback. Stop before cursor/UI redraw.
+for start,end,fx in [(0x2e9ad,0x2e9be,62),   # base placement
+                     (0x2eec1,0x2eed2,62),   # station placement
+                     (0x2f19c,0x2f1ad,62),   # station ability
+                     (0x2e9e6,0x2d2b8,117)]: # unavailable order
+    radio.clear()
+    run(start,end)
+    assert radio==[fx]
+put(0xd8ac4,0)
+for race,start in enumerate((0x2f1c9,0x2f1ed,0x2f216,0x2f249)):
+    put(0x1bdee+64*race,1)
+    radio.clear()
+    run(start,0x2d2b8)
+    assert radio==[62] and get(0xce8ac)==race
+for kind in (0,33,43,50,61,73):
+    put(stack+0x1c,target)
+    put(target+4,kind)
+    radio.clear()
+    run(0x179cc,0x173ac)
+    assert radio==[60 if kind<50 else 66]
+for race,fx in enumerate((12,22,34,46)):
+    radio.clear()
+    run(0x17ec8,0x17ed4,edx=race,eax=4*race)
+    assert radio==[fx]
+print("CD buttons: faction, placement, rejection, production and ability sounds OK")
