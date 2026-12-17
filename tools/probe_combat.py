@@ -187,7 +187,7 @@ def count_request(machine, addr, size, _):
     request_args.append(struct.unpack("<10i",machine.mem_read(sp+4,40)))
     machine.reg_write(x.UC_X86_REG_ESP, sp+44)
 
-cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
+request_hook=cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
 put(ship,target)
 put(ship+0x14,33)
 put(ship+0x1e4,16)
@@ -805,3 +805,109 @@ for owner,kind,xpos,count in [(1,33,200,2),(1,33,201,1),(0,33,100,1),(1,44,100,1
     run(0xd163,0xed69,esi=ship,edi=world)
     assert requests==[2]*count,(owner,kind,xpos,requests)
 print("CD Reflex Weapon: sweep, strict radius, ally, solinite and Target OK")
+
+# Execute the actual weapon dispatch and projectile initializer. Replace only
+# the allocation, giving each projectile a distinct address for inspection.
+cpu.hook_del(request_hook)
+# Restore code overlapped by DOS data in this flat probe.
+cpu.mem_write(0xd000,exe[0x1d000+0xd000:0x1d000+0x12100])
+cpu.ctl_remove_cache(0xd000,0x12100)
+cpu.ctl_remove_cache(0x1dae5,0x1dc80)
+cpu.mem_write(0x2ac,exe[0x882ac:0x882b0])
+created=[]
+def allocate_round(machine,addr,size,_):
+    record=0x280000+0x100*len(created)
+    created.append(record)
+    cpu.mem_write(record,bytes(0x8c))
+    put(machine.reg_read(x.UC_X86_REG_EAX)+4,record)
+    skip_creation_service(machine,addr,size,_)
+
+cpu.hook_add(UC_HOOK_CODE,allocate_round,begin=0x1da71,end=0x1da71)
+def salvo(kind,level,delta=60,follow=0):
+    created.clear()
+    radio.clear()
+    for u in (ship,target): cpu.mem_write(u,bytes(0x230))
+    put(world,ship)
+    put(world+0x10,0x250000)
+    put(ship+0x226,target)
+    put(ship,target)
+    row=rows[kind*7+level]
+    cat=7 if kind==66 else 4 if kind>=50 else 3 if kind%11>=9 else 0
+    put(ship+0xc,0,cat,kind)
+    put(ship+0x24,100,200)
+    put(ship+0x7c,10)
+    put(ship+0x84,4,4,4,4)
+    put(ship+0x17c,row[6],row[4],row[5])
+    put(ship+0x18c,level)
+    put(ship+0x1f0,follow)
+    put(ship+0x194,rows[kind*7][8],row[10])
+    put(ship+0x1e4,row[11])
+    put(ship+0x215,1,0)
+    put(target+0xc,int(kind not in (1,12,23,34)),0,33)
+    put(target+0x24,100+delta,200)
+    for off in fields: put(target+off,1,10)
+    run(0x120c8,0xceed,esi=ship,edi=world)
+    return [(get(a+0x1c),get(a+0x20),get(a+0x28)-100,get(a+0x2c)-200,get(a+0x30),get(a+0x34),
+             get(a+0x38),get(a+0x3c),get(a+0x44),get(a+0x48),get(a+0x4c),get(a+0x7c)) for a in created]
+
+weapons=[0,1,2,3,4,5,9,10,11,12,14,15,20,21,22,23,24,25,26,27,31,32,33,34,36,37,38,42,43,50,51,52,53,66]
+draw=0
+tested=0
+for kind in weapons:
+    for level in range(7 if kind<44 else 1):
+        v=salvo(kind,level)
+        row=rows[kind*7+level]
+        reset=rows[kind*7][8]
+        double=kind in (3,5) and level==6
+        assert get(ship+0x7c)==(8 if double else reset), (kind,level,get(ship+0x7c))
+        if double:
+            assert get(ship+0x1f0)==1
+            assert len(salvo(kind,level,follow=1))==1
+            assert get(ship+0x7c)==reset and not get(ship+0x1f0)
+        offsets=None
+        if kind in (1,12,23,34): offsets=[0]
+        if kind in (9,20,31,42): offsets=[4]
+        if kind in (0,11,22,33):
+            offsets=([4 if kind==11 else -4] if level==6 else [])+[4]
+        if kind in (50,53): offsets=[4,-4]
+        if kind==37: offsets=([4] if level>=3 else [])+([2] if level>=5 else [])+([-2] if level==6 else [])+[-4]
+        radii=[{4:45,36:45,66:30}.get(kind,5)]
+        if offsets: radii=[5]*len(offsets)
+        if kind==52: radii=[5]*3
+        if kind in (26,27):
+            radii=([35] if level>=3 else [])+[40]*(1+(level==6))
+            if kind==26: radii=[5]*len(radii)
+        assert [a[-1] for a in v]==radii,(kind,level,v)
+        for i,a in enumerate(v):
+            speed=3 if kind in (0,12,34) else row[6]
+            assert (a[0],a[1],a[6])==(row[11],int(bool(offsets)),speed),(kind,level,a,row[6])
+            if offsets:
+                period={12:2,1:3,23:3,34:3,37:5}.get(kind,4)
+                assert a[7:11]==(4,4+offsets[i],3,period),(kind,level,a)
+                start=0 if kind in (9,20,31,42) else 12
+                assert a[2]==start+(0 if kind==33 and i==0 and level==6 else 2*speed),(kind,level,a)
+            elif kind==66:
+                assert a[4:6]==(172,188)
+            else:
+                assert a[4:6]==(172-row[4]//2,188-row[5]//2),(kind,level,a)
+        for a,p in zip(v,created):
+            if offsets: continue
+            x0,y0,dx,dy,t=struct.unpack("<5f",cpu.mem_read(p+0x5c,20))
+            n=2 if kind in (26,27,52) and ((len(v)==3 and p==created[1]) or (kind==26 and len(v)==2 and p==created[0])) else 1
+            assert (a[2]+100-x0,a[3]+200-y0)==(axis[a[7]]*speed*n,axis[a[7]-4]*speed*n),(kind,level)
+            assert t==max(abs(a[4]-x0),abs(a[5]-y0))//speed,(kind,level,t)
+        tested+=1
+print(f'CD weapon dispatch: {tested} cases across {len(weapons)} models')
+# Firing right at 144 px, including the initial muzzle displacement.
+for kind,expected in [(12,(11,138,-2)),(37,(37,137,-3)),(11,(19,142,2)),
+                      (0,(13,141,6)),(1,(17,140,0)),(23,(17,140,0))]:
+    draw=0
+    salvo(kind,0,144)
+    a=created[0]
+    for tick in range(1,100):
+        draw=tick%5
+        put(stack,0x320000)
+        run(0x1e8bd,0x320000,eax=world,edx=a)
+        if get(a+0x78): break
+    assert (tick,get(a+0x28)-112,get(a+0x2c)-188)==expected,kind
+print('Six guided trajectories from launch to arrival OK')

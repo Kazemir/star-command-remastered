@@ -904,7 +904,7 @@ func test_ship_heads():
 			for tick in 3: battle.update()
 		check(u.heading==PI and not battle.shots.is_empty(),"fires sideways without turning hull %d"%kind)
 		if kind in [14,15] and not battle.shots.is_empty():
-			check(u.head_dir==battle.sector(battle.shots[0].endpoint-u.pos),"head follows shot %d"%kind)
+			check(u.head_dir==battle.sector(battle.shots[0].endpoint-(u.pos+Vector2(0,-8))),"head follows shot %d"%kind)
 
 func test_idle_turrets():
 	var sim:=Mission.new()
@@ -1272,6 +1272,58 @@ func test_terran_fleet():
 	for i in 400: sim.step_units()
 	check(droid.pos.x>720 and carrier.bounds.end.x<=600,"only droid fits one-cell opening")
 
+func test_weapon_dispatch():
+	var sim:=Mission.new()
+	sim.units.clear()
+	var v:=sim.spawn(33,1,Vector2(644,500),"")
+	var battle=sim.battle
+	for kind in [3,5,11,26,27,37,52,66]:
+		var gun:=sim.spawn(kind,0,Vector2(500,500),"")
+		var reset:int=gun.stats[8]
+		for level in range(1,8):
+			if level>1:
+				if kind>=44: break
+				for j in gun.threshold: gun.gain_credit()
+			battle.shots.clear()
+			gun.readiness=10
+			if kind in battle.GUIDED: battle.launch(gun,v)
+			else: battle.fire_driver(gun,v)
+			var delayed:bool=kind in [3,5] and level==7
+			check(gun.readiness==(8 if delayed else reset) and battle.shots.size()==gun.volley_size,"dispatch %d level %d"%[kind,level])
+			if delayed:
+				gun.hp[2]=0
+				gun.recharge(1)
+				check(gun.readiness==8,"damaged Tech delays second round %d"%kind)
+				gun.recharge(0)
+				battle.fire_driver(gun,v)
+				check(battle.shots.size()==1,"second round waits %d"%kind)
+				gun.recharge(0)
+				battle.fire_driver(gun,v)
+				check(battle.shots.size()==2 and gun.readiness==reset and not gun.follow_up,"second round resets %d"%kind)
+			if kind==11 and level==7:
+				check(battle.shots[0].secondary==8 and battle.shots[1].secondary==8,"parallel Scout salvo")
+			if kind==37 and level==7:
+				check(battle.shots.map(func(s): return s.secondary)==[8,6,2,0],"ROC4 spread")
+			if kind==27:
+				check(battle.shots[0].extra_radius==(35 if level>=4 else 40) and battle.shots.back().extra_radius==40,"Devastator blast %d"%level)
+			if kind==66:
+				check(battle.shots[0].endpoint==v.pos and battle.shots[0].extra_radius==30,"Foldspacer precision and blast")
+
+	# 21px hull + 30px Foldspacer impact, strict boundary at 51.
+	sim.units.clear()
+	battle.shots.clear()
+	var station:=sim.spawn(66,0,Vector2(500,500),"")
+	var aim:=Vector2(644,500)
+	var center:=aim+Vector2(23,-23)
+	var target:=sim.spawn(33,1,aim,"")
+	station.readiness=10
+	battle.fire_driver(station,target)
+	sim.spawn(33,1,center+Vector2(50,0),"")
+	sim.spawn(33,1,center+Vector2(51,0),"")
+	battle.contacts=0
+	for tick in 15: battle.fly()
+	check(battle.contacts==2,"Foldspacer blast hits aim and inside neighbour only")
+
 func test_terran_roles():
 	var model:=Mission.new()
 	var roc:=model.spawn(37,0,Vector2(359,216),"ROC4")
@@ -1407,6 +1459,7 @@ func _initialize():
 	test_support_orders()
 	test_production()
 	test_terran_orders()
+	test_weapon_dispatch()
 	test_terran_roles()
 	test_terran_fleet()
 	test_waves()

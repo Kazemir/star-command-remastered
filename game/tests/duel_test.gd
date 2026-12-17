@@ -43,6 +43,26 @@ func test_guidance():
 			probe.draw=tick%5
 			if probe.guide(shot): break
 		check(tick==sample[3] and shot.pos==Vector2(sample[4],sample[5]),"DOS guided trajectory %s"%str(sample))
+	# CD dispatch at 144 px with a controlled turn draw (tools/probe_combat.py).
+	for sample in [[12,11,138,-2],[37,37,137,-3],[11,19,142,2],[0,13,141,6],[1,17,140,0],[23,17,140,0]]:
+		var kind:int=sample[0]
+		var gun:=d.sim.spawn(kind,0,Vector2.ZERO,"")
+		gun.readiness=10
+		gun.heading=PI/2
+		var repair:=Duel.Combat.Sim.REPAIRS.has(kind)
+		var hull:=d.sim.spawn(33,0 if repair else 1,Vector2(144,0),"")
+		if repair:
+			hull.hp[Duel.Combat.Sim.REPAIRS[kind]]=1
+			probe.targets[gun]=hull
+			probe.auto_repair(gun)
+		else: probe.launch(gun,hull)
+		var missile=probe.repairs.pop_back() if repair else probe.shots.pop_back()
+		var tick:=0
+		while tick<100:
+			tick+=1
+			probe.draw=tick%5
+			if probe.guide(missile): break
+		check(tick==sample[1] and missile.pos==Vector2(sample[2],sample[3]),"CD dispatch trajectory %d"%kind)
 	var shot:=Duel.Combat.Shot.new()
 	shot.target=d.opponent
 	shot.speed=2

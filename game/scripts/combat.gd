@@ -29,7 +29,10 @@ class Shot extends Sim.Guided:
 	var source:Sim.Unit
 	var target:Sim.Unit
 	var endpoint:Vector2
+	var flight_pos:Vector2
 	var remaining:=0
+	var extra_radius:=5
+	var turn_period:=4
 	var fixed:=false
 	var durability:=10
 	var model:int
@@ -265,7 +268,8 @@ func respond(u:Sim.Unit):
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if cooling.has(u) or not u.spend_charge(): return
 	var origin:=u.pos
-	if u.kind>=44: origin.y-=8
+	if u.kind==66: origin+=Vector2(-12,-24)
+	elif u.frame.size.x!=23: origin.y-=8
 	# 0xD165 singles out Target before the hostile sweep.
 	if u.kind==2 and v.kind!=57:
 		for target in sim.units:
@@ -273,13 +277,13 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 				fixed_shot(u,target,origin,u.stats[6])
 	else:
 		for i in u.volley_size:
-			fixed_shot(u,v,origin,u.stats[6])
+			fixed_shot(u,v,origin,u.stats[6],i)
 	if u.kind in [DRIVER,14]:
 		heat[u]=heat.get(u,0)+5
 		if heat[u]>50: cooling[u]=true
 	sim.sound.emit(FIXED[u.kind])
 
-func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int):
+func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	var s:=Shot.new()
 	s.source=u
 	s.target=v
@@ -287,14 +291,29 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int):
 	s.model=u.stats[11]
 	s.speed=speed
 	s.pos=origin
-	var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
-	var dx:=int(sim.rng.randi()%u.stats[4])-(u.stats[4]>>1)
-	s.endpoint=v.pos+Vector2(dx,dy)
+	s.endpoint=v.pos
+	if u.kind!=66:
+		var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
+		var dx:=int(sim.rng.randi()%u.stats[4])-(u.stats[4]>>1)
+		s.endpoint+=Vector2(dx,dy)
+	if u.kind in [26,27,52]:
+		var y:=int(sim.rng.randi()%25)-12
+		s.pos+=Vector2(int(sim.rng.randi()%25)-12,y)
+	match u.kind:
+		4,36: s.extra_radius=45
+		27: s.extra_radius=35 if index==0 and u.level>=4 else 40
+		66: s.extra_radius=30
 	var delta:=s.endpoint-s.pos
 	var distance:=maxf(absf(delta.x),absf(delta.y))
 	s.primary=sector(delta)
 	s.direction=delta/maxf(distance,1.0)
 	s.remaining=floori(distance/s.speed)
+	# CD 0x1EBA4 moves the displayed round, leaving the float accumulator
+	# at the muzzle until 0x1EAC4 advances it on the next tick.
+	s.flight_pos=s.pos
+	if u.kind not in Sim.PADS:
+		var double_step:=(u.kind in [26,27,52] and u.volley_size==3 and index==1) or (u.kind==26 and u.volley_size==2 and index==0)
+		s.pos+=step_vector(s.primary)*s.speed*(2 if double_step else 1)
 	if u.kind==DRIVER: u.heading=sector(delta)*PI/8
 	# CD 0xE578 / 0xE6C4: the Nomad head takes the actual shot direction.
 	if u.kind in [14,15]:
@@ -449,20 +468,21 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 		var s:=Shot.new()
 		s.source=u
 		s.target=v
-		s.speed=u.stats[6]
+		s.speed=3 if u.kind==0 else u.stats[6]
 		s.model=u.stats[11]
 		s.primary=sector(v.pos-u.pos)
 		var offset:=4
 		# CD 0x1020E: ROC4 gains missiles at levels IV, VI and VII.
 		if u.kind==37:
+			s.turn_period=5
 			offset=[4,2,-2][i] if i<count-1 else -4
-		elif count==2:
+		elif count==2 and u.kind!=11:
 			offset=(4 if i==0 else -4) if u.kind in [50,BASE] else (-4 if i==0 else 4)
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
 		s.pos=u.pos
-		if u.kind in [50,BASE]: s.pos.y-=8
-		if u.kind in [50,BASE] or i==count-1: s.pos+=s.direction*s.speed
+		if u.kind in [37,50,BASE]: s.pos.y-=8
+		if u.kind!=EXPLORER or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
 	sim.sound.emit(GUIDED[u.kind])
 
@@ -475,10 +495,14 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 		# The station must still exist when resolving damage to neighbours.
 		victims.erase(source)
 		victims.append(source)
+	# CD 0x15C27 accepts exact aim before applying the large round offset.
+	var center:=origin
+	if model==15: center+=Vector2(12,-12)
+	elif model==114: center+=Vector2(23,-23)
 	for v:Sim.Unit in victims:
 		if not v.alive or (v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
-		var distance:=(origin-v.pos).abs()
-		if maxf(distance.x,distance.y)>=extra+radius(v): continue
+		var distance:=(center-v.pos).abs()
+		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
 		var owner:=v.owner
 		if not source:
 			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1,origin)
@@ -534,7 +558,8 @@ func auto_repair(u:Sim.Unit):
 	s.source=u
 	s.model=u.stats[11]
 	s.target=ally
-	s.speed=3
+	s.speed=3 if u.kind in [12,34] else u.stats[6]
+	s.turn_period=2 if u.kind==12 else 3
 	s.primary=goal
 	s.secondary=goal
 	s.pos=u.pos+Vector2(0,-8)+step_vector(goal)*s.speed
@@ -550,6 +575,7 @@ func launch_station_charge(station:Sim.Unit,point:Vector2):
 	s.pos=station.pos+Vector2(23,-47)
 	s.endpoint=point
 	s.speed=3
+	s.turn_period=3
 	repairs.append(s)
 
 func fly_repairs():
@@ -560,7 +586,7 @@ func fly_repairs():
 		s.ticks+=1
 		var tracking:=s.target!=null
 		if tracking: s.endpoint=s.target.pos
-		if guide_to(s,s.endpoint,null,3):
+		if guide_to(s,s.endpoint,null,s.turn_period):
 			resolve_area(s.pos,5 if tracking else 50,s.source,s.model)
 			repairs.erase(s)
 
@@ -650,7 +676,8 @@ func update():
 			idle_turn(u)
 			continue
 		u.idle_goal=-1
-		if u.kind==DRIVER:
+		if u.kind in [DRIVER,66]:
+			if u.kind==66: turn_head(u,sector(v.pos-u.pos))
 			fire_driver(u,v)
 			continue
 		var goal:=sector(v.pos-u.pos)
@@ -694,7 +721,7 @@ func steer(n:int,goal:int,period:int,source:RandomNumberGenerator=null) -> int:
 
 # Guided mode 1, 0x1E8BD. Both headings contribute to the displacement.
 func guide(s:Shot) -> bool:
-	return guide_to(s,s.target.pos)
+	return guide_to(s,s.target.pos,null,s.turn_period)
 
 func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null,secondary_period:=4) -> bool:
 	var delta:=(destination-s.pos).abs()
@@ -718,11 +745,12 @@ func fly():
 		if s.fixed:
 			if s.remaining>0:
 				s.remaining-=1
-				s.pos=s.endpoint if s.remaining==0 else s.pos+s.direction*s.speed
+				s.flight_pos+=s.direction*s.speed
+				s.pos=s.endpoint if s.remaining==0 else s.flight_pos
 				active.append(s)
 			else:
 				s.pos=s.endpoint
-				resolve_area(s.pos,45 if s.source.kind in [4,36,66] else 5,s.source,s.model)
+				resolve_area(s.pos,s.extra_radius,s.source,s.model)
 			continue
 		if guide(s):
 			resolve_area(s.pos,5,s.source,s.model)

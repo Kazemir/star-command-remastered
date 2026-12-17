@@ -28,6 +28,7 @@ var stats:PackedInt32Array
 var step_size:int:
 	get: return stats[9]
 var readiness:=0
+var follow_up:=false
 var is_flagship:bool:
 	get: return kind in [6,17,28,39]
 var volley_size:int:
@@ -87,7 +88,9 @@ func recharge(draw:int):
 
 func spend_charge() -> bool:
 	if not alive or readiness<READY: return false
-	readiness=mini(READY,stats[8])
+	# CD 0xD574 and 0xD81D. The short reset still requires Tech ticks.
+	follow_up=kind in [3,5] and level==MAX_LEVEL and not follow_up
+	readiness=8 if follow_up else mini(READY,stats[8])
 	return true
 
 # Alternating current and maximum damage, negative values repair.
