@@ -78,9 +78,11 @@ func _ready():
 	add_child(radio)
 	sounds.append(radio)
 	sim.voice.connect(play_voice)
-	score.stream=load("res://assets/score.ogg")
+	# CD 0x36AFE always goes back to track 02, including in campaign.
+	var track:AudioStreamOggVorbis=load("res://assets/score.ogg")
+	track.loop=true
+	score.stream=track
 	score.volume_db=-19
-	score.finished.connect(score.play)
 	add_child(score)
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
@@ -160,10 +162,27 @@ func switch_field(model:Sim):
 		hud.toast("Ошибка записи сохранения" if campaign.write_failed else "Сектор %d   ·   ПКМ по радару — галактика"%sim.sector_id)
 
 func enter_campaign(fresh:=false):
+	var load_field:bool=fresh or not campaign_sim or campaign_sim.finished
 	if fresh or campaign.checkpoint.is_empty(): campaign_sim=campaign.begin()
-	elif not campaign_sim or campaign_sim.finished: campaign_sim=campaign.restore()
+	elif load_field: campaign_sim=campaign.restore()
 	if campaign_sim==sim: resume_match()
 	else: switch_field(campaign_sim)
+	if load_field: show_report(0,false)
+
+func show_report(origin:int,reward:bool):
+	for player in sounds: player.stop()
+	menu.report.prepare(sim.sector_id,origin,reward)
+	show_menu("report")
+
+func leave_report():
+	if sim.jump_to: jump()
+	else: show_training()
+
+func jump():
+	var origin:=sim.sector_id
+	campaign_sim=campaign.jump(sim)
+	switch_field(campaign_sim)
+	show_report(origin,false)
 
 func resume_match():
 	if paused: pause_game()
@@ -506,10 +525,11 @@ func _physics_process(dt):
 		return
 	if paused: return
 	if sim.finished and not sim.battle.destruction.active(): return
+	var completed:=sim.completed.size()
 	sim.tick(dt)
-	if sim.jump_to and not sim.finished:
-		campaign_sim=campaign.jump(sim)
-		switch_field(campaign_sim)
+	if not sim.finished:
+		if sim.completed.size()>completed: show_report(sim.sector_id,true)
+		elif sim.jump_to: jump()
 	if sim.finished: sector.queue_redraw()
 
 func _process(dt):

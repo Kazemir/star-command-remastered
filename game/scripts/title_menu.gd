@@ -18,6 +18,7 @@ const SPEEDS:=["Медленно","Обычно","Быстро"]
 const COVER:=preload("res://assets/BACK.png")
 const CREDITS:=preload("res://assets/CREDITS.png")
 var app
+var report=preload("campaign_report.gd").new()
 var galaxy=preload("galaxy.gd").new()
 var page:="home"
 var from_pause:=false
@@ -57,6 +58,7 @@ func open(which:String,selection:=""):
 func items() -> Array:
 	match page:
 		"settings": return OPTIONS
+		"report": return ["continue"]
 		"credits": return ["back"]
 		"exit","restart","new_campaign": return ["cancel","confirm"]
 	return HOME
@@ -157,7 +159,10 @@ func _draw():
 	var scale_factor:=minf(size.y/454.0,size.x*.76/640.0)
 	cover.scale=Vector2.ONE*scale_factor
 	cover.position=Vector2(size.x*.685,size.y*.51)
-	cover.visible=page not in ["credits","campaign"]
+	cover.visible=page not in ["credits","campaign","report"]
+	if page=="report":
+		report.render(self,size)
+		return
 	if page=="campaign":
 		galaxy.render(self,size)
 		return
@@ -188,7 +193,9 @@ func back():
 		app.prefs.save()
 		drag=""
 	app.button_sound()
-	if page=="new_campaign":
+	if page=="report":
+		app.leave_report()
+	elif page=="new_campaign":
 		open("campaign")
 	elif from_pause:
 		app.show_training()
@@ -199,7 +206,7 @@ func back():
 
 func activate(key:String):
 	match key:
-		"back","cancel":
+		"back","cancel","continue":
 			back()
 			return
 		"settings","credits": open(key)

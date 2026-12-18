@@ -67,7 +67,7 @@ static func player_state(sim:Sim) -> Dictionary:
 		var branch:Sim.Research=sim.research[id]
 		tech[id]={"slots":branch.slots.duplicate(),"remaining":branch.remaining.duplicate(),
 			"waves":branch.waves,"treaty":branch.treaty}
-	return {"mother":hull(sim.mother),"stock":sim.stock.duplicate(),"tech":tech,
+	return {"stats":sim.campaign_stats.duplicate(),"mother":hull(sim.mother),"stock":sim.stock.duplicate(),"tech":tech,
 		"production":sim.production,"charge":sim.charge_ticks}
 
 static func field_state(sim:Sim) -> Dictionary:
@@ -113,6 +113,7 @@ func restore() -> Sim:
 	if player:
 		apply_hull(sim,sim.mother,player.mother)
 		sim.stock=player.stock.duplicate()
+		sim.campaign_stats=player.get("stats",sim.campaign_stats).duplicate()
 		sim.production=player.production
 		sim.charge_ticks=player.charge
 		for id in player.tech:

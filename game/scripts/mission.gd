@@ -216,6 +216,8 @@ var gates:Dictionary={}
 var lock_open:=false
 var jump_to:=0
 var completed:Array=[]
+# INTCAMP4: hostile flagships, ships, stations destroyed, then ships and stations built.
+var campaign_stats:=PackedInt32Array([0,0,0,0,0])
 var briefing:Dictionary={}
 # Race order is Computron, Nomad, Triumverite, Terran.
 const RECRUIT_SECTORS:=[24,42,22,43]
@@ -341,7 +343,7 @@ func check_gates():
 	if sector_id not in completed and goal_reached():
 		completed.append(sector_id)
 		apply_upgrades()
-		notice.emit("Сектор %d   ·   %s"%[sector_id,briefing.reward])
+
 	for gate:Vector2i in gates:
 		var delta:=cell-gate
 		var vertical:=absi(int(gates[gate])-sector_id)==10
@@ -461,6 +463,7 @@ func region_for(start:Vector2i) -> int:
 # simulator fixtures use spawn directly, without a production order.
 func produce(kind:int,owner:int,pos:Vector2,label:String) -> Unit:
 	var u:=spawn(kind,owner,pos,label,[],recruit_level(kind) if owner==0 else 1)
+	if sector_id and owner==0 and kind!=PACK: campaign_stats[3 if kind<44 else 4]+=1
 	if kind!=PACK: battle.destruction.production(u.bounds)
 	if mother and mother.alive and mother.owner==owner: bay_goal=BAY_FULL
 	return u
@@ -1212,6 +1215,8 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	explorers.erase(victim)
 	schools.erase(victim)
 	if not victim.alive:
+		if sector_id and owner==0 and previous>1 and victim.kind!=PACK:
+			campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
 		battle.destruction.spawn(victim.kind,victim.owner,victim.bounds)
 		units.erase(victim)
 		if victim.kind==PACK:
