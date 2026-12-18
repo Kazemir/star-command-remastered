@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Star Command · Атлас кампании</title>
+<style>
+*{box-sizing:border-box}
+body{background:#09111c;color:#e4ecf7;font:15px/1.5 system-ui;margin:auto;max-width:1390px;padding:2vw}
+header,nav,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;color:#8ab9ce;font: bold 13px monospace;letter-spacing:2px}
+nav{margin:18px 0;gap:4px}
+a{color:#bed3e9;background:#172739;padding:5px 9px;border-radius:4px;text-decoration:none;font:15px monospace}
+a[aria-current=true],a:hover{background:#ffcb64;color:#151c27}
+main{display:grid;grid-template-columns: minmax(0, 1fr) 360px;gap:22px}
+aside,figure{margin:0;min-width:0}
+h1{font-size:23px;margin:0}
+p{margin:7px 0 14px}
+small,footer,summary{color:#9cb4c9}
+#map{display:block;width:100%;border:1px solid #334961;background:black}
+.legend{gap:15px;font-size:13px;margin:8px 0}
+#detail{min-height:54px;background:#152334;padding:8px 12px;border-left:3px solid #75bccd}
+#art{text-align:center;background:#101d2b;padding:12px;margin:12px 0}
+#art img{image-rendering:pixelated;max-width:100%}
+.scroll{overflow:auto;max-height:46vh}
+table{width:100%;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:#19293b}
+td,th{text-align:left;padding:5px;border-bottom:1px solid #253649}
+tr[data-id],circle,summary{cursor:pointer}
+tr.active,tr:hover{background:#253d55}
+footer{font-size:13px;margin-top:12px}
+@media(max-width:850px){main{grid-template-columns:1fr}aside{grid-row:1}.scroll{max-height:180px}}
+</style>
+<header>STAR COMMAND / REVOLUTION <span>КАМПАНИЯ · CD 1.0</span></header>
+<nav aria-label="Сектор"></nav>
+<main>
+<figure>
+<svg id="map" viewBox="0 0 960 720" aria-label="Стартовые позиции противников и особых объектов"></svg>
+<div class="legend"></div>
+<div id="detail" aria-live="polite"></div>
+<footer>Координаты CAMP с нуля, от левого верхнего угла. Метки указывают на левую нижнюю клетку объекта. Выбери точку или строку для просмотра параметров. Дальность из CAMP дана в пикселях и может не использоваться способностью.</footer>
+</figure>
+<aside>
+<h1></h1><p id="goal"></p>
+<details><summary>Награда</summary><p id="reward"></p></details>
+<div id="art"></div>
+<h3></h3>
+<div class="scroll"><table>
+<thead><tr><th>Базовый тип</th><th>X, Y</th><th>Код</th><th>Дальн.</th></tr></thead>
+<tbody></tbody></table></div>
+</aside>
+</main>
+<script>
+const data = /*DATA*/
+const labels = {goal:'Цель',lock:'Замок',extra:'Особый Switcher',ore:'Солинит ×2',guard:'Прочие враги'}
+const colors = {goal:'#ffcb54',lock:'#79ffaf',extra:'#e59cff',ore:'#4ee6ff',guard:'#c4d2ec'}
+const el = selector => document.querySelector(selector)
+const number = () => Object.hasOwn(data, location.hash.slice(1)) ? location.hash.slice(1) : '35'
+el('nav').innerHTML = Object.keys(data).map(n => '<a href="#'+n+'">'+n+'</a>').join('')
+function select(id) {
+  const m = data[number()].markers[id]
+  const desc = m.systems ? ' · Сторона '+m.owner+' · Щит / двигатель / техника / управление '+m.systems.join(' / ')+
+    ' · Шаг '+m.speed+' · Дальность '+m.reach+' · Модель снаряда '+m.shot : ''
+  el('#detail').textContent = labels[m.role]+' · '+m.name+' ('+m.x+', '+m.y+')'+desc
+  el('#ring').setAttribute('cx',m.x*6+3)
+  el('#ring').setAttribute('cy',m.y*6+3)
+  document.querySelectorAll('tr.active').forEach(row => row.classList.remove('active'))
+  el('tr[data-id="'+id+'"]')?.classList.add('active')
+}
+function render() {
+  const n = number()
+  const {title,goal,reward,markers,art} = data[n]
+  document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current',a.hash==='#'+n))
+  el('h1').textContent = n+' · '+title
+  el('#goal').textContent = goal
+  el('#reward').textContent = reward
+  el('#art').hidden = !art.parts
+  el('#art').innerHTML = art.parts ? '<img src="'+n+'.png" width="'+(art.width*2)+'" alt="Графика сектора"><br><small>SHIPSC'+n+' · '+(art.group?'Сборка по координатам':'Образцы по типам')+' · кадр 0</small>' : ''
+  const ids = markers.map((m,i)=>i).sort((a,b)=>Object.keys(labels).indexOf(markers[a].role)-Object.keys(labels).indexOf(markers[b].role))
+  const count = role => markers.filter(m=>m.role===role).length
+  el('.legend').innerHTML = Object.keys(labels).filter(count).map(r=>'<span style="color:'+colors[r]+'">● '+labels[r]+' · '+count(r)+'</span>').join('')
+  el('#map').innerHTML = '<image href="../fields/CAMP'+n+'-preview.png" width="960" height="720" opacity=".69"/>'+
+    [...ids].reverse().map(i=>{
+      const m = markers[i]
+      return '<circle data-id="'+i+'" cx="'+(6*m.x+3)+'" cy="'+(6*m.y+3)+'" r="'+(m.role==='guard'?3.5:5)+'" fill="'+colors[m.role]+'" stroke="#06101b"/>'
+    }).join('')+'<circle id="ring" r="11" fill="none" stroke="white" stroke-width="2" pointer-events="none"/>'
+  el('h3').textContent = count('goal') ? 'Для зачистки · '+count('goal') : 'Гиперзамок'
+  el('tbody').replaceChildren()
+  for (const i of ids) {
+    const m = markers[i]
+    const row = el('tbody').insertRow()
+    row.dataset.id = i
+    row.style.color = colors[m.role]
+    for (const v of [m.name,m.x+', '+m.y,m.flag ?? '—',m.reach ?? '—']) row.insertCell().textContent = v
+    row.onclick = () => select(i)
+    el('circle[data-id="'+i+'"]').onclick = () => {
+      select(i)
+      el('.scroll').scrollTop = row.offsetTop - el('tbody').rows[0].offsetTop
+    }
+  }
+  el('.scroll').scrollTop = 0
+  select(ids[0])
+}
+addEventListener('hashchange',render)
+render()
+</script>
+</html>
