@@ -178,11 +178,19 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
+	if u.kind in Sim.REPAIRS and sim.sector_id and u.owner>1:
+		return v.alive and v!=u and v.owner>1
 	if u.kind in Sim.REPAIRS or u.kind==35: return v.alive and v!=u and u.owner==v.owner
 	if v.kind==57 and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
 	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
-	if v.kind==32 and u.kind<44: return false
-	if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
+	if sim.sector_id and u.owner>1:
+		# CD 0x1D213 compares ship classes in campaign mode.
+		var droid:=u.kind<44 and u.kind%11 in [9,10]
+		if v.kind==32 and u.kind<44 and not droid and u.kind not in Sim.PADS: return false
+		if v.kind==10 and u.kind in [50,51,52,53]: return false
+	else:
+		if v.kind==32 and u.kind<44: return false
+		if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
 	return v.alive and (sim.sector_id!=0 or v.kind!=54 or v.owner==0) and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
@@ -220,14 +228,16 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		if in_range(u,v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
-		elif u.owner!=0 and u.kind in PURSUERS:
+		elif u.owner!=0 and u.kind in PURSUERS and u.step_size>0:
+			# 0x1D2D9 skips pursuit, but the shorter scan at 0x1D572 still fires.
+			if sim.sector_id and v.kind==10 and u.kind%11 in [9,10]: continue
 			var diff:=(u.pos-v.pos).abs()
 			var d:=maxf(diff.x,diff.y)
 			if d<u.stats[10]+radius(v)+400 and d<distance:
 				distance=d
 				chase=v
 	if best: targets[u]=best
-	if u.owner!=0 and u.kind in PURSUERS:
+	if u.owner!=0 and u.kind in PURSUERS and u.step_size>0:
 		var next:=best if best else chase
 		if next!=preferred:
 			goal_cells.erase(u)
@@ -264,7 +274,7 @@ func follow(u:Sim.Unit):
 
 func respond(u:Sim.Unit):
 	# 0x16102: request a fresh scan without resetting a burst or hangar.
-	if u.owner==0 or u.kind not in PURSUERS or not u.alive: return
+	if u.owner==0 or u.kind not in PURSUERS or not u.alive or u.step_size<=0: return
 	if targets.erase(u):
 		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 	pursuit.erase(u)
@@ -712,7 +722,7 @@ func update():
 		if cooling.has(u):
 			heat[u]-=1
 			if heat[u]<=0: cooling.erase(u)
-		if u.owner!=0 and u.kind in PURSUERS:
+		if u.owner!=0 and u.kind in PURSUERS and u.step_size>0:
 			u.computer_pilot=true
 			if u.repath_delay>0: u.repath_delay-=1
 		var forced:=rescan.erase(u)

@@ -74,7 +74,86 @@ func test_sector_art(field:Sim):
 	check(valid and seen==SECTOR_ART.get(field.sector_id,0),"sector sprites %d"%field.sector_id)
 	view.free()
 
+func test_campaign_scan():
+	var sim:=Sim.new(32)
+	sim.units.clear()
+	var droid:=sim.spawn(42,2,Vector2(1200,1200),"M-160")
+	droid.readiness=Sim.State.READY
+	var scrambler:=sim.spawn(10,0,droid.pos+Vector2(droid.stats[10]+100,0),"Scrambler")
+	sim.battle.acquire(droid)
+	check(not sim.battle.pursuit.has(droid),"Scrambler escapes droid pursuit")
+	scrambler.pos=droid.pos+Vector2(48,0)
+	check(sim.battle.acquire(droid)==scrambler,"droid still fires on a close Scrambler")
+	var carrier:=sim.spawn(40,2,droid.pos,"Carrier")
+	var scout:=sim.spawn(33,2,droid.pos,"Explorer")
+	var evaser:=sim.spawn(32,0,scrambler.pos,"Evaser")
+	check(sim.battle.can_target(carrier,evaser) and not sim.battle.can_target(scout,evaser),"carrier sees Evaser, scout cannot")
+	var repair:=sim.spawn(34,3,scrambler.pos,"Tech Repair")
+	check(sim.battle.can_target(repair,droid) and not sim.battle.can_target(repair,scrambler),"computers share repair targets")
+
+func test_programs(field:Sim):
+	# Fast-forward only waits and recharge. Keep the actual map, factory
+	# exits and order dispatch for every reachable instruction.
+	for plan in field.data.enemy_plans:
+		var owner:=int(plan.owner)
+		var side:Dictionary=field.enemy_ai.sides[owner]
+		var buildings:Dictionary={}
+		for u in field.units:
+			if u.owner==owner and u.kind>=58: buildings[u.kind]=u
+		var ok:=true
+		for i in plan.orders.size():
+			var row:Array=plan.orders[i]
+			side.charge=15
+			if int(row[0])==16: side.delays[i]=1
+			field.enemy_ai.execute(field,owner,buildings,side,row)
+			if side.pc!=(int(row[2]) if int(row[0])==-1 else i+1): ok=false
+		check(ok,"CAMP%d side %d reaches loop"%[field.sector_id,owner])
+
+func test_enemy_ai():
+	var sim:=Sim.new(31)
+	sim.rng.seed=31
+	var side:Dictionary=sim.enemy_ai.sides[2]
+	var stock:=sim.stock.duplicate()
+	for i in 494: sim.enemy_ai.step(sim)
+	check(side.charge==14 and side.pc==0,"Nomad base charges once per 33 ticks")
+	sim.step_mission()
+	var first:Sim.Unit=sim.units.back()
+	check(side.pc==1 and first.kind==14 and first.owner==2 and first.campaign_tag==1 and first.rally==Vector2i(108,84),"CAMP31 builds Spreadfire at full charge")
+	check(side.charge<15 and sim.stock==stock,"enemy pays independently")
+	sim.enemy_ai.step(sim)
+	check(first.computer_pilot and not first.course.is_empty(),"new ship heads for school")
+	for i in 4:
+		side.charge=15
+		sim.enemy_ai.step(sim)
+	var wave:=sim.units.filter(func(u): return u.campaign_tag==1)
+	check(wave.map(func(u): return u.kind)==[14,15,15,14,16],"CAMP31 first five ships")
+	sim.enemy_ai.step(sim)
+	var c:=Campaign.new()
+	c.checkpoint={"sector":31,"seed":31,"entry":Vector2i(-1,-1),"completed":[],"fields":{31:Campaign.field_state(sim)},"player":{}}
+	var restored:=c.restore()
+	var progress:Dictionary=restored.enemy_ai.sides[2]
+	check(progress==side and progress.pc==5 and progress.delays[5]==1999,"restore active delay and production")
+	for i in 1999: restored.enemy_ai.step(restored)
+	check(progress.pc==6 and side.delays[5]==1999,"delay completes without changing saved field")
+	restored.enemy_ai.step(restored)
+	var raiders:=restored.units.filter(func(u): return u.campaign_tag==3)
+	check(raiders.size()==5 and raiders[0].rally==Vector2i(108,84),"only the new group receives attack order")
+	restored.enemy_ai.step(restored)
+	check(not raiders[0].course.is_empty() and raiders[0].course[-1].distance_to(restored.mother.pos)<raiders[0].pos.distance_to(restored.mother.pos),"group moves toward player")
+	check(restored.units.back().kind==21 and restored.units.back().campaign_tag==1,"next group starts at the Droid Builder")
+	var split:=Sim.new(21)
+	split.units=split.units.filter(func(u): return u.kind!=71)
+	split.enemy_ai.step(split)
+	check(split.enemy_ai.sides[2].pc==1 and split.enemy_ai.sides[3].delays[0]==29999,"lost base skips order while second computer waits")
+	split.enemy_ai.sides[3].pc=1
+	split.enemy_ai.sides[3].charge=15
+	split.enemy_ai.step(split)
+	check(split.battle.repairs.size()==1 and split.battle.repairs[0].source.kind==67 and split.enemy_ai.sides[3].charge<15,"independent torpedo order")
+	check(Sim.new(32).enemy_ai.sides.is_empty(),"no reinforcements from unreachable CAMP32 data")
+
 func _init():
+	test_campaign_scan()
+	test_enemy_ai()
 	test_campaign_losses()
 	test_solinite()
 	test_upgrades()
@@ -85,8 +164,10 @@ func _init():
 	check(not c.write_failed and c.current==32 and sim.cell_at(sim.mother.pos)==Vector2i(8,95),"begin at HQ")
 	check(sim.mother.owner==0 and sim.stock[106]==10 and sim.stock[103]==1,"solo starting inventory")
 	var charts:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))
+	var programs:=0
 	for id in charts:
 		var field:=Sim.new(int(id))
+		programs+=field.enemy_ai.sides.size()
 		test_sector_art(field)
 		field.tick(1.0)
 		check(field.mother.alive and field.mother.owner==0,"live flagship "+id)
@@ -105,6 +186,8 @@ func _init():
 			field.jump_to=0
 			field.check_gates()
 			check(field.jump_to==field.gates[gate] and not field.nav.is_point_solid(gate),"gate %s %s"%[id,gate])
+		test_programs(field)
+	check(programs==34,"34 active computer scripts")
 	var scout:=sim.explorers[0]
 	var before:=scout.pos
 	scout.pos=sim.nav.get_point_position(Vector2i(0,37))

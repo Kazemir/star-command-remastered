@@ -37,7 +37,7 @@ func begin() -> Sim:
 	return sim
 
 static func hull(u:Sim.Unit) -> Dictionary:
-	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
+	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"rally":u.rally,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
 		"maximum":u.maximum.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
 		"heading":u.heading,"readiness":u.readiness,"payload":hull(u.payload) if u.payload else {}}
 
@@ -45,6 +45,8 @@ static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 	u.objective=state.objective
 	if state.has("campaign_tag"):
 		u.campaign_tag=state.campaign_tag
+		u.rally=state.get("rally",Vector2i.ZERO)
+		u.refresh_order=u.campaign_tag>0
 	elif u.objective or (u.owner==3 and u.kind==35):
 		# Older saves kept only the objective bit. Skip the seven decoys in 42.
 		for o in sim.data.objects:
@@ -88,7 +90,7 @@ static func field_state(sim:Sim) -> Dictionary:
 		deposits.append([p,item.code,item.quantity,sim.resource_frame(item)])
 	for craft in sim.shuttles:
 		if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
-	return {"units":units,"resources":deposits,"fog":sim.discoveries.duplicate()}
+	return {"enemy":sim.enemy_ai.sides.duplicate(true),"units":units,"resources":deposits,"fog":sim.discoveries.duplicate()}
 
 # CD 0x36FC2, 0x37493, 0x37976 and 0x37E18 retain the perpendicular
 # coordinate, including on borders with two distinct gates.
@@ -134,6 +136,7 @@ func restore() -> Sim:
 			branch.treaty=tech.treaty
 	if current in checkpoint.fields:
 		var field:Dictionary=checkpoint.fields[current]
+		if field.has("enemy"): sim.enemy_ai.sides=field.enemy.duplicate(true)
 		sim.units.assign([sim.mother])
 		sim.schools.clear()
 		sim.explorers.clear()

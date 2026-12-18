@@ -99,6 +99,8 @@ class Unit extends "res://scripts/ship_state.gd":
 
 	var objective:=false
 	var sector_row:=-1
+	var rally:=Vector2i.ZERO
+	var refresh_order:=false
 	var computer_pilot:=false
 	var repath_delay:=0
 	var navigating: bool:
@@ -135,7 +137,22 @@ const DOORS:=[Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
 	Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
 	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),
 	Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3),Vector2i(-1,-4)]
+# CD 0x12D62 scans clockwise from the middle of the north wall.
+# The carrier scan stops after 32 checks, partway along the top edge.
+static func base_doors(left:int) -> Array[Vector2i]:
+	var doors:Array[Vector2i]=[]
+	for x in range(2,6): doors.append(Vector2i(x,-6))
+	for y in range(-6,2): doors.append(Vector2i(6,y))
+	for x in range(6,left,-1): doors.append(Vector2i(x,2))
+	for y in range(2,-6,-1): doors.append(Vector2i(left,y))
+	for x in range(left,left+2): doors.append(Vector2i(x,-6))
+	if left==-2: doors.append_array([Vector2i(0,-6),Vector2i(1,-6)])
+	return doors
+
+static var ship_doors:=base_doors(-2)
+static var carrier_doors:=base_doors(-4)
 var battle
+var enemy_ai
 var data: Dictionary
 var units: Array[Unit] = []
 var selected: Array[Unit] = []
@@ -267,6 +284,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	if sector_id:
 		data.merge(JSON.parse_string(FileAccess.get_file_as_string("res://assets/camp%d.json"%sector_id)),true)
 		briefing=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))[str(sector_id)]
+		enemy_ai=load("res://scripts/enemy_ai.gd").new(data.enemy_plans)
 		find_gates()
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
@@ -439,13 +457,18 @@ func release_droid(factory:Unit,command:int) -> Unit:
 	return produce(kind,factory.owner,point,Research.PANEL[58+race][command])
 
 func droid_exit(factory:Unit) -> Vector2:
-	var grid:=pursuit_grid(Vector2(23,23))
-	var anchor:=Vector2i((factory.bounds.position/CELL).floor())+Vector2i(0,3)
-	for delta in DOORS:
+	return factory_exit(factory,Vector2(23,23))
+
+func factory_exit(factory:Unit,size:Vector2) -> Vector2:
+	var grid:=pursuit_grid(size)
+	var doors:=DOORS if size.x==23 else (carrier_doors if size.x==92 else ship_doors)
+	var anchor:=Vector2i((factory.bounds.position/CELL).floor())
+	anchor.y+=roundi(factory.frame.size.y/CELL)-roundi(size.y/23)
+	for delta in doors:
 		var c:Vector2i=anchor+delta
 		if not grid.is_in_boundsv(c) or grid.is_point_solid(c): continue
 		var point:=grid.get_point_position(c)
-		var hull:=Rect2(point-Vector2.ONE*11.5,Vector2(23,23))
+		var hull:=Rect2(point-size/2,size)
 		if units.any(func(v): return v.reserved.intersects(hull)): continue
 		return point
 	return Vector2.INF
@@ -1173,6 +1196,15 @@ func train():
 				promoted=true
 			else:
 				u.start_wave(Wave.GREEN,time)
+	if sector_id:
+		for school in units:
+			if school.owner<2 or school.kind not in research or not school.alive: continue
+			for u in units:
+				if u.owner!=school.owner or u.campaign_tag<=0 or not u.course.is_empty(): continue
+				if u.can_study(school.kind) and school.bounds.grow(CELL+4).has_point(u.pos):
+					var level_up:=u.gain_credit(true)
+					u.start_wave(Wave.LEVEL if level_up else Wave.GREEN,time)
+					if not u.can_study(school.kind): u.refresh_order=true
 	if pulse: sound.emit(LEARN_SOUND)
 	if promoted: sound.emit(LEVEL_SOUND)
 
@@ -1216,6 +1248,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.apply_effect(effect,owner)
 	if victim.alive and victim.owner==previous: return
 	battle.forget(victim)
+	if victim.campaign_tag>0: victim.campaign_tag=-1
 	victim.computer_pilot=false
 	victim.course.clear()
 	victim.moving=false
@@ -1280,7 +1313,9 @@ func tick(dt:float):
 
 func step_mission():
 	time+=STEP_DT
-	if sector_id: regenerate()
+	if sector_id:
+		regenerate()
+		enemy_ai.step(self)
 	charge()
 	step_units()
 	update_exploration()

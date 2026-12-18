@@ -60,6 +60,21 @@ def prepare_galaxy(cd, out, copy, allowed, offsets):
                                 if 101 <= v <= 107],
                      hints=[dict(title=f'{number} · {title}', text=goal),
                             dict(title='Гиперпереход', text='Приведи флагман к зелёному проходу на краю сектора. При переходе игра сохранится. ПКМ по радару открывает карту галактики.')])
+        # CAMP stores four fixed-size programs. -1 jumps back, and the
+        # records beyond it include leftover commands from other maps.
+        level['enemy_plans'] = []
+        for owner in (2, 3):
+            orders = []
+            for row in field['blocks'][owner]:
+                if not row:
+                    continue
+                orders.append(row)
+                if row[0] == -1:
+                    break
+            if len(orders) > 1:
+                assert orders[-1][0] == -1 and 0 <= orders[-1][2] < len(orders)
+                level['enemy_plans'].append(dict(owner=owner, orders=orders,
+                                                 charge=field['parameters'][owner][5]))
         if number in offsets:
             level['sector_sprites'] = offsets[number]
         (out / f'camp{number}.json').write_text(json.dumps(level, ensure_ascii=False, separators=(',',':')), encoding='utf-8')

@@ -325,6 +325,25 @@ assert scan(601,650)==(0,0)
 assert scan(600,650)==(0,target)
 print("Player priority, computer shield priority, pursuit and cooldown OK")
 
+# CD 0x1CB42, campaign-only scan. Class 3 drops a distant Scrambler
+# but gets a second chance to shoot at close range at 0x1D572.
+put(world+0x44b02,1)
+cpu.mem_write(players+0xc86+29*2,b'\x01')
+put(ship+0xc,2,0,33)
+assert scan(100,180)==(second,second)
+assert scan(600,650)==(0,target) and scan(601,650)==(0,0)
+for enemy,cls in [(33,0),(40,2),(42,3),(53,4),(56,5),(66,6)]:
+    put(ship+0x10,cls,enemy)
+    for victim in [10,32]:
+        put(target+0x14,victim)
+        fire = (cls,victim) not in [(0,32),(4,10)]
+        chase = fire and not (cls==3 and victim==10) and cls!=4 and enemy!=66
+        assert scan(100,850)==((target,target) if fire else (0,0))
+        assert scan(400,850)==(0,target if chase else 0)
+put(world+0x44b02,0)
+cpu.mem_write(players+0xc86+29*2,b'\x00')
+print("CD campaign: shield priority, pursuit limits and class exceptions OK")
+
 # The impact branch only requests a scan for a computer-controlled scout.
 cpu.ctl_remove_cache(0x16056,0x163bf)
 put(impact+4,target)
@@ -400,6 +419,16 @@ assert [(a-50,b-50) for a,b in cells]==[
     (1,1),(0,1),(-1,1),(-1,0),(-1,-1),(-1,-2),(-1,-3),(-1,-4)]
 assert cpu.reg_read(x.UC_X86_REG_EAX)==0
 print("Droid release: all 16 adjacent cells checked in CD order")
+
+for model,left in [(14,-2),(40,-4)]:
+    cells.clear()
+    put(stack,0x320000,second+4)
+    run(0x12d62,0x320000,eax=world,edx=ship,ebx=model,ecx=second)
+    expected=([(i,-6) for i in range(2,6)]+[(6,i) for i in range(-6,2)]
+              +[(i,2) for i in range(6,left,-1)]+[(left,i) for i in range(2,-6,-1)]
+              +[(i,-6) for i in range(left,2)])
+    # Standard hull repeats two previously blocked cells at the end.
+    assert [(a-50,b-50) for a,b in cells]==expected[:32]+([(-2,2),(-2,1)] if model==14 else [])
 
 # Command 6, destruction and shuttle delivery in BASIC. Intercept only
 # creation of the map pickups, then feed their IDs to the delivery switch.
@@ -1116,3 +1145,30 @@ for number in (13,23,30,31,32,34,35,53,57):
     cpu.ctl_remove_cache(0x39124,0x3918e)  # next scan stops at the branch again
     assert get(flag)==2
 print("CD campaign: all nine composite targets clear only after the final module")
+
+# CD campaign interpreter: one command per computer per tick.
+put(world,0)
+put(world+0x1c,players)
+for owner in range(4):
+    cpu.mem_write(players+0xc86+29*owner,bytes([int(owner==2)]))
+put(world+0x7b2c,0,1,2,3)
+put(world+0x660a7,0,0,0,0)
+program=world+0x5c467+20000
+put(program,16,0,2,3,0,-1,0,0,0,0)
+for pc,delay in [(0,1),(1,3),(0,3),(0,2),(0,1)]:
+    put(stack,0x320000)
+    run(0x1aaa0,0x320000,eax=world)
+    assert (get(world+0x660af),get(program+8))==(pc,delay)
+put(world,ship)
+cpu.mem_write(ship,bytes(0x230))
+put(ship+0xc,2,0,14)
+put(ship+0xe8,1)
+for order,expected in [((18,1,108,84,1),1),((17,0,1,3,0),3)]:
+    put(world+0x660af,0)
+    put(program,*order)
+    cpu.mem_write(ship+0x20c,bytes(1))
+    put(stack,0x320000)
+    run(0x1aaa0,0x320000,eax=world)
+    assert (get(ship+0xe0),get(ship+0xe4),get(ship+0xe8))==(108,84,expected)
+    assert cpu.mem_read(ship+0x20c,1)==bytes([1])
+print("CD campaign: wait, repeat, rally and attack orders OK")
