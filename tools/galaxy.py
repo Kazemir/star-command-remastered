@@ -57,7 +57,7 @@ def prepare_galaxy(cd, out, copy, allowed):
         level = dict(banks=field['banks'], terrain=rows, objects=objects, initial=initial,
                      blocked=[[x,y] for y,row in enumerate(rows) for x,v in enumerate(row) if v not in allowed],
                      resources=[[x,y,v] for y,row in enumerate(field['layer']) for x,v in enumerate(row)
-                                if 102 <= v <= 107],
+                                if 101 <= v <= 107],
                      hints=[dict(title=f'{number} · {title}', text=goal),
                             dict(title='Гиперпереход', text='Приведи флагман к зелёному проходу на краю сектора. При переходе игра сохранится. ПКМ по радару открывает карту галактики.')])
         (out / f'camp{number}.json').write_text(json.dumps(level, ensure_ascii=False, separators=(',',':')), encoding='utf-8')

@@ -289,6 +289,10 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 			var jitter:=Vector2(mineral_rng.randi_range(-6,5),mineral_rng.randi_range(-6,5))
 			var point:=pos+Vector2(11,13)+jitter
 			var code:=int(r[2])
+			# CAMP 101 spawns CD effect 112 (0x286E9), worth two solinite on delivery.
+			if code==101:
+				add_deposit(point,106,2,mineral_rng.randi_range(0,15))
+				continue
 			var quantity:=3 if code==106 else mineral_rng.randi_range(1,3)
 			add_deposit(point,code,quantity,mineral_rng.randi_range(0,7))
 	for o in data.objects:

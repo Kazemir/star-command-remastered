@@ -9,7 +9,29 @@ func check(test:bool,label:String):
 		print("FAIL ",label)
 	else: print("OK ",label)
 
+func test_solinite():
+	# Count type 112 separately from the three-unit fragments and intact packs.
+	for sector in [20,42,67]:
+		var sim:=Sim.new(sector)
+		var points:=sim.resources.keys().filter(func(p):
+			var item:=sim.resources[p]
+			return item.code==106 and item.quantity==2)
+		var expected:int={20:3,42:6,67:9}[sector]
+		check(points.size()==expected,"CAMP%d loose solinite count"%sector)
+		# Isolate each imported pickup so adjacent deposits cannot redirect the shuttle.
+		var deposits:=sim.resources.duplicate()
+		var before:=int(sim.stock[106])
+		for point:Vector2 in points:
+			sim.resources.clear()
+			sim.resources[point]=deposits[point]
+			sim.mother.pos=point+Vector2.LEFT*120
+			for i in 300:
+				sim.mine()
+				if sim.resources.is_empty() and sim.shuttles.is_empty(): break
+		check(sim.stock[106]==before+2*expected,"CAMP%d solinite delivery"%sector)
+
 func _init():
+	test_solinite()
 	test_upgrades()
 	test_rewards()
 	var c:=Campaign.new()
