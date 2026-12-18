@@ -23,7 +23,9 @@ const IMPACT:={0:10,1:0,2:1,3:2,4:27,5:3,6:10,7:7,8:8,9:8,10:10,11:13,12:14,13:1
 	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,34:2,35:8,36:16,37:21,38:42,
 	114:84,115:85,116:86,117:87}
 const HIT_SOUND:=13
-const LOSS_SOUND:=16
+const LOSS_SOUND:=16 # fx-115
+const SMALL_LOSS_SOUND:=61 # fx-114
+const LARGE_LOSS_SOUND:=62 # fx-116
 
 class Shot extends Sim.Guided:
 	var source:Sim.Unit
@@ -546,7 +548,7 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
 		var distance:=(center-v.pos).abs()
 		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
-		var owner:=v.owner
+		var previous:=v.owner
 		if not source:
 			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1,origin)
 		elif source.kind==55:
@@ -554,10 +556,10 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 		else:
 			sim.contact(source,v,PackedInt32Array(),origin)
 			if model in [1,7,11,17,116]: continue
-		if not v.alive or v.owner!=owner: forget(v)
-		elif source: respond(v)
+		if v.alive:
+			if source and v.owner==previous: respond(v)
+			sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 		contacts+=1
-		hit_feedback(v)
 
 func droid_blast(point:Vector2):
 	# 0x14458: effect 115 has no living source and uses MISSSTAT.
@@ -633,11 +635,15 @@ func fly_repairs():
 			resolve_area(s.pos,5 if tracking else 50,s.source,s.model)
 			repairs.erase(s)
 
-func hit_feedback(v:Sim.Unit):
-	if v.alive:
-		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
-		return
-	sim.sound.emit(LOSS_SOUND)
+# CD 0x14551 dispatches by class, even when loot is suppressed.
+func loss_feedback(v:Sim.Unit):
+	if v.kind==Sim.PACK: return
+	if v.is_flagship or v.frame.size.x==23:
+		sim.sound.emit(SMALL_LOSS_SOUND)
+	elif v.kind>=66 or v.kind in [7,18,29,40]:
+		sim.sound.emit(LARGE_LOSS_SOUND)
+	else:
+		sim.sound.emit(LOSS_SOUND)
 
 # CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
 func idle_turn(u:Sim.Unit):

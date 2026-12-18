@@ -15,6 +15,10 @@ const THRESHOLDS := [
 
 var kind:int
 var owner:int
+var campaign_tag:=-1
+var alien:bool:
+	get: return campaign_tag in [-2,-3]
+
 var level:=1
 var xp:=0
 var threshold:int:
@@ -114,6 +118,13 @@ func shield_damage(effect:PackedInt32Array) -> int:
 	if hp[System.TECH]==0: spill+=effect[4]
 	return effect[0]+spill
 
+# CD 0x16289–0x162EE. Class 4 turrets can change sides. Class 2 carriers
+# lose their shields. Teleportal is the only capturable class 5 station.
+func can_be_captured() -> bool:
+	if alien: return false
+	if kind>=50: return kind<=54
+	return kind<44 and kind%11 not in [6,7,8]
+
 func apply_effect(effect:PackedInt32Array, source_owner:int):
 	assert(effect.size()==8)
 	if not alive: return
@@ -123,7 +134,7 @@ func apply_effect(effect:PackedInt32Array, source_owner:int):
 		var damage:=shield if i==System.SHIELD else effect[2*i]
 		hp[i]=clampi(hp[i]-damage,0,maximum[i])
 	if hp[System.CONTROL]==0 and source_owner>=0:
-		if threshold>0 or kind==54:
+		if can_be_captured():
 			owner=source_owner
 			hp[System.CONTROL]=maximum[System.CONTROL]
 		else:

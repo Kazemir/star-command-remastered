@@ -98,7 +98,6 @@ class Unit extends "res://scripts/ship_state.gd":
 		return bounds
 
 	var objective:=false
-	var campaign_tag:=-1
 	var sector_row:=-1
 	var computer_pilot:=false
 	var repath_delay:=0
@@ -218,6 +217,7 @@ var gates:Dictionary={}
 var lock_open:=false
 var jump_to:=0
 var completed:Array=[]
+var reward_at:=-1.0
 # INTCAMP4: hostile flagships, ships, stations destroyed, then ships and stations built.
 var campaign_stats:=PackedInt32Array([0,0,0,0,0])
 var briefing:Dictionary={}
@@ -349,6 +349,8 @@ func check_gates():
 	if sector_id not in completed and goal_reached():
 		completed.append(sector_id)
 		apply_upgrades()
+		# The modal report stops the mixer and freezes all visual effects.
+		reward_at=time+battle.destruction.remaining_ticks()*STEP_DT
 
 	for gate:Vector2i in gates:
 		var delta:=cell-gate
@@ -858,8 +860,6 @@ func move_ship(u:Unit):
 func destroy(u:Unit):
 	if not u or u not in units or u.kind<50 or u.owner!=0 or not u.alive: return
 	resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
-	battle.forget(u)
-	battle.hit_feedback(u)
 
 func owned(kind:int) -> Unit:
 	for u in units:
@@ -1215,6 +1215,8 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	battle.scatter_sparks(victim.pos if point==Vector2.INF else point,channel)
 	victim.apply_effect(effect,owner)
 	if victim.alive and victim.owner==previous: return
+	battle.forget(victim)
+	victim.computer_pilot=false
 	victim.course.clear()
 	victim.moving=false
 	victim.waiting=0
@@ -1227,6 +1229,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		if sector_id and owner==0 and previous>1 and victim.kind!=PACK:
 			campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
 		battle.destruction.spawn(victim.kind,victim.owner,victim.bounds)
+		battle.loss_feedback(victim)
 		units.erase(victim)
 		if victim.kind==PACK:
 			scatter(victim.pos)
@@ -1312,6 +1315,8 @@ func resource_frame(entry:Deposit) -> int:
 
 # CD 0x14551 dispatches by hull class, independently of who destroyed it.
 func drop_salvage(u:Unit):
+	# 0x14559, 0x14E61, 0x1525E skip pickups only. Explosions still run.
+	if u.alien: return
 	if u.is_flagship:
 		for code in [106,105,102,103,104]:
 			for i in 5:

@@ -39,6 +39,13 @@ var rng:=RandomNumberGenerator.new()
 func active() -> bool:
 	return not blasts.is_empty() or not fragments.is_empty()
 
+# Capture the current sequence length once. Subsequent kills must not postpone a report.
+func remaining_ticks() -> int:
+	var ticks:=0
+	for b in blasts: ticks=maxi(ticks,b.delay+14-b.frame)
+	for part in fragments: ticks=maxi(ticks,mini(part.ticks+1,16-part.frame))
+	return ticks
+
 func offset(radius:int) -> Vector2:
 	return Vector2(rng.randi_range(-radius,radius-1),rng.randi_range(-radius,radius-1))
 

@@ -75,6 +75,7 @@ func test_sector_art(field:Sim):
 	view.free()
 
 func _init():
+	test_campaign_losses()
 	test_solinite()
 	test_upgrades()
 	test_rewards()
@@ -252,3 +253,76 @@ func test_rewards():
 			var count:int=[3,2,4,3][kind-50] if owner==0 else 1
 			check(sim.battle.shots.size()==count,"campaign salvo %d owner %d"%[kind,owner])
 			if kind==51: check(shooter.readiness==(9 if owner==0 else 0),"Mass Driver recharge %d"%owner)
+
+func test_campaign_losses():
+	var disable:=PackedInt32Array([0,0,0,0,0,0,200,0])
+	var lethal:=PackedInt32Array([200,0,0,0,0,0,0,0])
+	for number in [13,23,30,31,32,34,35,53,57]:
+		var sim:=Sim.new(number)
+		var total:=sim.resources.size()
+		var modules:=sim.units.filter(func(u): return u.objective)
+		var valid:=true
+		var fx=sim.battle.destruction
+		for i in modules.size():
+			var u:Sim.Unit=modules[i]
+			sim.resolve_effect(u,disable if i%2==0 else lethal,0)
+			valid=valid and not u.alive and u.owner==3 and u not in sim.units
+			valid=valid and fx.blasts.size()==4 and fx.fragments.size()==12
+			valid=valid and sim.resources.size()==total and sim.goal_reached()==(i==modules.size()-1)
+			sim.check_gates()
+			valid=valid and (number in sim.completed)==sim.goal_reached()
+			var ticks:int=fx.remaining_ticks()
+			for tick in ticks-1: fx.advance()
+			valid=valid and fx.active()
+			fx.advance()
+			valid=valid and not fx.active()
+		check(valid,"separate module blasts, no drops, final objective %d"%number)
+
+	var field:=Sim.new(42)
+	var prototype:=field.units.filter(func(u): return u.objective).front() as Sim.Unit
+	var count:=field.resources.size()
+	var controller:=field.spawn(69,0,prototype.pos+Vector2(-180,80),"Controller")
+	prototype.hp[3]=3
+	field.battle.launch_station_charge(controller,prototype.pos)
+	for i in 100: field.battle.fly_repairs()
+	check(prototype.alive and prototype.owner==0 and prototype.hp[3]==prototype.maximum[3] and field.goal_reached(),"capture Mass Driver prototype")
+	check(field.resources.size()==count and not field.battle.destruction.active() and field.campaign_stats[2]==0,"capture creates no wreck")
+	field.resources.clear()
+	field.destroy(prototype)
+	var loot:={}
+	for item in field.resources.values(): loot[item.code]=item.quantity
+	check(loot=={106:2,102:1},"tag -4 retains ordinary Nomad salvage after capture")
+	for kind in [7,18,29,40,50,51,52,53,54,55,57]:
+		var unit:=field.spawn(kind,2,Vector2(360,360),"")
+		field.resolve_effect(unit,disable,0)
+		var capture:bool=kind in [50,51,52,53,54]
+		check(unit.alive==capture and (unit.owner==0)==capture,"Control rule %d"%kind)
+
+	for number in [32,48]:
+		var game:=Campaign.new()
+		var model:=Sim.new(number)
+		var state:=Campaign.field_state(model)
+		game.checkpoint={"sector":number,"entry":Vector2i(-1,-1),"seed":0,"fields":{number:state},
+			"completed":[],"player":{}}
+		for legacy in [false,true]:
+			if legacy:
+				for unit in state.units: unit.erase("campaign_tag")
+			var restored:=game.restore()
+			var initial:=restored.resources.size()
+			var special:=restored.units.filter(func(u): return u.alien)
+			var expected:=3 if number==32 else 38
+			check(special.size()==expected,"restore tags %d legacy %s"%[number,legacy])
+			for unit in special:
+				restored.resolve_effect(unit,disable,0)
+			check(restored.goal_reached() and restored.resources.size()==initial,"restored aliens resist capture and give no drops")
+
+	for tech in [0,15]:
+		var minefield:=Sim.new(66)
+		var mine:=minefield.units.filter(func(u): return u.kind==21 and u.objective).front() as Sim.Unit
+		var other:=minefield.spawn(33,0,mine.pos+Vector2(24,0),"")
+		minefield.units.assign([minefield.mother,mine,other])
+		mine.hp[2]=tech
+		var hp:=other.hp[0]
+		var before:=minefield.resources.size()
+		minefield.resolve_effect(mine,lethal,0)
+		check((other.hp[0]<hp)==(tech>0) and minefield.resources.size()==before,"alien Bomb Droid secondary blast Tech %d"%tech)

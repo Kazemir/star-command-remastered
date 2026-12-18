@@ -37,12 +37,20 @@ func begin() -> Sim:
 	return sim
 
 static func hull(u:Sim.Unit) -> Dictionary:
-	return {"objective":u.objective,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
+	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
 		"maximum":u.maximum.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
 		"heading":u.heading,"readiness":u.readiness,"payload":hull(u.payload) if u.payload else {}}
 
 static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 	u.objective=state.objective
+	if state.has("campaign_tag"):
+		u.campaign_tag=state.campaign_tag
+	elif u.objective or (u.owner==3 and u.kind==35):
+		# Older saves kept only the objective bit. Skip the seven decoys in 42.
+		for o in sim.data.objects:
+			if int(o.type)==u.kind and int(o.raw[38])<-1:
+				u.campaign_tag=int(o.raw[38])
+				break
 	u.hp=state.hp.duplicate()
 	u.maximum=state.maximum.duplicate()
 	u.stats=state.stats.duplicate()

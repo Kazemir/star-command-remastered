@@ -60,7 +60,7 @@ func _ready():
 	menu.setup(self)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046"]:
+	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046","114","116"]:
 		var player:=AudioStreamPlayer.new()
 		player.stream=load("res://assets/fx-"+key+".wav")
 		player.volume_db=-13
@@ -525,10 +525,11 @@ func _physics_process(dt):
 		return
 	if paused: return
 	if sim.finished and not sim.battle.destruction.active(): return
-	var completed:=sim.completed.size()
 	sim.tick(dt)
 	if not sim.finished:
-		if sim.completed.size()>completed: show_report(sim.sector_id,true)
+		if sim.reward_at>=0 and (sim.time+0.000001>=sim.reward_at or sim.jump_to):
+			sim.reward_at=-1
+			show_report(sim.sector_id,true)
 		elif sim.jump_to: jump()
 	if sim.finished: sector.queue_redraw()
 

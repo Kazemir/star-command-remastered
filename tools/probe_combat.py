@@ -1,6 +1,7 @@
 """Offline probes for Star Command Revolution CD 1.0. Requires unicorn 2.1.4."""
 from pathlib import Path
 import hashlib
+import json
 import struct
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 from unicorn import x86_const as x
@@ -25,11 +26,11 @@ def put(addr, *values):
 def get(addr):
     return struct.unpack('<i', cpu.mem_read(addr, 4))[0]
 
-def run(start, end, **regs):
+def run(start, end, limit=5000, **regs):
     regs['esp'] = stack
     for name, value in regs.items():
         cpu.reg_write(getattr(x, 'UC_X86_REG_'+name.upper()), value)
-    cpu.emu_start(start, end, count=5000)
+    cpu.emu_start(start, end, count=limit)
     assert cpu.reg_read(x.UC_X86_REG_EIP) == end, hex(cpu.reg_read(x.UC_X86_REG_EIP))
 
 def stub(machine, addr, size, _):
@@ -1029,3 +1030,89 @@ for race,kind in enumerate((7,18,29,40,56)):
     assert pickups==[model] and get(f+0x78)==1,(model,pickups)
     assert (get(impact+4),get(impact+0x18),get(impact+0x1c))==(ship,dx,dy)
 print("CD carriers: mirrored hulls, parked frames, abort, takeoff and return OK")
+
+# Campaign: run the CD class loader, Control decision, loot/sound dispatch and
+# explosion routines for the actual marked records. Intercept allocations only.
+# Earlier probes overlay parts of the code segment with DOS data.
+cpu.mem_write(0,exe[0x1d000:0x1d000+0x6aba7])
+cpu.ctl_remove_cache(0,0x6aba7)
+cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
+cpu.ctl_remove_cache(0x1dae5,0x1dc80)
+cpu.mem_write(world,bytes(0x45000))
+put(world,ship,ship,0x240000,0x270000,0x250000)
+put(0x270004,0x280000)
+put(0x250000,0,0x290000)
+put(impact+4,target)
+put(target+0xc,0)
+draw=7
+
+def control(kind,owner,tag):
+    cpu.mem_write(ship,bytes(0x230))
+    run(0x6e11,0x6e52,esi=world,ebp=owner,ebx=kind,edi=kind)
+    put(ship+0x14,kind)
+    put(ship+0xe8,tag)
+    put(ship+0x4c,90,90)
+    put(ship+0x70,0,45)
+    run(0x16289,0x163bf,edi=world,ebp=impact,esi=ship)
+    result=tuple(get(ship+i) for i in (0xc,0x4c,0x50,0x70))
+    captured=tag not in (-2,-3) and kind not in (6,7,18,29,40) and kind<=54
+    assert result==((0,90,90,45) if captured else (owner,0,0,0)),(kind,tag,result)
+    return get(ship+0x10)
+
+for kind in (6,7,18,29,40,*range(50,74)):
+    for tag in (-1,-2,-3,-4):
+        control(kind,3,tag)
+
+counts={}
+for path in sorted((ROOT/'original/fields').glob('CAMP*.json')):
+    for record in json.loads(path.read_text())['initial']:
+        if not record or record[38]>=-1: continue
+        owner,kind,xpos,ypos=record[:4]
+        tag=record[38]
+        counts[tag]=counts.get(tag,0)+1
+        category=control(kind,owner,tag)
+        put(ship+0xc,owner)
+        put(ship+0x4c,0)
+        put(ship+0x64,record[8])
+        put(ship+0x24,xpos*24,ypos*24+23)
+        pickups.clear()
+        requests.clear()
+        run(0x143ed,0x14e02,edi=world,ebp=ship)
+        assert cpu.reg_read(x.UC_X86_REG_EAX)==(115,114,116,114,115,115,115,116,116)[category]
+        expected=0 if tag in (-2,-3) or category==3 else 25 if category==1 else 2
+        assert len(pickups)==expected,(path,kind,tag,pickups)
+        assert requests==([115] if kind==21 and record[8]>0 else [])
+        pickups.clear()
+        requests.clear()
+        run(0x15849,0x158d8,limit=20000,edi=world,ebp=ship)
+        groups=5 if category==8 else 1
+        assert pickups==([120] if category==3 else [119,118,120,121]*groups),(kind,pickups)
+        assert len(requests)==(0 if category==3 else 12*groups)
+assert counts=={-2:97,-3:77,-4:110}
+print("CD campaign: 284 marked opponents, capture, drops, sound, Bomb Droid and explosions OK")
+
+# Remove modules using DOS unlink, then run the list scan that sets the
+# completion flag. Leave all guards (including Switchers) in the sector.
+cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=0x411c0,end=0x411c0)
+for number in (13,23,30,31,32,34,35,53,57):
+    field=json.loads((ROOT/f'original/fields/CAMP{number}.json').read_text())
+    records=[o for o in field['initial'] if o]
+    nodes=[0x200000+0x300*i for i in range(len(records))]
+    put(0x13d94,nodes[0],nodes[-1])
+    modules=[]
+    for i,(node,o) in enumerate(zip(nodes,records)):
+        put(node+0xc,o[0],0,o[1])
+        put(node+0xe8,o[38])
+        put(node+0x222,nodes[i-1] if i else 0,nodes[i+1] if i+1<len(nodes) else 0)
+        if o[38]<-1 and o[1]!=35: modules.append(node)
+    put(0xd8268,number%10,number//10)
+    flag=0xd80d8+40*(number%10)+4*(number//10)
+    put(flag,0)
+    for node in modules:
+        run(0x39124,0x39157)
+        assert cpu.reg_read(x.UC_X86_REG_EDX)==1
+        run(0x158d8,0x158e1,edi=0x13d94,ebp=node)
+    run(0x39124,0x3918e,ebx=number)
+    cpu.ctl_remove_cache(0x39124,0x3918e)  # next scan stops at the branch again
+    assert get(flag)==2
+print("CD campaign: all nine composite targets clear only after the final module")
