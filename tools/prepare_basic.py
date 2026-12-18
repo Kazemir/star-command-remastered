@@ -7,6 +7,7 @@ import struct
 import zlib
 
 from galaxy import prepare_galaxy
+from shipsc import campaign_sheet
 from ship_info import descriptions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +28,6 @@ objects = read('fields/BASIC-objects.json')
 hints = read('fields/BASIC-hints.ru.json')
 allowed = set(map(int, (CD / 'tables/TERRSTAT.TXT').read_text().split()))
 allowed.add(-1)
-prepare_galaxy(CD, OUT, copy, allowed)
 assert field['banks'] == [2, 1, 16] and len(field['terrain']) == 120
 hint_tiles = {hint['tile'] + k for hint in hints for k in range(25)}
 walkable = allowed | hint_tiles
@@ -291,6 +291,9 @@ def facility_sheet():
                     pixels.append((half+half[::-1]).ljust(144,b'\0'))
     write_atlas("facilities.png",pixels,(CD/'palette.rgb').read_bytes())
 
+pixels, offsets = campaign_sheet(CD/'cd/STARCOM/DATA')
+write_atlas('shipsc.png', pixels, (CD/'palette.rgb').read_bytes())
+prepare_galaxy(CD, OUT, copy, allowed, offsets)
 facility_sheet()
 turret_sheet()
 production_sheet()

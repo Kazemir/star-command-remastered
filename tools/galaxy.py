@@ -37,7 +37,7 @@ SECTORS = {
 }
 
 
-def prepare_galaxy(cd, out, copy, allowed):
+def prepare_galaxy(cd, out, copy, allowed, offsets):
     template = (cd / 'cd/STARCOM/DATA/GAMEA.TXT').read_text().splitlines()
     initial = list(map(int, template[1].split()))
     assert template[0].split() == ['2', '3']
@@ -60,6 +60,8 @@ def prepare_galaxy(cd, out, copy, allowed):
                                 if 101 <= v <= 107],
                      hints=[dict(title=f'{number} · {title}', text=goal),
                             dict(title='Гиперпереход', text='Приведи флагман к зелёному проходу на краю сектора. При переходе игра сохранится. ПКМ по радару открывает карту галактики.')])
+        if number in offsets:
+            level['sector_sprites'] = offsets[number]
         (out / f'camp{number}.json').write_text(json.dumps(level, ensure_ascii=False, separators=(',',':')), encoding='utf-8')
         edges = ((-10, rows[0], 6235), (10, rows[-1], 6240),
                  (-1, [r[0] for r in rows], 6230), (1, [r[-1] for r in rows], 6225))

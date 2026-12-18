@@ -30,6 +30,36 @@ func test_solinite():
 				if sim.resources.is_empty() and sim.shuttles.is_empty(): break
 		check(sim.stock[106]==before+2*expected,"CAMP%d solinite delivery"%sector)
 
+const SECTOR_ART:={10:12,13:5,20:20,23:2,30:6,31:2,32:2,34:2,35:8,48:38,53:5,57:5,66:24,77:18}
+
+func test_sector_art(field:Sim):
+	var view:=preload("res://scripts/sector.gd").new()
+	view.sim=field
+	var bounds:=Rect2(Vector2.ZERO,view.shipsc.get_size())
+	var seen:=0
+	var valid:=true
+	for u in field.units:
+		var special:=view.sheet_for(u)==view.shipsc
+		valid=valid and special==(u.objective and field.sector_id in SECTOR_ART)
+		if not special: continue
+		seen+=1
+		var heading:=u.heading
+		var station:=u.station_frame
+		for i in Sim.STATION_FRAMES.get(u.kind,16):
+			u.heading=i*PI/8
+			u.station_frame=i
+			var rect:=view.art(u)
+			var frame:int=16-i if u.campaign_tag==-2 and i>8 else i
+			valid=valid and bounds.encloses(rect) and rect.position.x==frame*u.frame.size.x
+			if u.has_head: valid=valid and bounds.encloses(view.head_art(rect,i))
+		u.heading=heading
+		u.station_frame=station
+		u.owner=0
+		valid=valid and view.sheet_for(u)!=view.shipsc
+		u.owner=3
+	check(valid and seen==SECTOR_ART.get(field.sector_id,0),"sector sprites %d"%field.sector_id)
+	view.free()
+
 func _init():
 	test_solinite()
 	test_upgrades()
@@ -42,6 +72,7 @@ func _init():
 	var charts:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))
 	for id in charts:
 		var field:=Sim.new(int(id))
+		test_sector_art(field)
 		field.tick(1.0)
 		check(field.mother.alive and field.mother.owner==0,"live flagship "+id)
 		if int(id) in [21,38]:

@@ -112,8 +112,9 @@ func draw_field():
 		var flip:=not u.is_turret and not u.has_head and u.pads.is_empty() and wrapf(u.heading,-PI,PI)<0
 		draw_set_transform(origin+p*scale_factor,0,Vector2(-1 if flip else 1,1)*scale_factor)
 		var dest:=Rect2(-u.frame.size*.5,u.frame.size)
-		draw_texture_rect_region(app.sector.sheet_for(u),dest,src)
-		app.sector.draw_head(self,u.kind,u.head_dir,src,dest)
+		var sheet:Texture2D=app.sector.sheet_for(u)
+		draw_texture_rect_region(sheet,dest,src)
+		app.sector.draw_head(self,sheet,u.kind,u.head_dir,src,dest)
 		app.sector.draw_deck(self,u,dest)
 		draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 		if u in sim.selected:

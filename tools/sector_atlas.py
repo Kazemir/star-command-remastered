@@ -6,61 +6,19 @@ from collections import Counter
 from pathlib import Path
 
 from galaxy import SECTORS
+from shipsc import HEADS, changed_slots, head_frame, hull_frame
 
 CD = Path(__file__).resolve().parents[1] / 'original'
 DATA = CD / 'cd/STARCOM/DATA'
 OUT = CD / 'sector-atlas'
 LOCKS = {21: (2, 102, 'Bomb Droid → 20'), 38: (126, 117, 'Mothership → 48')}
-HEADS = [0, 1, 2, 3, 4, 5, 13, 14, 15, 16, 66]
-BLOCK = 23 * 23
-
-
-def sprite_parts():
-    # Block intervals, in units of 23x23 bytes. Only slots changed by SHIPSC.
-    for race, start in enumerate((0, 310, 588, 866)):
-        for slot in range(6):
-            yield race*11 + slot, start + slot*36, 36
-        for slot in range(2):
-            yield race*11 + 9 + slot, 292 + race*278 + slot*9, 9
-    for i, kind in enumerate(HEADS):
-        yield kind, 1144 + i*18, 18
-    for i in range(4):
-        yield 50+i, 1342 + i*20, 20
-    for i, start in enumerate((1422, 1438, 1444, 1450)):
-        yield 54+i, start, 16 if i == 0 else 6
-
-
-def changed_slots(raw, base):
-    assert len(raw) == len(base)
-    changed = {i//BLOCK for i in range(0, len(raw), BLOCK)
-               if raw[i:i+BLOCK] != base[i:i+BLOCK]}
-    parts = {}
-    for kind, start, size in sprite_parts():
-        interval = range(start, start+size)
-        if changed.intersection(interval):
-            parts.setdefault(kind, []).append(start)
-            changed.difference_update(interval)
-    if changed:
-        raise ValueError(f'Unidentified blocks: {sorted(changed)}')
-    return parts
 
 
 def sprite(raw, kind, start):
-    # Frame zero. Preserve the fixed lower half of a turret.
-    def rows(block, width, height):
-        start = block * BLOCK
-        return [raw[start + width*y:start + width*(y+1)] for y in reversed(range(height))]
-
-    if kind >= 54:
-        return [r + r[::-1] for r in rows(start, 23, 46)]
-    if kind >= 50:
-        return rows(start, 46, 23) + rows(start+18, 46, 23)
-    if kind % 11 >= 9:
-        return rows(start, 23, 23)
-    hull = list(map(bytearray, rows(start, 46, 46)))
+    hull = list(map(bytearray, hull_frame(raw, kind, start, 0)))
     if kind in HEADS:
         offset = {0: 2, 2: 4, 5: 5}.get(kind, 0)
-        for y, row in enumerate(rows(1144 + HEADS.index(kind)*18, 46, 23), offset):
+        for y, row in enumerate(head_frame(raw, kind, 0), offset):
             for x, pixel in enumerate(row):
                 if pixel:
                     hull[y][x] = pixel

@@ -6,6 +6,7 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
+var shipsc:=preload("res://assets/shipsc.png")
 var fleet:=preload("res://assets/fleet.png")
 var carriers:=preload("res://assets/carriers.png")
 var swivels:=preload("res://assets/swivels.png")
@@ -13,7 +14,11 @@ var turrets:=preload("res://assets/turrets.png")
 var facilities:=preload("res://assets/facilities.png")
 var stations:=preload("res://assets/stations.png")
 
+func uses_sector_art(u:Sim.Unit) -> bool:
+	return u.owner==3 and u.sector_row>=0
+
 func sheet_for(u:Sim.Unit) -> Texture2D:
+	if uses_sector_art(u): return shipsc
 	if Sim.is_facility(u.kind): return facilities
 	if u.kind in Sim.STATION_FRAMES: return stations
 	if not u.pads.is_empty(): return carriers
@@ -156,6 +161,13 @@ func refresh_fog():
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
+	if uses_sector_art(u):
+		var frame:=u.station_frame
+		if u.kind not in Sim.STATION_FRAMES:
+			frame=posmod(roundi(u.heading*8/PI),16)
+			# CD 0x87A4, 0x88F6, 0x8B97: -2 uses the opposite frame without reflection.
+			if u.campaign_tag==-2 and frame>8: frame=16-frame
+		return Rect2(Vector2(frame*region.size.x,u.sector_row),region.size)
 	if Sim.is_facility(u.kind):
 		region.position.y+=u.owner*region.size.y
 		return region
@@ -187,7 +199,7 @@ func art(u:Sim.Unit) -> Rect2:
 func head_art(hull:Rect2,direction:int) -> Rect2:
 	return Rect2(46*direction,hull.end.y,46,23)
 
-func draw_head(canvas:CanvasItem,kind:int,direction:int,hull:Rect2,dest:Rect2,
+func draw_head(canvas:CanvasItem,sheet:Texture2D,kind:int,direction:int,hull:Rect2,dest:Rect2,
 		clip:=Rect2(),tint:=Color.WHITE):
 	if kind not in Sim.HEAD_OFFSETS: return
 	var scale_xy:=dest.size/hull.size
@@ -199,7 +211,7 @@ func draw_head(canvas:CanvasItem,kind:int,direction:int,hull:Rect2,dest:Rect2,
 		src.position+=(visible_rect.position-rect.position)/scale_xy
 		src.size=visible_rect.size/scale_xy
 		rect=visible_rect
-	canvas.draw_texture_rect_region(swivels,rect,src,tint)
+	canvas.draw_texture_rect_region(sheet,rect,src,tint)
 
 func draw_deck(canvas:CanvasItem,u:Sim.Unit,dest:Rect2):
 	if u.pads.is_empty(): return
@@ -223,7 +235,7 @@ func draw_unit(u:Sim.Unit):
 	var flip := sheet==fleet and wrapf(u.heading,-PI,PI)<0
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
 	draw_texture_rect_region(sheet,dest,tile)
-	draw_head(self,u.kind,u.head_dir,tile,dest)
+	draw_head(self,sheet,u.kind,u.head_dir,tile,dest)
 	draw_deck(self,u,dest)
 	if u.payload: draw_texture_rect_region(sheet_for(u.payload),Rect2(-11,-16,23,23),art(u.payload))
 	draw_set_transform(Vector2.ZERO)

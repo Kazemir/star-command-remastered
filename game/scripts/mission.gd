@@ -98,6 +98,8 @@ class Unit extends "res://scripts/ship_state.gd":
 		return bounds
 
 	var objective:=false
+	var campaign_tag:=-1
+	var sector_row:=-1
 	var computer_pilot:=false
 	var repath_delay:=0
 	var navigating: bool:
@@ -301,7 +303,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 		# DOS anchors the left edge at the column and the bottom at row*24+23.
 		u.pos += Vector2(u.frame.size.x*0.5,23-u.frame.size.y*0.5)
 		# CD 0x3912F: flagged hostiles except the third faction's Switchers.
-		u.objective=sector_id!=0 and o.raw[38]<-1 and u.owner>1 and not (kind==35 and u.owner==3)
+		u.objective=sector_id!=0 and u.campaign_tag<-1 and u.owner>1 and not (kind==35 and u.owner==3)
 		if u.kind==6 and u.owner==0:
 			mother=u
 			if entry.x>=0: mother.pos=Vector2(entry)*CELL+nav.offset
@@ -479,6 +481,9 @@ func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[],rank:
 	u.title = NAMES.get(kind,label.replace("_"," "))
 	var sprite:Array = data.sprites[str(kind)]
 	u.frame = Rect2(0,sprite[0],sprite[1],sprite[2])
+	if sector_id and not record.is_empty(): u.campaign_tag=int(record[38])
+	if owner==3 and data.has("sector_sprites"):
+		u.sector_row=int(data.sector_sprites.get(str(kind),-1))
 	if kind==PACK: u.hull_frame=mineral_rng.randi_range(0,15) # CD 0x289D3
 	if kind in PADS:
 		for anchor in PADS[kind]: u.pads.append(Pad.new(anchor,kind==56))

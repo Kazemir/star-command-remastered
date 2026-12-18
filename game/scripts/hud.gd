@@ -171,8 +171,9 @@ func draw_portrait(unit, box:Rect2):
 	var src:Rect2 = app.sector.art(unit)
 	var size := src.size * minf(box.size.x/src.size.x,box.size.y/src.size.y)
 	var dest:=Rect2(box.get_center()-size/2,size)
-	draw_texture_rect_region(app.sector.sheet_for(unit),dest,src)
-	app.sector.draw_head(self,unit.kind,unit.head_dir,src,dest)
+	var sheet:Texture2D=app.sector.sheet_for(unit)
+	draw_texture_rect_region(sheet,dest,src)
+	app.sector.draw_head(self,sheet,unit.kind,unit.head_dir,src,dest)
 	app.sector.draw_deck(self,unit,dest)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
@@ -451,7 +452,7 @@ func preview(y:float):
 	src.position+=(clip.position-rect.position)/app.zoom
 	src.size=clip.size/app.zoom
 	draw_texture_rect_region(sheet,clip,src,Color(col,.8))
-	app.sector.draw_head(self,kind,0,hull,rect,bounds,Color(col,.8))
+	app.sector.draw_head(self,sheet,kind,0,hull,rect,bounds,Color(col,.8))
 	draw_rect(clip,Color(col,.12))
 	draw_rect(clip,col,false,2)
 	var tip:=Rect2((bounds.size.x-550)/2,y-54,550,38)
