@@ -402,6 +402,73 @@ for kind, category in [(14,0),(15,0),(18,2),(20,3),(21,3),(31,3),(32,3)]:
     assert get(ship)==get(ship+4)==0 and get(ship+0x168)==10
 print("Nomad and Trium mobile scan boundaries and hit response OK")
 
+# Execute the actual occupancy query before the factory probe replaces it.
+nav_view, planner = 0x280000, 0x290000
+saved_view=get(world+8)
+put(world+8,nav_view)
+occupancy=nav_view+0x30708
+put(planner,ship)
+put(planner+0x16fc,world)
+def nav_cell(dx,dy):
+    return occupancy+120*(50+dx)+50+dy
+
+def local_move(cls,dx,dy):
+    put(ship+0x10,cls)
+    put(ship+0x2c,50,50,50+dx,50+dy,50+dx,50+dy,-1,-1)
+    run(0xb332,0xb6b1,esi=ship,edi=world)
+    return get(ship+0xc0)
+
+for cls,(width,height) in enumerate([(2,2),(2,2),(4,2),(1,1)]):
+    put(ship+0x10,cls)
+    cpu.mem_write(occupancy,bytes(19200))
+    for dx in range(-1,5):
+        for dy in range(-2,2):
+            cpu.mem_write(nav_cell(dx,dy),bytes([1]))
+            put(stack,0x320000)
+            run(0xc278,0x320000,eax=world,edx=cls,ebx=50,ecx=50)
+            overlaps=0<=dx<width and -height<dy<=0
+            assert cpu.reg_read(x.UC_X86_REG_EAX)==int(not overlaps)
+            cpu.mem_write(nav_cell(dx,dy),bytes(1))
+    # Neither straight step fits. Both line check and step allow SE.
+    for dx,dy in [(width,1-height),(0,1)]:
+        cpu.mem_write(nav_cell(dx,dy),bytes([1]))
+    assert local_move(cls,1,1)==6
+    put(stack,0x320000,51)
+    run(0x210fc,0x320000,eax=planner,edx=50,ebx=50,ecx=51)
+    assert cpu.reg_read(x.UC_X86_REG_EAX)==1
+    cpu.mem_write(occupancy,bytes(19200))
+    cpu.mem_write(nav_cell(width,1),bytes([1]))
+    assert local_move(cls,1,1)==(-1 if cls==3 else 8)
+    assert local_move(cls,5,5)==8
+    cpu.mem_write(nav_cell(0,1),bytes([1]))
+    assert local_move(cls,5,5)==4
+    cpu.mem_write(nav_cell(width,0),bytes([1]))
+    assert local_move(cls,5,5)==-1
+
+# Observe the line walker without replacing the occupancy check.
+walk=[]
+def trace_cell(machine,addr,size,_):
+    walk.append((machine.reg_read(x.UC_X86_REG_EBX)-50,machine.reg_read(x.UC_X86_REG_ECX)-50))
+trace=cpu.hook_add(UC_HOOK_CODE,trace_cell,begin=0xc278,end=0xc278)
+cpu.ctl_remove_cache(0xc278,0xc43a)
+cpu.mem_write(occupancy,bytes(19200))
+put(ship+0x10,0)
+put(stack,0x320000,52)
+run(0x210fc,0x320000,eax=planner,edx=50,ebx=50,ecx=56)
+assert walk==[(0,0),(1,1),(2,2),(3,2),(4,2),(5,2),(6,2)]
+cpu.hook_del(trace)
+put(ship+4,0)
+cpu.mem_write(ship+0x221,bytes([1]))
+for wait in (13,14,15,78,79,80,98,99):
+    put(ship+0x16c,wait)
+    put(ship+0xc0,-1)
+    # Stop at the retry branch, before the next path search.
+    run(0xb6b1,0xb88e if wait in (14,79) else 0xbbae,esi=ship,edi=world)
+    assert get(ship+0x16c)==(wait+1)%100
+    assert get(ship+0x3c)==(50 if wait==99 else 55)
+put(world+8,saved_view)
+print("CD routes: four footprints, diagonal line and step, detours and retry thresholds OK")
+
 # Stub only the map occupancy query. Record the full clockwise search on failure.
 cells=[]
 def probe_cell(machine,addr,size,_):

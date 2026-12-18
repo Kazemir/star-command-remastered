@@ -14,8 +14,11 @@ func run_for(seconds:float):
 	for i in roundi(seconds*60):
 		m.tick(1.0/60)
 		for ship in [m.mother]+m.explorers:
-			if ship.course.is_empty() and i>0: continue
+			# DOS checks the entire landing hull against static objects.
+			# Moving ships still need continuous separation during transit.
 			var hull:Rect2=ship.bounds
+			if ship.moving and not ship.course.is_empty():
+				hull=Rect2(ship.course[0]-ship.frame.size/2,ship.frame.size)
 			var first:=Vector2i((hull.position/Mission.CELL).floor())
 			var last:=Vector2i(((hull.end-Vector2.ONE*0.001)/Mission.CELL).floor())
 			for y in range(first.y,last.y+1):
@@ -23,7 +26,7 @@ func run_for(seconds:float):
 					if Vector2i(x,y) in m.terrain_solid: clipped=true
 			for station in m.units:
 				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
-				if station.mobile and station!=ship and hull.intersects(station.bounds): clipped=true
+				if station.mobile and station!=ship and ship.bounds.intersects(station.bounds): clipped=true
 
 func test_group():
 	var original=m
@@ -163,7 +166,78 @@ func test_paths():
 	sim.rebuild_paths()
 	check(not sim.nav.get_id_path(origin,Vector2i(28,14)).is_empty(),"48-pixel gap admits hull")
 	var corner:=sim.nav.get_id_path(Vector2i(22,13),Vector2i(23,14))
-	check(corner.size()>2,"diagonal cannot cut the corner")
+	check(corner.size()==2,"CD diagonal checks only the landing footprint")
+
+func test_navigation_cd():
+	for kind in [33,6,40,42]:
+		var sim:=Mission.new()
+		sim.units.clear()
+		sim.terrain_solid.clear()
+		var u:=sim.spawn(kind,0,Vector2.ZERO,"")
+		var span:=Vector2i(u.frame.size/23)
+		var start:=Vector2i(50,50)
+		var end:=start+Vector2i.ONE
+		# Two rectangles of free cells joined only by a diagonal.
+		for x in range(48,53+span.x):
+			for y in range(48,53+span.y):
+				var cell:=Vector2i(x,y)
+				if not Rect2i(start,span).has_point(cell) and not Rect2i(end,span).has_point(cell):
+					sim.terrain_solid[cell]=true
+		sim.rebuild_paths()
+		var grid:=sim.pursuit_grid(u.frame.size)
+		u.pos=grid.get_point_position(start)
+		var goal:=grid.get_point_position(end)
+		check(sim.route([u],goal) and u.course.size()==1,"diagonal-only channel %d"%kind)
+		for tick in 32: sim.move_ship(u)
+		check(u.pos==goal and u.course.is_empty(),"diagonal landing %d"%kind)
+		sim.terrain_solid[end+span-Vector2i.ONE]=true
+		sim.rebuild_paths()
+		check(sim.pursuit_grid(u.frame.size).is_point_solid(end),"corner of hull blocks landing %d"%kind)
+
+	var field:=Mission.new(31)
+	field.units.clear()
+	field.terrain_solid.clear()
+	field.rebuild_paths()
+	var line:=Mission.grid_route(field.nav,Vector2i(50,50),Vector2i(56,52))
+	var cells:=[]
+	for pos in line: cells.append(field.cell_at(pos)-Vector2i(50,50))
+	check(cells==[Vector2i.ZERO,Vector2i(1,1),Vector2i(2,2),Vector2i(3,2),Vector2i(4,2),Vector2i(5,2),Vector2i(6,2)],"CD direct path finishes on the long axis")
+	var pilot:=field.spawn(14,2,Vector2(503,480),"")
+	pilot.computer_pilot=true
+	var obstacle:=field.spawn(42,0,Vector2(539.5,515.5),"")
+	var straight:=PackedVector2Array([pilot.pos+Vector2(24,24),pilot.pos+Vector2(48,48)])
+	pilot.course=straight.duplicate()
+	field.move_ship(pilot)
+	check(pilot.course[0]==Vector2(503,504),"computer tries clockwise first")
+	pilot.pos=Vector2(503,480)
+	pilot.moving=false
+	pilot.course=straight.duplicate()
+	pilot.previous_cell=Vector2(503,504)
+	field.move_ship(pilot)
+	check(pilot.course[0]==Vector2(527,480),"skip previous cell, take counterclockwise step")
+
+	# Close the two-cell corridor with a parked hostile. Open a bypass
+	# only just before a retry to make both thresholds observable.
+	for retry in [15,80,100]:
+		pilot.pos=Vector2(503,480)
+		pilot.course=PackedVector2Array([Vector2(527,480),Vector2(551,480),Vector2(575,480)])
+		pilot.waiting=0
+		pilot.moving=false
+		obstacle.pos=Vector2(539.5,491.5)
+		field.terrain_solid.clear()
+		for x in Mission.GRID.x:
+			for y in [18,21]: field.terrain_solid[Vector2i(x,y)]=true
+		field.rebuild_paths()
+		for tick in retry-1: field.move_ship(pilot)
+		check(pilot.waiting==retry-1 and not pilot.course.is_empty(),"blocked before attempt %d"%retry)
+		if retry<100:
+			field.terrain_solid.clear()
+			field.rebuild_paths()
+		field.move_ship(pilot)
+		if retry==100:
+			check(pilot.course.is_empty() and pilot.waiting==0,"cancel blocked move on attempt 100")
+		else:
+			check(not pilot.course.is_empty() and pilot.course[0].y!=480,"replan on attempt %d"%retry)
 
 func test_harvest():
 	var sim:=Mission.new()
@@ -1562,6 +1636,7 @@ func _initialize():
 	test_special_abilities()
 	test_radio()
 	test_paths()
+	test_navigation_cd()
 	test_group()
 	test_harvest()
 	test_shuttle_rules()

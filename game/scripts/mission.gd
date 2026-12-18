@@ -49,6 +49,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var title: String
 	var course := PackedVector2Array()
 	var waiting := 0
+	var previous_cell:=Vector2.INF
 	var turned:=false
 	var convoy := false
 	var moving := false
@@ -294,7 +295,8 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	# A 46x46 ship spans two cells. Keep route endpoints on the same
 	# lattice as the DOS spawn positions, including after teleportation.
 	nav.offset = Vector2(23,0)
-	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	# CD 0x210FC checks the landing footprint, including on diagonals.
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
 	nav.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	nav.update()
 	for xy in data.blocked: terrain_solid[Vector2i(xy[0],xy[1])] = true
@@ -434,6 +436,17 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 				grid.set_point_solid(c)
 				if marked!=null: marked.append(c)
 
+# CD 0x210FC walks diagonally until one axis matches, then straight.
+# Use the hull grid's obstacle search only if the direct route fails.
+static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false) -> PackedVector2Array:
+	var path:=PackedVector2Array()
+	var cell:=start
+	while grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
+		path.append(grid.get_point_position(cell))
+		if cell==goal: return path
+		cell+=(goal-cell).sign()
+	return grid.get_point_path(start,goal,partial)
+
 func pursue(u:Unit,point:Vector2):
 	if u.moving: return
 	var grid:=pursuit_grid(u.frame.size)
@@ -441,9 +454,13 @@ func pursue(u:Unit,point:Vector2):
 	var goal:=Vector2i(((point-grid.offset)/CELL).round()).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
 	var marked:Array[Vector2i]=[]
 	for other in units:
-		if other!=u and other.kind<50: mask_hull(grid,u.frame.size,other.reserved,marked)
+		if other==u or other.kind>=44 or other.moving: continue
+		# CD 0xB1BE plans through the player's mobile fleet. Physical
+		# contact is checked separately when committing each step.
+		if u.owner>1 and other.owner==0 and not other.payload and other.mobile: continue
+		mask_hull(grid,u.frame.size,other.bounds,marked)
 	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
-		u.course=grid.get_point_path(start,goal,true)
+		u.course=grid_route(grid,start,goal,true)
 		if u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
 	for cell in marked: grid.set_point_solid(cell,false)
 
@@ -473,8 +490,10 @@ func factory_exit(factory:Unit,size:Vector2) -> Vector2:
 		return point
 	return Vector2.INF
 
+const DIRECTIONS:=[Vector2i.UP,Vector2i(1,-1),Vector2i.RIGHT,Vector2i(1,1),
+	Vector2i.DOWN,Vector2i(-1,1),Vector2i.LEFT,Vector2i(-1,-1)]
+
 func region_for(start:Vector2i) -> int:
-	# Strict diagonals cannot connect two separate four-neighbour regions.
 	# Cache the flood fill so a group can choose reachable slots by a wall.
 	if not nav.is_in_boundsv(start) or nav.is_point_solid(start): return -1
 	if start in regions: return regions[start]
@@ -483,7 +502,7 @@ func region_for(start:Vector2i) -> int:
 	regions[start]=id
 	while not queue.is_empty():
 		var c:Vector2i=queue.pop_back()
-		for dir:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		for dir:Vector2i in DIRECTIONS:
 			var n:=c+dir
 			if n in regions or not nav.is_in_boundsv(n) or nav.is_point_solid(n): continue
 			regions[n]=id
@@ -737,6 +756,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			u.convoy=convoy
 			u.moving=false
 			u.waiting=0
+			u.previous_cell=Vector2.INF
 			sent+=1
 			continue
 		var start := cell_at(u.pos)
@@ -747,7 +767,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			slot=cell_at(line[-1-sent*2])
 		var cell := nearest_free(slot,taken,region)
 		if cell.x == -1: continue
-		var path := nav.get_point_path(start,cell)
+		var path := grid_route(nav,start,cell)
 		if path.is_empty(): continue
 		if sent==0: line=path.duplicate()
 		taken.append(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
@@ -757,6 +777,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		u.convoy=convoy
 		u.moving=false
 		u.waiting=0
+		u.previous_cell=Vector2.INF
 		sent += 1
 	if not feedback: return sent>0
 	if sent == 0:
@@ -771,11 +792,11 @@ func hull_path(u:Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> PackedVe
 	var target:=Vector2i(((goal-grid.offset)/CELL).round())
 	var marked:Array[Vector2i]=[]
 	for other in units:
-		if other!=u and other.kind<44: mask_hull(grid,u.frame.size,other.reserved,marked)
+		if other!=u and other.kind<44 and not other.moving: mask_hull(grid,u.frame.size,other.bounds,marked)
 	for area in taken: mask_hull(grid,u.frame.size,area,marked)
 	var path:=PackedVector2Array()
 	if grid.is_in_boundsv(start) and grid.is_in_boundsv(target) and not grid.is_point_solid(start):
-		path=grid.get_point_path(start,target,partial)
+		path=grid_route(grid,start,target,partial)
 		if not path.is_empty() and u.pos.is_equal_approx(path[0]): path.remove_at(0)
 	for cell in marked: grid.set_point_solid(cell,false)
 	return path
@@ -792,10 +813,10 @@ func detour(u:Unit, blocker:Unit):
 	var goal:=cell_at(u.course[-1])
 	var marked:Array[Vector2i]=[]
 	for other in units:
-		if other!=u and other.navigating: block_rect(other.reserved,marked)
+		if other!=u and other.kind<44 and not other.moving: block_rect(other.bounds,marked)
 	var path:=PackedVector2Array()
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
-		path=nav.get_point_path(start,goal)
+		path=grid_route(nav,start,goal)
 	var yield_path:=PackedVector2Array()
 	if path.is_empty() and blocker.owner==u.owner and blocker.mobile and blocker!=mother and blocker.frame.size==SHIP and blocker.course.is_empty():
 		# A parked scout may seal the entire channel. Give it a reachable
@@ -848,23 +869,52 @@ func side_path(scout:Unit,leader:Unit) -> PackedVector2Array:
 		if not best.is_empty(): break
 	return best
 
+func step_blocker(u:Unit,point:Vector2) -> Unit:
+	var sweep:=u.bounds.merge(Rect2(point-u.frame.size/2,u.frame.size))
+	for other in units:
+		if other!=u and other.kind<44 and sweep.intersects(other.reserved): return other
+	return null
+
+func sidestep(u:Unit) -> bool:
+	# CD 0xB332 and 0xBEBB try straight, clockwise, counterclockwise.
+	# Droids on their final step try only the assigned cell.
+	if u.course.size()<2 and u.frame.size.x==23: return false
+	var direction:=DIRECTIONS.find(Vector2i((u.course[0]-u.pos).sign()))
+	if direction<0: return false
+	var grid:=pursuit_grid(u.frame.size)
+	var start:=Vector2i(((u.pos-grid.offset)/CELL).round())
+	var goal:=Vector2i(((u.course[-1]-grid.offset)/CELL).round())
+	if not grid.is_in_boundsv(goal) or grid.is_point_solid(goal): return false
+	for turn in [1,-1]:
+		var next:=start+Vector2i(DIRECTIONS[posmod(direction+turn,8)])
+		if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
+		var point:=grid.get_point_position(next)
+		if point==u.previous_cell or step_blocker(u,point): continue
+		var path:=grid_route(grid,next,goal)
+		if path.is_empty() or path.size()>u.course.size()+1: continue
+		u.course=path
+		return true
+	return false
+
 func move_ship(u:Unit):
 	if u.course.is_empty(): return
 	if not u.moving:
-		var sweep:=u.bounds.merge(Rect2(u.course[0]-u.frame.size/2,u.frame.size))
-		for other in units:
-			if other==u or not other.navigating or not sweep.intersects(other.reserved): continue
+		var other:=step_blocker(u,u.course[0])
+		if other and (u.convoy or not sidestep(u)):
+			# 0xB6B1..0xB781 counts consecutive failed steps.
 			u.waiting+=1
-			# Wait in simulation ticks so a moving neighbour can clear a cell.
-			var delay:=14 if other.moving else 3
-			if u.convoy and not other.course.is_empty(): delay=48
-			if u.waiting>=delay:
-				if u.owner==0 and battle and battle.pursuit.has(u) and battle.pursuit[u].alive:
+			if u.waiting>=100:
+				u.waiting=0
+				u.course.clear()
+				if u.computer_pilot and battle:
+					battle.pursuit.erase(u)
+					battle.goal_cells.erase(u)
+			elif u.waiting in [15,80]:
+				if battle and battle.pursuit.has(u) and battle.pursuit[u].alive:
 					pursue(u,battle.pursuit[u].pos)
-				elif u.computer_pilot and u.kind!=33: u.course.clear()
 				else: detour(u,other)
-				u.waiting=-10
 			return
+		u.previous_cell=u.pos
 		u.moving=true
 		u.waiting=0
 	var delta:=u.course[0]-u.pos
