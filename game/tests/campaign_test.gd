@@ -35,6 +35,20 @@ const SECTOR_ART:={10:12,13:5,20:20,23:2,30:6,31:2,32:2,34:2,35:8,48:38,53:5,57:
 func test_sector_art(field:Sim):
 	var view:=preload("res://scripts/sector.gd").new()
 	view.sim=field
+	# Four 5x5 blocks form a single background, including the gaps between modules.
+	var group:=field.sector_id in [13,23,30,31,32,34,35,53,57]
+	if group or field.sector_id in [21,38]:
+		view.make_grid()
+		var hull:=view.get_node_or_null("SectorHull") as TileMapLayer
+		if group:
+			var complete:=hull!=null and hull.get_used_cells().size()==100 and hull.get_used_rect().size==Vector2i(10,10)
+			if complete:
+				var area:=Rect2(hull.get_used_rect())
+				for u in field.units:
+					if u.objective: complete=complete and area.encloses(Rect2(u.bounds.position/24,u.bounds.size/24))
+			check(complete,"MAP hull under modules %d"%field.sector_id)
+		else:
+			check(hull==null,"hyperlock stays on terrain %d"%field.sector_id)
 	var bounds:=Rect2(Vector2.ZERO,view.shipsc.get_size())
 	var seen:=0
 	var valid:=true

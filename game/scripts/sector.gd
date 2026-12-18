@@ -78,6 +78,9 @@ func make_grid():
 	rocks.material.shader = preload("rocks.gdshader")
 	rocks.z_index = -1
 	add_child(rocks)
+	# Nine SHIPSC groups sit on a permanent 10x10 MAP hull. Keep its palette
+	# aligned with the modules, including when a destroyed module exposes it.
+	var hull:TileMapLayer
 	var banks:Array=sim.data.get("banks",[2,1])
 	for i in banks.size():
 		var bank:=int(banks[i])
@@ -96,7 +99,20 @@ func make_grid():
 			var id := int(sim.data.terrain[y][x])
 			if id<0: continue
 			if id>=6000:
-				if sim.sector_id: rocks.set_cell(Vector2i(x,y),3,Vector2i((id-6000)%30,floori((id-6000)/30.0)))
+				if not sim.sector_id: continue
+				var layer:=rocks
+				# 6225–6244 are gates. Locks in 21/38 reuse 6175–6199 without SHIPSC.
+				if sim.data.has("sector_sprites") and (id>=6175 and id<6225 or id>=6250 and id<6300):
+					if not hull:
+						hull=TileMapLayer.new()
+						hull.name="SectorHull"
+						hull.tile_set=rocks.tile_set
+						hull.material=rocks.material.duplicate()
+						hull.material.set_shader_parameter("original_palette",true)
+						hull.z_index=-1
+						add_child(hull)
+					layer=hull
+				layer.set_cell(Vector2i(x,y),3,Vector2i((id-6000)%30,floori((id-6000)/30.0)))
 				continue
 			var idx := id%3000
 			if idx>=1000: idx-=445

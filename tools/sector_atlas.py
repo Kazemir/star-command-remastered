@@ -36,7 +36,25 @@ def save_png(path, pixels):
                      + chunk(b'IDAT', data) + chunk(b'IEND', b''))
 
 
-def illustration(number, targets, base):
+def hull_background(field):
+    # CAMP places four 5x5 blocks from MAP under the destructible modules.
+    terrain = field['terrain']
+    left, top = next((x, y) for y, row in enumerate(terrain) for x, v in enumerate(row) if v == 6175)
+    raw = (DATA/f"MAP{field['banks'][2]}.HRM").read_bytes()
+    pixels = []
+    for row in terrain[top:top+10]:
+        tiles = row[left:left+10]
+        for j in reversed(range(24)):
+            line = bytearray()
+            for tile in tiles:
+                assert 6175 <= tile < 6225 or 6250 <= tile < 6300
+                offset = (tile-6000)*576 + j*24
+                line.extend(raw[offset:offset+24])
+            pixels.append(line)
+    return left, top, pixels
+
+
+def illustration(number, targets, base, field):
     path = DATA / f'SHIPSC{number}.HRM'
     if not path.exists():
         return {}
@@ -47,19 +65,26 @@ def illustration(number, targets, base):
     # A single stationary group can be assembled at the original 24px spacing.
     group = len(targets) == len(parts) and all(o[17] == 0 for o in targets)
     if group:
-        left = min(o[2] for o in targets)
-        top = min(o[3] for o in targets)
-        pieces = [((o[2]-left)*24, (o[3]-top)*24, images[o[1]]) for o in targets]
+        left, top, pixels = hull_background(field)
+        for o in targets:
+            image = images[o[1]]
+            x = (o[2]-left)*24
+            y = (o[3]-top)*24 + 23 - len(image)
+            assert 0 <= x <= 240-len(image[0]) and 0 <= y <= 240-len(image)
+            for i, row in enumerate(image, y):
+                for j, value in enumerate(row, x):
+                    if value:
+                        pixels[i][j] = value
     else:
         pieces = [(i % 4 * 50, i // 4 * 50, img) for i, img in enumerate(images.values())]
-    width = max(x + len(img[0]) for x, y, img in pieces)
-    height = max(y + len(img) for x, y, img in pieces)
-    pixels = [bytearray(width) for _ in range(height)]
-    for x, y, img in pieces:
-        for i, row in enumerate(img):
-            pixels[y+i][x:x+len(row)] = row
+        width = max(x + len(img[0]) for x, y, img in pieces)
+        height = max(y + len(img) for x, y, img in pieces)
+        pixels = [bytearray(width) for _ in range(height)]
+        for x, y, img in pieces:
+            for i, row in enumerate(img):
+                pixels[y+i][x:x+len(row)] = row
     save_png(OUT/f'{number}.png', pixels)
-    return dict(group=group, parts=parts, width=width)
+    return dict(group=group, parts=parts, width=len(pixels[0]))
 
 
 def sector(number, names, base):
@@ -82,7 +107,7 @@ def sector(number, names, base):
         markers.append(dict(x=x, y=y, role='lock', name=name))
     title, goal, reward = SECTORS[number]
     return dict(title=title, goal=goal, reward=reward, markers=markers,
-                art=illustration(number, targets, base))
+                art=illustration(number, targets, base, field))
 
 
 def main():

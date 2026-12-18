@@ -74,7 +74,7 @@ function render() {
   el('#goal').textContent = goal
   el('#reward').textContent = reward
   el('#art').hidden = !art.parts
-  el('#art').innerHTML = art.parts ? '<img src="'+n+'.png" width="'+(art.width*2)+'" alt="Графика сектора"><br><small>SHIPSC'+n+' · '+(art.group?'Сборка по координатам':'Образцы по типам')+' · кадр 0</small>' : ''
+  el('#art').innerHTML = art.parts ? '<img src="'+n+'.png" width="'+(art.width*2)+'" alt="Графика сектора"><br><small>SHIPSC'+n+' · '+(art.group?'Корпус MAP и модули':'Образцы по типам')+' · кадр 0</small>' : ''
   const ids = markers.map((m,i)=>i).sort((a,b)=>Object.keys(labels).indexOf(markers[a].role)-Object.keys(labels).indexOf(markers[b].role))
   const count = role => markers.filter(m=>m.role===role).length
   el('.legend').innerHTML = Object.keys(labels).filter(count).map(r=>'<span style="color:'+colors[r]+'">● '+labels[r]+' · '+count(r)+'</span>').join('')
