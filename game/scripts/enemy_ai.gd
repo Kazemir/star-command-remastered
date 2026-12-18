@@ -3,6 +3,8 @@ extends RefCounted
 # CD 0x1AAA0. Each computer has its own program counter and production
 # meter. Only the counters are mutable, so saves need no copies of CAMP.
 const Sim=preload("res://scripts/mission.gd")
+# CD 0x7F26, in registration order. Equal distances keep the earlier slot.
+const OBJECTIVES:=[70,71,72,73,62,63,64,65,66,67,68,69,6]
 var sides:Dictionary={}
 
 func _init(plans:Array):
@@ -57,7 +59,7 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 				if side.charge<Sim.CAPACITY: return
 				var target:=station_target(sim,station)
 				if target:
-					sim.battle.launch_station_charge(station,target.pos)
+					sim.battle.launch_station_charge(station,aim_point(target))
 					sim.sound.emit(Sim.ABILITY_SOUNDS[race])
 					spend(sim,side,race*16+op)
 		1,2,3,4,5,6,7,12,13:
@@ -84,13 +86,32 @@ func spend(sim:Sim,side:Dictionary,id:int):
 	# CD 0x16B26 replenishes the computer's five materials each tick.
 	side.charge=maxi(0,side.charge-int(sim.data.costs[id][5]))
 
+# DOS measures strategic distances from the lower-left hull anchor.
+static func anchor(u:Sim.Unit) -> Vector2:
+	return u.pos+Vector2(-u.frame.size.x,u.frame.size.y)/2
+
+static func aim_point(u:Sim.Unit) -> Vector2:
+	# 0x1BDF5, 0x1220C and 0x12254. The 46px round's own anchor
+	# correction cancels when converting it back to a Godot centre.
+	var offset:=((u.frame.size/23).round()-Vector2.ONE)*12
+	return anchor(u)+Vector2(offset.x,-offset.y)
+
 func nearest(sim:Sim,u:Sim.Unit,infrastructure:bool) -> Sim.Unit:
 	var best:Sim.Unit
 	var distance:=INF
-	for v in sim.units:
+	var candidates:Array[Sim.Unit]=[]
+	if infrastructure:
+		var registered:Dictionary={}
+		for v in sim.units:
+			if v.owner==0 and v.alive and v.kind in OBJECTIVES: registered[v.kind]=v
+		for kind in OBJECTIVES:
+			if registered.has(kind): candidates.append(registered[kind])
+	else:
+		candidates=sim.units
+	var origin:=anchor(u)
+	for v in candidates:
 		if v.owner!=0 or not v.alive: continue
-		if infrastructure and v.kind!=6 and (v.kind<62 or v.kind>73): continue
-		var delta:=(u.pos-v.pos).abs()
+		var delta:=(origin-anchor(v)).abs()
 		var d:=maxf(delta.x,delta.y)
 		if d<distance:
 			distance=d
@@ -108,17 +129,32 @@ func station_target(sim:Sim,station:Sim.Unit) -> Sim.Unit:
 
 func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	# Groups 1 and 2 train first. 1 rallies, 2 and 3 raid the player.
-	if u.moving: return
+	# Keep the current cell reservation, even when a group order arrives
+	# mid-step. Retry on arrival instead of losing the 1/300 refresh.
+	if u.moving:
+		u.refresh_order=true
+		return
 	u.refresh_order=false
-	if sim.battle.pursuit.has(u): return
 	var target:Sim.Unit
 	var school:=58+floori(u.kind/11.0)
 	if u.campaign_tag in [1,2] and u.can_study(school):
 		target=buildings.get(school)
 	if not target and u.campaign_tag in [2,3]:
 		target=nearest(sim,u,true)
-		if not target: target=nearest(sim,u,false)
+		if not target:
+			if sim.battle.hostile(u,sim.battle.pursuit.get(u)): return
+			target=nearest(sim,u,false)
 	u.computer_pilot=true
 	var point:=Vector2(u.rally)*Sim.CELL+Vector2(u.frame.size.x/2,23-u.frame.size.y/2)
-	if target: point=target.pos
+	# 0x1AB58 cancels both targets on rally. An attack changes only
+	# the pursuit pointer, so a gun can finish engaging a nearby ship.
+	sim.battle.pursuit.erase(u)
+	sim.battle.goal_cells.erase(u)
+	if target:
+		point=target.pos
+		if u.kind in sim.battle.PURSUERS and sim.battle.hostile(u,target):
+			sim.battle.pursuit[u]=target
+			sim.battle.goal_cells[u]=sim.cell_at(point)
+	else:
+		sim.battle.targets.erase(u)
 	sim.pursue(u,point)

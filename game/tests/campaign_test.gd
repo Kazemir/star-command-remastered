@@ -74,6 +74,64 @@ func test_sector_art(field:Sim):
 	check(valid and seen==SECTOR_ART.get(field.sector_id,0),"sector sprites %d"%field.sector_id)
 	view.free()
 
+func test_campaign_orders():
+	var sim:=Sim.new(31)
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	var ai=sim.enemy_ai
+	var raider:=sim.spawn(14,2,Vector2(503,480),"Spreadfire")
+	var flagship:=sim.spawn(6,0,Vector2(1463,480),"Flagship")
+	var base:=sim.spawn(70,0,Vector2(1512,431),"Base")
+	# Both anchors have x=1440. In centre coordinates the flagship is closer.
+	check(ai.nearest(sim,raider,true)==base,"equal anchor distance favours base over flagship")
+	base.pos.x+=1
+	check(ai.nearest(sim,raider,true)==flagship,"one pixel breaks infrastructure tie")
+	base.pos.x-=1
+	var escort:=sim.spawn(33,0,Vector2(599,480),"Explorer")
+	raider.campaign_tag=3
+	sim.battle.targets[raider]=escort
+	sim.battle.pursuit[raider]=escort
+	ai.direct(sim,raider,{})
+	check(sim.battle.targets[raider]==escort and sim.battle.pursuit[raider]==base,"raid redirects pursuit without interrupting gun target")
+	escort.pos=Vector2(2000,480)
+	raider.readiness=Sim.State.READY
+	var course:=raider.course.duplicate()
+	sim.battle.acquire(raider)
+	check(not sim.battle.pursuit.has(raider) and not course.is_empty() and raider.course==course,"lost contact preserves last course")
+	raider.campaign_tag=1
+	raider.rally=Vector2i(12,20)
+	sim.battle.targets[raider]=escort
+	sim.battle.pursuit[raider]=escort
+	raider.moving=true
+	ai.direct(sim,raider,{})
+	check(raider.refresh_order and raider.course==course,"regroup waits for reserved step")
+	raider.moving=false
+	ai.direct(sim,raider,{})
+	check(not sim.battle.targets.has(raider) and not sim.battle.pursuit.has(raider) and raider.course[-1]==Vector2(311,480),"regroup clears pursuit and restores rally")
+
+func test_station_aim():
+	var sim:=Sim.new(21)
+	sim.units.clear()
+	var ai=sim.enemy_ai
+	var station:=sim.spawn(69,3,Vector2(400,400),"StatCon")
+	var side:Dictionary=ai.sides[3]
+	side.charge=15
+	ai.execute(sim,3,{69:station},side,[15,3,0,0,0])
+	check(side.pc==1 and side.charge==15 and sim.battle.repairs.is_empty(),"no target skips Controller without spending")
+	var anchor:=Vector2(800,860)
+	var offsets:={33:Vector2(12,-12),6:Vector2(12,-12),40:Vector2(36,-12),32:Vector2.ZERO,
+		53:Vector2(12,-12),56:Vector2(12,-12),62:Vector2(12,-36),69:Vector2(36,-36),70:Vector2(60,-60)}
+	for kind in offsets:
+		var hull:=sim.spawn(kind,0,anchor,"Target")
+		hull.pos+=Vector2(hull.frame.size.x,-hull.frame.size.y)/2
+		check(ai.aim_point(hull)==anchor+offsets[kind],"CD station aim %d"%kind)
+		sim.units.erase(hull)
+	var victim:=sim.spawn(6,0,Vector2(823,837),"Flagship")
+	ai.execute(sim,3,{69:station},side,[15,3,0,0,0])
+	victim.pos.x+=100
+	check(sim.battle.repairs.size()==1 and sim.battle.repairs[0].endpoint==Vector2(812,848) and not sim.battle.repairs[0].target,"Controller keeps launch point after target moves")
+
 func test_campaign_scan():
 	var sim:=Sim.new(32)
 	sim.units.clear()
@@ -152,6 +210,8 @@ func test_enemy_ai():
 	check(Sim.new(32).enemy_ai.sides.is_empty(),"no reinforcements from unreachable CAMP32 data")
 
 func _init():
+	test_campaign_orders()
+	test_station_aim()
 	test_campaign_scan()
 	test_enemy_ai()
 	test_campaign_losses()

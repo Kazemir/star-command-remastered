@@ -1172,3 +1172,82 @@ for order,expected in [((18,1,108,84,1),1),((17,0,1,3,0),3)]:
     assert (get(ship+0xe0),get(ship+0xe4),get(ship+0xe8))==(108,84,expected)
     assert cpu.mem_read(ship+0x20c,1)==bytes([1])
 print("CD campaign: wait, repeat, rally and attack orders OK")
+
+# Controlled CD station launches from computer 2.
+cpu.mem_write(players+0xc86,bytes([2]))
+cpu.mem_write(world+0x7f26,bytes(4*52))
+for obj in (ship,target,second):
+    cpu.mem_write(obj,bytes(0x230))
+put(ship+0xc,2,7,67)
+put(ship+0x24,100,300)
+put(ship+0x226,target)
+put(target+0x226,second)
+put(target+0x24,800,860)
+put(second+0x24,1500,1700)
+put(second+0x10,2,40)
+put(world+0x7f46+52*2+4,ship)
+put(world+0x7f56,target)
+put(world+0x5bb07+24*31,0,0,0,0,0,6)
+put(program,15,1,0,0,0)
+
+def launch(draw_value,cls,charge=15):
+    global draw
+    draw=draw_value
+    put(target+0x10,cls,6)
+    put(world+0x660af,0)
+    put(world+0x800e+48,charge)
+    put(stack,0x320000)
+    request_args.clear()
+    run(0x1aaa0,0x320000,eax=world)
+    return get(ship+4),get(world+0x800e+48),get(world+0x660af)
+
+# No launch before full charge. Draw 1 skips both sampling passes.
+assert launch(1,1,14)==(0,14,0) and not request_args
+for cls,(dx,dy) in enumerate([(12,-12),(12,-12),(36,-12),(0,0),(12,-12),
+                              (12,-12),(12,-36),(36,-36),(60,-60)]):
+    assert launch(1,cls)==(target,9,1)
+    assert request_args==[(146,230,800+dx-23,860+dy+23,0,0,0,3,3,0)]
+    assert radio[-1]==22
+for kind in (32,38,40):
+    put(second+0x14,kind)
+    assert launch(6,1)==(second,9,1)
+put(second+0x14,33)
+put(world+0x7f56,0)
+assert launch(1,1)==(0,15,1) and not request_args
+put(program,15,3,0,0,0)
+put(world+0x7f46+52*2+12,ship)
+put(world+0x5bb07+24*63,0,0,0,0,0,6)
+assert launch(0,1)==(target,9,1) and radio[-1]==46
+print("CD campaign: station charge, priority, nine aim offsets and no-target skip OK")
+
+# Equal lower-left distances. The base is ahead of the flagship in
+# the objective table, even though the flagship was placed first.
+put(world+0x7f56,target)
+put(program,-1,0,0,0,0)
+put(ship+0xc,2,0,14)
+put(ship+0xe0,108,84,1)
+put(second+0x10,8,70)
+put(target+0x10,1,6)
+put(world+0x7f26,second)
+put(second+0x24,800,860)
+for group in [3,1]:
+    for force,draw in [(0,299),(0,300),(1,299)]:
+        put(ship+0xe8,group)
+        put(ship,target,target)
+        cpu.mem_write(ship+0x20c,bytes([force]))
+        put(stack,0x320000)
+        run(0x1aaa0,0x320000,eax=world)
+        if not force and draw==299:
+            assert get(ship)==get(ship+4)==target
+        elif group==3:
+            assert (get(ship),get(ship+4))==(target,second)
+        else:
+            assert (get(ship),get(ship+4),get(ship+0x3c),get(ship+0x40))==(0,0,108,84)
+put(ship,target,target)
+put(ship+0x7c,10)
+put(ship+0x198,180)
+put(world+0x44b02,1)
+put(stack,0x320000)
+run(0x1c2a1,0x320000,eax=world,edx=ship)
+assert (get(ship),get(ship+4),get(ship+0x3c),get(ship+0x40),get(ship+0x164))==(0,0,108,84,1)
+print("CD campaign: raid, regroup, periodic refresh and lost contact OK")

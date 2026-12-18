@@ -244,8 +244,10 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 			if next: pursuit[u]=next
 			else:
 				pursuit.erase(u)
-				u.course.clear()
-				u.moving=false
+				# 0x1D5DA clears the pointer, not the last ordered cell.
+				if not sim.sector_id:
+					u.course.clear()
+					u.moving=false
 	return best
 
 func follow(u:Sim.Unit):
