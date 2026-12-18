@@ -74,6 +74,66 @@ func test_sector_art(field:Sim):
 	check(valid and seen==SECTOR_ART.get(field.sector_id,0),"sector sprites %d"%field.sector_id)
 	view.free()
 
+func test_campaign_specialists():
+	var count:=0
+	for sector in [12,13,30,32,35,37,53,57]:
+		var sim:=Sim.new(sector)
+		var ships:=sim.units.filter(func(u): return u.kind==35 and u.owner==3)
+		for ship:Sim.Unit in ships:
+			count+=1
+			sim.units.assign([ship])
+			var target:=sim.spawn(33,0,ship.pos+Vector2(120,0),"Explorer")
+			var initial_shield:=target.hp[0]
+			ship.readiness=10
+			ship.heading=PI/2
+			sim.battle.shots.clear()
+			sim.battle.update()
+			check(sim.battle.targets.get(ship)==target and sim.battle.shots.is_empty() and not ship.objective,"alien Switcher scans without a swap in %d"%sector)
+			sim.battle.update()
+			var rounds:Array=sim.battle.shots
+			check(rounds.size()==1 and rounds[0].fixed and rounds[0].model==ship.stats[11] and rounds[0].speed==29 and ship.readiness==ship.stats[8],"CAMP%d alien gun uses field weapon"%sector)
+			for i in 6: sim.battle.fly()
+			check(target.hp[0]<initial_shield and ship.xp==1,"alien gun hits in %d"%sector)
+	check(count==15,"all armed campaign Switchers")
+	var field:=Sim.new(32)
+	field.units.clear()
+	field.terrain_solid.clear()
+	field.rebuild_paths()
+	var scout:=field.spawn(33,0,Vector2(983,480),"Scout")
+	var actor:=field.spawn(35,3,Vector2(503,480),"Alien")
+	actor.readiness=10
+	field.battle.update()
+	check(field.battle.pursuit.get(actor)==scout and not actor.course.is_empty(),"armed Switcher pursues distant scout")
+	var normal:=field.spawn(35,2,actor.pos,"Switcher")
+	check(not field.battle.can_target(normal,scout) and not field.battle.can_pursue(normal),"ordinary Switcher has no gun")
+	var traps:=Sim.new(10)
+	var launchers:=traps.units.filter(func(u): return u.kind==13 and u.owner==3)
+	traps.units.assign(launchers)
+	var friendly:=traps.spawn(20,3,launchers[0].pos+Vector2(48,0),"BattleMech")
+	traps.spawn(33,0,launchers[0].pos+Vector2(96,0),"Scout")
+	for tick in 30: traps.battle.update()
+	check(launchers.size()==12 and friendly in traps.units and launchers.all(func(u): return not u.payload and not traps.battle.targets.has(u)),"CAMP10 launchers require an explicit load")
+
+func test_computer_repair():
+	for kind in Sim.REPAIRS:
+		var sim:=Sim.new(31)
+		sim.units.clear()
+		var healer:=sim.spawn(kind,3,Vector2(300,300),"Repair")
+		var ally:=sim.spawn(33,2,Vector2(420,300),"Ally")
+		var system:int=Sim.REPAIRS[kind]
+		ally.hp[system]=1
+		healer.readiness=10
+		healer.head_dir=4
+		sim.battle.auto_repair(healer)
+		check(sim.battle.targets.get(healer)==ally,"repair %d chooses allied faction"%kind)
+		sim.battle.auto_repair(healer)
+		check(sim.battle.repairs.size()==int(kind in [1,12]),"repair %d launch alignment"%kind)
+		if sim.battle.repairs.is_empty():
+			healer.heading=PI/2
+			sim.battle.auto_repair(healer)
+		for tick in 80: sim.battle.fly_repairs()
+		check(ally.hp[system]>1,"repair %d restores allied subsystem"%kind)
+
 func test_campaign_orders():
 	var sim:=Sim.new(31)
 	sim.units.clear()
@@ -210,6 +270,8 @@ func test_enemy_ai():
 	check(Sim.new(32).enemy_ai.sides.is_empty(),"no reinforcements from unreachable CAMP32 data")
 
 func _init():
+	test_campaign_specialists()
+	test_computer_repair()
 	test_campaign_orders()
 	test_station_aim()
 	test_campaign_scan()

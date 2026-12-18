@@ -470,6 +470,7 @@ func test_new_fleet():
 		ally.hp[system]=1
 		healer.readiness=10
 		healer.heading=PI/2
+		healer.head_dir=4
 		sim.select_unit(healer)
 		check(sim.order(ally.pos),"repair order %d"%kind)
 		sim.battle.auto_repair(healer)
@@ -738,6 +739,21 @@ func test_defenders():
 	scout.readiness=10
 	battle.launch(scout,laser)
 	var first=battle.shots[0]
+	# Models 23/26/29/32 are fired by the four carrier wings.
+	var allowed:=range(14)+range(16,23)+[24,25,27,28,30,31]+range(34,38)+range(43,59)+range(114,118)
+	check(range(118).filter(battle.interceptable)==allowed,"CD Point Laser model filter")
+	var wing_shot=battle.Shot.new()
+	wing_shot.source=scout
+	wing_shot.model=23
+	wing_shot.pos=laser.pos+Vector2.RIGHT*48
+	first.pos=laser.pos+Vector2.RIGHT*72
+	battle.shots.push_front(wing_shot)
+	battle.intercept(laser)
+	check(wing_shot.durability==10 and first.durability==8,"laser skips wing ammunition and intercepts next eligible missile")
+	battle.shots.erase(wing_shot)
+	first.durability=10
+	battle.beams.clear()
+	battle.sparks.clear()
 	first.pos=scout.pos
 	battle.intercept(laser)
 	check(first.durability==10 and battle.beams.is_empty() and battle.sparks.is_empty(),"laser radius excludes the boundary")

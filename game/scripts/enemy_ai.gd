@@ -152,7 +152,7 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	sim.battle.goal_cells.erase(u)
 	if target:
 		point=target.pos
-		if u.kind in sim.battle.PURSUERS and sim.battle.hostile(u,target):
+		if sim.battle.can_pursue(u) and sim.battle.hostile(u,target):
 			sim.battle.pursuit[u]=target
 			sim.battle.goal_cells[u]=sim.cell_at(point)
 	else:

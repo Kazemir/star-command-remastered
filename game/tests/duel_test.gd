@@ -49,6 +49,7 @@ func test_guidance():
 		var gun:=d.sim.spawn(kind,0,Vector2.ZERO,"")
 		gun.readiness=10
 		gun.heading=PI/2
+		gun.head_dir=4 # CD salvo fixture sets both direction fields.
 		var repair:=Duel.Combat.Sim.REPAIRS.has(kind)
 		var hull:=d.sim.spawn(33,0 if repair else 1,Vector2(144,0),"")
 		if repair:

@@ -15,6 +15,7 @@ const FIXED:={2:42,3:43,4:44,5:27,10:29,14:3,15:18,21:21,24:51,25:52,26:53,27:54
 	32:23,36:32,38:34,43:38,DRIVER:17,52:24,66:46}
 const GUIDED:={0:11,9:28,11:47,20:20,22:49,31:22,EXPLORER:11,37:33,42:37,50:45,BASE:12}
 const INTERCEPT_SOUND:=19
+const ALIEN_GUN_SOUND:=52 # fx-026, CD 0xF1C2
 const HANGAR_SOUND:=26
 const FIGHTER_SOUND:={7:39,18:20,29:40,40:35,56:25}
 const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
@@ -176,11 +177,18 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# DOS compares the greater coordinate difference with range plus target size.
 	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+radius(v)
 
+# CD 0xFD15 reuses the Switcher slot for an armed campaign ship.
+func armed_switcher(u:Sim.Unit) -> bool:
+	return sim.sector_id!=0 and u.owner==3 and u.kind==35
+
+func can_pursue(u:Sim.Unit) -> bool:
+	return u.kind in PURSUERS or armed_switcher(u)
+
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
 	if u.kind in Sim.REPAIRS and sim.sector_id and u.owner>1:
 		return v.alive and v!=u and v.owner>1
-	if u.kind in Sim.REPAIRS or u.kind==35: return v.alive and v!=u and u.owner==v.owner
+	if u.kind in Sim.REPAIRS or (u.kind==35 and not armed_switcher(u)): return v.alive and v!=u and u.owner==v.owner
 	if v.kind==57 and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
 	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
 	if sim.sector_id and u.owner>1:
@@ -228,7 +236,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		if in_range(u,v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
-		elif u.owner!=0 and u.kind in PURSUERS and u.step_size>0:
+		elif u.owner!=0 and can_pursue(u) and u.step_size>0:
 			# 0x1D2D9 skips pursuit, but the shorter scan at 0x1D572 still fires.
 			if sim.sector_id and v.kind==10 and u.kind%11 in [9,10]: continue
 			var diff:=(u.pos-v.pos).abs()
@@ -237,7 +245,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 				distance=d
 				chase=v
 	if best: targets[u]=best
-	if u.owner!=0 and u.kind in PURSUERS and u.step_size>0:
+	if u.owner!=0 and can_pursue(u) and u.step_size>0:
 		var next:=best if best else chase
 		if next!=preferred:
 			goal_cells.erase(u)
@@ -252,7 +260,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
-	if not v or (u.kind not in PURSUERS and not u.armed_flagship): return
+	if not v or (not can_pursue(u) and not u.armed_flagship): return
 	if not hostile(u,v):
 		forget(u)
 		u.course.clear()
@@ -276,7 +284,7 @@ func follow(u:Sim.Unit):
 
 func respond(u:Sim.Unit):
 	# 0x16102: request a fresh scan without resetting a burst or hangar.
-	if u.owner==0 or u.kind not in PURSUERS or not u.alive or u.step_size<=0: return
+	if u.owner==0 or not can_pursue(u) or not u.alive or u.step_size<=0: return
 	if targets.erase(u):
 		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 	pursuit.erase(u)
@@ -311,7 +319,7 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if u.kind in [DRIVER,14]:
 		heat[u]=heat.get(u,0)+5
 		if heat[u]>50: cooling[u]=true
-	sim.sound.emit(FIXED[u.kind])
+	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind])
 
 func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	var s:=Shot.new()
@@ -385,13 +393,21 @@ func advance_lasers():
 		spark.pos+=spark.velocity
 		spark.frame=(spark.frame+1)%4
 
+# CD 0xEA14. A fighter and the ammunition it fires have separate IDs.
+static func interceptable(model:int) -> bool:
+	return (model>=0 and model<=13) or (model>=16 and model<=22) \
+		or model in [24,25,27,28,30,31,34,35,36,37] \
+		or (model>=43 and model<=58) or (model>=114 and model<=117)
+
 # CD 0xE6E8. Each tick affects only the first eligible object.
 func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
 	for pool in [shots,fighters,repairs]:
 		for s:Shot in pool:
 			if not s.source.alive or (u.owner==0)==(s.source.owner==0) or s.durability<=0: continue
-			if s is Fighter and (s.source.kind==OMNI or s.ammo==0): continue
+			if s is Fighter:
+				if s.source.kind==OMNI or s.ammo==0: continue
+			elif not interceptable(s.model): continue
 			var d:=(s.pos-u.pos).abs()
 			if maxf(d.x,d.y)>=u.stats[10]: continue
 			laser_effect(u,s)
@@ -604,13 +620,22 @@ func auto_repair(u:Sim.Unit):
 			for v in sim.units:
 				if v.kind!=Sim.PACK and v.hp[system]<v.maximum[system] and in_range(u,v):
 					targets[u]=v
+					if v==pursuit.get(u): break
 		if not targets.has(u): idle_turn(u)
 		return
 	# 0xFC5B..0xFD10 aims from the lower-left hull anchor, waits for
 	# alignment and sets speed 3 independently of the SHIPSTAT speed.
 	var goal:=sector(ally.pos-u.pos+Vector2(12,-12))
-	if u.course.is_empty(): u.turn_to(goal)
-	if posmod(roundi(u.heading*8/PI),16)!=goal or not u.spend_charge(): return
+	# 0xD082 uses Shield DOC's turret. 0xE250 sets the Engine Repair
+	# hull goal but fires from +0x8C without waiting for alignment.
+	if u.kind==1:
+		turn_head(u,goal)
+		if u.head_dir!=goal: return
+	else:
+		if u.course.is_empty(): u.turn_to(goal)
+		if u.kind==12: goal=u.head_dir
+		elif posmod(roundi(u.heading*8/PI),16)!=goal: return
+	if not u.spend_charge(): return
 	var s:=Shot.new()
 	s.source=u
 	s.model=u.stats[11]
@@ -712,27 +737,35 @@ func update():
 			follow(u)
 			continue
 		if u.kind in Sim.REPAIRS:
+			# 0xCE86: an idle computer searches on one draw in ten.
+			if u.owner>1 and sim.sector_id and not targets.has(u) and not rescan.erase(u) and sim.rng.randi()%10!=0:
+				idle_turn(u)
+				continue
 			auto_repair(u)
 			continue
 		if u.kind==LASER:
 			idle_turn(u)
 			intercept(u)
 			continue
-		if u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
+		var alien_gun:=armed_switcher(u)
+		if not alien_gun and u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
 			idle_turn(u)
 			continue
 		if cooling.has(u):
 			heat[u]-=1
 			if heat[u]<=0: cooling.erase(u)
-		if u.owner!=0 and u.kind in PURSUERS and u.step_size>0:
+		if u.owner!=0 and can_pursue(u) and u.step_size>0:
 			u.computer_pilot=true
 			if u.repath_delay>0: u.repath_delay-=1
 		var forced:=rescan.erase(u)
 		var preferred:Sim.Unit=pursuit.get(u)
 		var explicit_target:=u.owner==0 and hostile(u,preferred) and in_range(u,preferred)
-		var scan:=forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
+		# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
+		var acquiring:=alien_gun and (not targets.has(u) or not in_range(u,targets[u]))
+		var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
+		if acquiring and v: continue
 		if not u.pads.is_empty():
 			sortie(u,v)
 			continue
@@ -754,7 +787,7 @@ func update():
 		else:
 			if u.course.is_empty(): u.turn_to(goal)
 			if posmod(roundi(u.heading*8/PI),16)!=goal: continue
-		if u.kind in FIXED: fire_driver(u,v)
+		if alien_gun or u.kind in FIXED: fire_driver(u,v)
 		else: launch(u,v)
 	fly_fighters()
 	fly()

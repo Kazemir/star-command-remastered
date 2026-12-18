@@ -952,6 +952,115 @@ def salvo(kind,level,delta=60,follow=0):
     return [(get(a+0x1c),get(a+0x20),get(a+0x28)-100,get(a+0x2c)-200,get(a+0x30),get(a+0x34),
              get(a+0x38),get(a+0x3c),get(a+0x44),get(a+0x48),get(a+0x4c),get(a+0x7c)) for a in created]
 
+# Campaign support dispatch. Use real CAMP records in the weapon loop.
+put(world+0x44b02,1)
+put(world+0x1c,players)
+for owner,role in enumerate([2,2,1,1]):
+    cpu.mem_write(players+0xc86+29*owner,bytes([role]))
+def support_actor(kind,owner=3,other=0,dx=120):
+    for obj in (ship,target,second): cpu.mem_write(obj,bytes(0x230))
+    put(world,ship)
+    put(world+0x10,0x250000)
+    put(ship+0x226,target)
+    put(ship+0xc,owner,0,kind)
+    put(ship+0x24,100,200)
+    put(ship+0x7c,10)
+    put(ship+0x84,4,4,4,4)
+    put(ship+0x17c,3,2,2)
+    put(ship+0x194,-25,200)
+    put(ship+0x1e4,1)
+    put(target+0xc,other,0,33)
+    put(target+0x24,100+dx,200)
+    for off in fields: put(target+off,1,10)
+    created.clear()
+    radio.clear()
+def support_tick():
+    run(0xce86,0xceed,esi=ship,edi=world)
+
+draw=1
+counts={13:0,35:0}
+for path in sorted((ROOT/'original/fields').glob('CAMP*.json')):
+    for record in json.loads(path.read_text())['initial']:
+        if not record or record[0]!=3 or record[1] not in counts: continue
+        kind=record[1]
+        counts[kind]+=1
+        support_actor(kind)
+        put(ship+0x17c,record[14],record[12],record[13])
+        put(ship+0x194,record[16],record[18])
+        put(ship+0x1e4,record[19])
+        support_tick()
+        support_tick()
+        if kind==13:
+            assert not created and not get(ship) and not get(ship+4)
+        else:
+            assert get(ship)==get(ship+4)==target and radio==[26]
+            assert len(created)==1 and get(ship+0x7c)==record[16]
+            shot=created[0]
+            assert (get(shot+28),get(shot+32),get(shot+56))==(record[19],0,record[14])
+            assert (get(shot+48),get(shot+52))==(232,188)
+assert counts=={13:13,35:15}
+# A nearby friendly droid alone is not a load order (0xE2A8).
+support_actor(13,other=3)
+put(target+0x10,3,20)
+for draw in (0,1,10):
+    support_tick()
+    assert not get(ship+8) and not get(target+8) and not created
+draw=1
+support_actor(35,owner=2)
+support_tick()
+assert not get(ship) and not get(ship+4) and not created
+support_actor(35,dx=500)
+support_tick()
+assert not get(ship) and get(ship+4)==target
+print("CD campaign: 15 armed Switchers, pursuit and 13 idle launchers OK")
+
+for kind,system in [(1,0),(12,1),(23,3),(34,2)]:
+    support_actor(kind,other=2)
+    draw=1
+    support_tick()
+    assert not get(ship)
+    draw=0
+    for off in fields: put(target+off,10,10)
+    support_tick()
+    assert not get(ship)
+    put(target+fields[system],1)
+    support_tick()
+    assert get(ship)==target
+    put(ship+0x84,0,0,4,4)
+    support_tick()
+    assert len(created)==int(kind in (1,12))
+    if kind==12:
+        put(ship+0x7c,10)
+        put(ship+0x8c,6)
+        support_tick()
+        assert get(created[-1]+60)==6
+    support_actor(kind,other=0)
+    support_tick()
+    assert not get(ship)
+print("CD campaign: repair scan gate, allied systems, turret and hull alignment OK")
+
+# CD 0xEA14 filters by projectile model before checking teams or range.
+support_actor(16)
+old_head=get(0x250000)
+put(0x250000,impact)
+put(impact+4,target)
+put(impact+0x28,160,200)
+put(impact+0x88,0)
+cpu.mem_write(players+0x5eb,bytes(16))
+eligible=set(range(14))|set(range(16,23))|{24,25,27,28,30,31}|set(range(34,38))|set(range(43,59))|set(range(114,118))
+for model in range(118):
+    put(impact+0x1c,model)
+    put(impact+0x80,0)
+    run(0xe6e8,0xe80b if model in eligible else 0xceed,esi=ship,edi=world)
+put(impact+0x1c,22)
+for owner in (2,3):
+    put(impact+0x80,owner)
+    run(0xe6e8,0xceed,esi=ship,edi=world)
+print("CD campaign: Point Laser checked all 118 models and both allied owners")
+put(0x250000,old_head)
+put(world+0x44b02,0)
+
+
 weapons=[0,1,2,3,4,5,9,10,11,12,14,15,20,21,22,23,24,25,26,27,31,32,33,34,36,37,38,42,43,50,51,52,53,66]
 draw=0
 tested=0
