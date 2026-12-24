@@ -47,7 +47,7 @@ ships = [[level["stats"] for level in unit["levels"]] for unit in units]
 assert all(len(levels)==7 and all(len(row)==29 for row in levels) for levels in ships)
 (OUT / 'ship_stats.json').write_text(json.dumps(ships,separators=(',',':')),encoding='utf8')
 # PCX screens extracted from the CD. BACK has no baked-in menu buttons.
-for screen in ('BACK','CREDITS','INTCAMP4'):
+for screen in ('BACK','CREDITS','INTCAMP4','WIN2'):
     copy(f'screens/{screen}.png')
 for bank in range(1,6):
     copy(f'tiles/TERRAIN{bank}.png')
@@ -308,6 +308,13 @@ assert len(missiles[115]) == 16
 (OUT/'blast.json').write_text(json.dumps(missiles[115]))
 for n in [60,66,22,34,46,15,1,2,3,4,9,11,13,14,23,24,25,26,27,28,5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,*range(69,112),114,115,116,117]:
     copy(f'audio/fx-{n:03}.wav')
+# 0x3191E: the campaign movie includes its own stereo soundtrack.
+movie = CD/'cd/STARCOM/MOVIES/END.SMK'
+ending = OUT/'ending.ogv'
+if not ending.exists() or ending.stat().st_mtime < movie.stat().st_mtime:
+    subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(movie),
+                    '-c:v','libtheora','-pix_fmt','yuv420p','-q:v','10',
+                    '-c:a','libvorbis','-q:a','5',str(ending)],check=True)
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:
     subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(CD/'track02.wav'),

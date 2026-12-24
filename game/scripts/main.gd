@@ -8,6 +8,7 @@ var sim := Sim.new()
 var basic:=sim
 var campaign:=preload("campaign.gd").new()
 var campaign_sim:Sim
+var ending:=VideoStreamPlayer.new()
 var basic_started:=false
 var sector := Sector.new()
 var hud := Hud.new()
@@ -58,6 +59,11 @@ func _ready():
 	hud.setup(self)
 	ui.add_child(menu)
 	menu.setup(self)
+	menu.add_child(ending)
+	ending.expand=true
+	ending.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	ending.hide()
+	ending.finished.connect(show_winner)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
 	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046","114","116"]:
@@ -162,12 +168,31 @@ func switch_field(model:Sim):
 		hud.toast("Ошибка записи сохранения" if campaign.write_failed else "Сектор %d   ·   ПКМ по радару — галактика"%sim.sector_id)
 
 func enter_campaign(fresh:=false):
+	if not fresh and campaign.checkpoint.has("victory"):
+		show_winner()
+		return
 	var load_field:bool=fresh or not campaign_sim or campaign_sim.finished
 	if fresh or campaign.checkpoint.is_empty(): campaign_sim=campaign.begin()
 	elif load_field: campaign_sim=campaign.restore()
 	if campaign_sim==sim: resume_match()
 	else: switch_field(campaign_sim)
 	if load_field: show_report(0,false)
+
+func play_ending():
+	campaign.victory(sim)
+	for player in sounds: player.stop()
+	show_menu("ending")
+	ending.stream=load("res://assets/ending.ogv")
+	ending.show()
+	ending.play()
+	if not ending.is_playing(): show_winner()
+
+func show_winner():
+	ending.stop()
+	ending.hide()
+	ending.stream=null
+	menu.secret=menu.SECRETS.pick_random()
+	show_menu("winner")
 
 func show_report(origin:int,reward:bool):
 	for player in sounds: player.stop()
@@ -238,7 +263,8 @@ func apply_audio():
 		if muted or not prefs.values[channel]: player.stop()
 		player.stream_paused=paused and not test_view
 	score.volume_db=prefs.volume("music",-19)
-	var silent:bool=muted or not prefs.values.music or (paused and not menu.visible and not test_view)
+	ending.volume_db=-80.0 if muted else prefs.volume("effects",-6)
+	var silent:bool=(menu.visible and menu.page=="ending") or muted or not prefs.values.music or (paused and not menu.visible and not test_view)
 	score.stream_paused=silent
 	if not silent and not score.playing and DisplayServer.get_name()!="headless": score.play()
 
@@ -525,8 +551,11 @@ func _physics_process(dt):
 		return
 	if paused: return
 	if sim.finished and not sim.battle.destruction.active(): return
+	if sim.campaign_won: return
 	sim.tick(dt)
-	if not sim.finished:
+	if sim.campaign_won:
+		play_ending()
+	elif not sim.finished:
 		if sim.reward_at>=0 and (sim.time+0.000001>=sim.reward_at or sim.jump_to):
 			sim.reward_at=-1
 			show_report(sim.sector_id,true)

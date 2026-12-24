@@ -318,15 +318,55 @@ func check_title():
 	check(menu.page=="campaign" and app.campaign.current==31,"cancel replacing campaign")
 	key(KEY_ESCAPE)
 	await step(0)
-	DirAccess.remove_absolute(app.campaign.path)
 	click(menu.buttons.exit.get_center())
 	await step(0)
 	check(menu.page=="exit","confirm exit during a match")
 	key(KEY_ESCAPE)
 	await step(0)
+	await check_finale()
+	DirAccess.remove_absolute(app.campaign.path)
 	click(menu.buttons.play.get_center())
 	await step(0)
 	check(not app.paused and not menu.visible and app.sim==m and m.time==0,"continue same mission")
+
+func check_finale():
+	var menu=app.menu
+	var final_field:=preload("res://scripts/mission.gd").new(57,Vector2i(-1,-1),57)
+	app.campaign.checkpoint.sector=57
+	app.campaign.checkpoint.visited.append(57)
+	app.campaign_sim=final_field
+	app.switch_field(final_field)
+	for u in final_field.units.duplicate():
+		if u.objective: final_field.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
+	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
+	if audio: key(KEY_M)
+	for i in 101: app._physics_process(.05)
+	check(not menu.visible and final_field.reward_at<0,"Narvek has no regular reward screen")
+	app._physics_process(.05)
+	await get_tree().create_timer(.4).timeout
+	check(menu.page=="ending" and menu.visible and app.ending.is_playing(),"Narvek movie starts")
+	if audio:
+		check(app.score.stream_paused and app.ending.volume_db>-80,"movie replaces campaign music")
+		key(KEY_M)
+	check(app.ending.volume_db<=-80 and (not app.score.playing or app.score.stream_paused),"mute covers ending and music")
+	await snap("narvek")
+	if audio: key(KEY_ESCAPE)
+	var deadline:=Time.get_ticks_msec()+16000
+	while menu.page=="ending" and Time.get_ticks_msec()<deadline:
+		await get_tree().process_frame
+	check(menu.page=="winner" and not app.ending.visible,"movie ends on the WIN2 screen")
+	await snap("winner")
+	key(KEY_ENTER)
+	await step(0)
+	check(menu.page=="home" and menu.visible,"winner returns to title")
+	app.campaign.checkpoint={}
+	app.campaign.read()
+	check(app.campaign.checkpoint.get("victory")==final_field.campaign_stats,"victory stats survive reload")
+	app.enter_campaign()
+	await step(0)
+	check(menu.page=="winner","completed campaign opens results directly")
+	key(KEY_ESCAPE)
+	await step(0)
 
 func run(scene):
 	app=scene

@@ -1439,6 +1439,44 @@ for number in (13,23,30,31,32,34,35,53,57):
     assert get(flag)==2
 print("CD campaign: all nine composite targets clear only after the final module")
 
+# 57: the campaign flag at x=7, y=5 is the same one just set by
+# 0x39183. All surviving guards stay linked, including the three Switchers.
+assert flag==0xd8204
+arena=0x13d94
+put(arena+0x1c,players)
+cpu.mem_write(players+0x609,bytes([1]))
+put(0xd8271,0)
+put(0xfa4c,0)
+put(0x588ab,0)
+put(flag,1)
+run(0x16fc9,0x170a2,edi=arena)
+assert get(arena+0x44b0e)>0 and get(arena+0x44b12)==3 and get(0xfa4c)==0
+put(flag,2)
+for tick in range(1,102):
+    run(0x16fc9,0x170a2,edi=arena)
+    assert get(0xfa4c)==tick and get(0x588ab)==0
+run(0x16fc9,0x170a2,edi=arena)
+assert get(0x588ab)==1 and get(0xfa4c)==0
+put(0x58896,1)
+run(0x318a5,0x318c7)
+assert get(0xd8271)==1
+put(0x588ab,0)
+put(0xfa4c,101)
+run(0x16fc9,0x170a2,edi=arena)
+assert get(0x588ab)==0
+put(0xd8271,0)
+put(0xd8268,6)
+run(0x16fc9,0x170a2,edi=arena)
+assert get(0x588ab)==0
+put(0xd8268,7)
+put(flag,0)
+put(arena,0)
+run(0x16fc9,0x170a2,edi=arena)
+assert get(0x588ab)==1
+assert exe[0x88e28:0x88e30]==b'end.smk\0'
+assert exe[0x88e30:0x88e3e]==b'data\\win2.pcx\0'
+print("CD Narvek: surviving guards, 102 checks, one-shot ending and empty sector OK")
+
 # CD campaign interpreter: one command per computer per tick.
 put(world,0)
 put(world+0x1c,players)

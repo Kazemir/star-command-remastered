@@ -617,6 +617,14 @@ func test_campaign_losses():
 			fx.advance()
 			valid=valid and not fx.active()
 		check(valid,"separate module blasts, no drops, final objective %d"%number)
+		if number==57:
+			check(sim.victory_ticks==1 and sim.reward_at<0 and sim.units.any(func(u): return u.owner==3 and u.kind==35),"Narvek falls with surviving Switchers")
+			for i in 100: sim.check_gates()
+			check(not sim.campaign_won,"solo finale waits through check 101")
+			sim.tick(1.0)
+			var stop:=sim.time
+			sim.tick(1.0)
+			check(sim.campaign_won and sim.finished and sim.victory_ticks==102 and sim.time==stop,"one campaign victory at check 102")
 
 	var field:=Sim.new(42)
 	var prototype:=field.units.filter(func(u): return u.objective).front() as Sim.Unit

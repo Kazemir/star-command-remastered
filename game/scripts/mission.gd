@@ -167,7 +167,7 @@ var selected: Array[Unit] = []
 var explorers: Array[Unit] = []
 var mother: Unit
 var finished:bool:
-	get: return (mother!=null and not mother.alive)
+	get: return campaign_won or (mother!=null and not mother.alive)
 var academy: Unit
 # Retain the size and animation clock of a pickup while it is in transit.
 class Deposit:
@@ -248,6 +248,8 @@ var lock_open:=false
 var jump_to:=0
 var completed:Array=[]
 var reward_at:=-1.0
+var victory_ticks:=0
+var campaign_won:=false
 # INTCAMP4: hostile flagships, ships, stations destroyed, then ships and stations built.
 var campaign_stats:=PackedInt32Array([0,0,0,0,0])
 var briefing:Dictionary={}
@@ -383,7 +385,15 @@ func check_gates():
 		completed.append(sector_id)
 		apply_upgrades()
 		# The modal report stops the mixer and freezes all visual effects.
-		reward_at=time+battle.destruction.remaining_ticks()*STEP_DT
+		if sector_id!=57:
+			reward_at=time+battle.destruction.remaining_ticks()*STEP_DT
+
+	# CD 0x16FC9: sector flag 2 suffices even with both enemy armies alive.
+	# In solo mode the check fires when the previous counter exceeds 100.
+	if sector_id==57 and 57 in completed:
+		victory_ticks+=1
+		campaign_won=victory_ticks>101
+		return
 
 	for gate:Vector2i in gates:
 		var delta:=cell-gate
@@ -1367,7 +1377,7 @@ func step_units():
 		if u.navigating: move_ship(u)
 
 func tick(dt:float):
-	if finished and not battle.destruction.active(): return
+	if campaign_won or (finished and not battle.destruction.active()): return
 	step_fraction+=dt*STEP_HZ
 	var steps:=floori(step_fraction+0.000001)
 	step_fraction-=steps
@@ -1377,7 +1387,7 @@ func tick(dt:float):
 			battle.advance_effects()
 		else:
 			step_mission()
-			if jump_to: break
+			if jump_to or campaign_won: break
 
 func step_mission():
 	time+=STEP_DT

@@ -108,7 +108,8 @@ func render(menu,size:Vector2):
 	details(menu,p+Vector2(864,0),selected in completed)
 	menu.label("← ↑ ↓ →    Переходы       ЛКМ    Обзор сектора       Enter    Играть",p+Vector2(0,690),18,menu.MUTED)
 	var title:="Начать кампанию" if not saved else "Продолжить"
-	if menu.app.campaign_sim and menu.app.campaign_sim.finished: title="Повторить"
+	if campaign.checkpoint.has("victory"): title="Итоги"
+	elif menu.app.campaign_sim and menu.app.campaign_sim.finished: title="Повторить"
 	if saved and not menu.from_pause:
 		menu.action_button("fresh",Rect2(p+Vector2(864,658),Vector2(158,52)),"Заново")
 	if menu.current=="": menu.current="launch"

@@ -109,6 +109,12 @@ static func arrival(cell:Vector2i,direction:int) -> Vector2i:
 		-10: return Vector2i(cell.x,115)
 	return Vector2i(-1,-1)
 
+func victory(sim:Sim):
+	assert(sim.campaign_won and current==57)
+	checkpoint.completed=sim.completed.duplicate()
+	checkpoint.victory=sim.campaign_stats.duplicate()
+	save()
+
 func jump(sim:Sim) -> Sim:
 	assert(sim.jump_to in sim.gates.values() and sim.sector_id==current and not sim.finished)
 	checkpoint.fields[current]=field_state(sim)
