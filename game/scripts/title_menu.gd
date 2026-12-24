@@ -62,7 +62,7 @@ func open(which:String,selection:=""):
 func items() -> Array:
 	match page:
 		"settings": return OPTIONS
-		"report","ending","winner": return ["continue"]
+		"report","movie","winner": return ["continue"]
 		"credits": return ["back"]
 		"exit","restart","new_campaign": return ["cancel","confirm"]
 	return HOME
@@ -179,11 +179,11 @@ func _draw():
 	var scale_factor:=minf(size.y/454.0,size.x*.76/640.0)
 	cover.scale=Vector2.ONE*scale_factor
 	cover.position=Vector2(size.x*.685,size.y*.51)
-	cover.visible=page not in ["credits","campaign","report","ending","winner"]
-	if page=="ending":
+	cover.visible=page not in ["credits","campaign","report","movie","winner"]
+	if page=="movie":
 		draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
-		app.ending.size=Vector2(320,200)*minf(size.x/320,size.y/200)
-		app.ending.position=(size-app.ending.size)*.5
+		app.movie.size=Vector2(320,200)*minf(size.x/320,size.y/200)
+		app.movie.position=(size-app.movie.size)*.5
 		return
 	if page=="winner":
 		winner(size)
@@ -221,9 +221,7 @@ func back():
 		app.prefs.save()
 		drag=""
 	app.button_sound()
-	if page=="ending":
-		app.show_winner()
-	elif page=="winner":
+	if page=="winner":
 		app.show_menu()
 	elif page=="report":
 		app.leave_report()
@@ -273,7 +271,13 @@ func slide(x:float):
 	app.set_preference(drag,roundi(50+k*150) if drag=="camera" else roundi(k*100),false)
 
 func handle(e:InputEvent):
-	if page in ["ending","winner"]:
+	if page=="movie":
+		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+			app.advance_movie(e.keycode==KEY_ESCAPE)
+		elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			app.advance_movie()
+		return
+	if page=="winner":
 		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT):
 			back()
 		return

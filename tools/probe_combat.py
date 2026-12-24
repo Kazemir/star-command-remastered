@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib
 import json
 import struct
-from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, UC_HOOK_INTR
 from unicorn import x86_const as x
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -875,6 +875,26 @@ for kind in range(58,62):
     build_bay(kind+12,0,0)
     assert [i for i in range(64) if get(world+0x805a+4*i)]==[16*(kind-58)+i for i in (0,1,8,9)]
 print("CD production: four treaties, skip known bases, four starting panels OK")
+
+# 0x2BD93 obtains a BIOS tick through 0x3694D -> 0x50980.
+# Supply only INT 1Ah, retaining both halves of the tick and both divisions.
+def bios_clock(machine,interrupt,_):
+    assert interrupt==0x1a and machine.reg_read(x.UC_X86_REG_AH)==0
+    machine.reg_write(x.UC_X86_REG_CX,ticks>>16)
+    machine.reg_write(x.UC_X86_REG_DX,ticks&0xffff)
+
+clock_hook=cpu.hook_add(UC_HOOK_INTR,bios_clock)
+previous_draw=draw
+for ticks in range(70000,70007):
+    for draw in range(10):
+        run(0x2bd93,0x2bdac if ticks%7==0 else 0x2bdf2)
+        if ticks%7==0:
+            offset=0x88000+cpu.reg_read(x.UC_X86_REG_EAX)
+            assert exe[offset:offset+10]==f'talk{1+draw%5}.smk'.encode()+bytes(1)
+cpu.hook_del(clock_hook)
+cpu.ctl_remove_cache(0x3694d,0x36959)
+draw=previous_draw
+print("CD startup: BIOS tick gate and all five TALK choices OK")
 
 # CD radio dispatch. Intercept the clock and mixer, keeping the game's
 # first selected object, faction lookup, modulo and shared counter intact.

@@ -308,13 +308,17 @@ assert len(missiles[115]) == 16
 (OUT/'blast.json').write_text(json.dumps(missiles[115]))
 for n in [60,66,22,34,46,15,1,2,3,4,9,11,13,14,23,24,25,26,27,28,5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,*range(69,112),114,115,116,117]:
     copy(f'audio/fx-{n:03}.wav')
-# 0x3191E: the campaign movie includes its own stereo soundtrack.
-movie = CD/'cd/STARCOM/MOVIES/END.SMK'
-ending = OUT/'ending.ogv'
-if not ending.exists() or ending.stat().st_mtime < movie.stat().st_mtime:
+# 0x2BD7F and 0x3191E: keep each CD movie's frame rate and soundtrack.
+for name in ('LOGO','INTRO','TALK1','TALK2','TALK3','TALK4','TALK5','END'):
+    movie = CD/'cd/STARCOM/MOVIES'/f'{name}.SMK'
+    video = OUT/('ending.ogv' if name=='END' else f'{name.lower()}.ogv')
+    if video.exists() and video.stat().st_mtime >= movie.stat().st_mtime:
+        continue
+    temp = video.with_suffix('.tmp.ogv')
     subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(movie),
                     '-c:v','libtheora','-pix_fmt','yuv420p','-q:v','10',
-                    '-c:a','libvorbis','-q:a','5',str(ending)],check=True)
+                    '-c:a','libvorbis','-q:a','5',str(temp)],check=True)
+    temp.replace(video)
 music = OUT/'score.ogg'
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:
     subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(CD/'track02.wav'),

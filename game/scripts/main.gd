@@ -8,7 +8,8 @@ var sim := Sim.new()
 var basic:=sim
 var campaign:=preload("campaign.gd").new()
 var campaign_sim:Sim
-var ending:=VideoStreamPlayer.new()
+var movie:=VideoStreamPlayer.new()
+var movie_id:=""
 var basic_started:=false
 var sector := Sector.new()
 var hud := Hud.new()
@@ -59,11 +60,11 @@ func _ready():
 	hud.setup(self)
 	ui.add_child(menu)
 	menu.setup(self)
-	menu.add_child(ending)
-	ending.expand=true
-	ending.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	ending.hide()
-	ending.finished.connect(show_winner)
+	menu.add_child(movie)
+	movie.expand=true
+	movie.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	movie.hide()
+	movie.finished.connect(advance_movie)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
 	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046","114","116"]:
@@ -103,7 +104,7 @@ func _ready():
 	var restarting:=get_tree().has_meta("restart_training")
 	if restarting: get_tree().remove_meta("restart_training")
 	if restarting or "--basic" in OS.get_cmdline_user_args(): enter_training()
-	else: show_menu()
+	else: play_movie("logo")
 	if OS.has_feature("web"): prefs.values.fullscreen=false
 	elif prefs.values.fullscreen: set_fullscreen(true)
 	if testing and not restarting: smoke_test()
@@ -181,16 +182,45 @@ func enter_campaign(fresh:=false):
 func play_ending():
 	campaign.victory(sim)
 	for player in sounds: player.stop()
-	show_menu("ending")
-	ending.stream=load("res://assets/ending.ogv")
-	ending.show()
-	ending.play()
-	if not ending.is_playing(): show_winner()
+	play_movie("ending")
+
+# CD 0x3694D -> 0x50980 reads BIOS INT 1Ah, AH=0 (CX:DX since midnight).
+func bios_ticks() -> int:
+	var now:=Time.get_time_dict_from_system()
+	var seconds:=int(now.hour)*3600+int(now.minute)*60+int(now.second)
+	var fraction:=fposmod(Time.get_unix_time_from_system(),1.0)
+	return floori((seconds+fraction)*0x1800b0/86400.0)
+
+func talk_for_tick(ticks:int) -> String:
+	# 0x2BD93 tests the clock before consuming the random draw at 0x2BDD1.
+	return "talk%d"%(1+randi()%5) if ticks%7==0 else ""
+
+func play_movie(id:String):
+	movie_id=id
+	show_menu("movie")
+	movie.stream=load("res://assets/%s.ogv"%id)
+	movie.show()
+	movie.play()
+	if not movie.is_playing(): advance_movie()
+
+func advance_movie(skip_intro:=false):
+	var previous:=movie_id
+	movie_id=""
+	movie.stop()
+	movie.hide()
+	movie.stream=null
+	if previous=="ending":
+		show_winner()
+	elif not skip_intro and previous=="logo":
+		play_movie("intro")
+	elif not skip_intro and previous=="intro":
+		var talk:=talk_for_tick(bios_ticks())
+		if talk: play_movie(talk)
+		else: show_menu()
+	else:
+		show_menu()
 
 func show_winner():
-	ending.stop()
-	ending.hide()
-	ending.stream=null
 	menu.secret=menu.SECRETS.pick_random()
 	show_menu("winner")
 
@@ -263,8 +293,8 @@ func apply_audio():
 		if muted or not prefs.values[channel]: player.stop()
 		player.stream_paused=paused and not test_view
 	score.volume_db=prefs.volume("music",-19)
-	ending.volume_db=-80.0 if muted else prefs.volume("effects",-6)
-	var silent:bool=(menu.visible and menu.page=="ending") or muted or not prefs.values.music or (paused and not menu.visible and not test_view)
+	movie.volume_db=-80.0 if muted else prefs.volume("effects",-6)
+	var silent:bool=(menu.visible and menu.page=="movie") or muted or not prefs.values.music or (paused and not menu.visible and not test_view)
 	score.stream_paused=silent
 	if not silent and not score.playing and DisplayServer.get_name()!="headless": score.play()
 

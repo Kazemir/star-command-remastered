@@ -139,6 +139,41 @@ func check_descriptions():
 	check(hud.unit_traits(33,7).size()==3 and hud.unit_traits(33,1).size()==2,"traits follow ship level")
 	check(hud.build_traits(63)!=hud.build_traits(62) and hud.build_stats(57)["Урон щиту"]=="1–2","Controller and Missile Base details")
 
+func check_startup():
+	check(app.movie_id=="logo" and app.movie.is_playing() and app.movie.volume_db<=-80,"CD logo starts muted")
+	check(app.talk_for_tick(70001)=="" and app.talk_for_tick(70000) in ["talk1","talk2","talk3","talk4","talk5"],"TALK depends on BIOS ticks modulo seven")
+	var full:bool="--test-full-intro" in OS.get_cmdline_user_args()
+	if full:
+		var deadline:=Time.get_ticks_msec()+100000
+		var seen_intro:=false
+		while app.menu.page=="movie" and Time.get_ticks_msec()<deadline:
+			seen_intro=seen_intro or app.movie_id=="intro"
+			await get_tree().process_frame
+		check(seen_intro and app.menu.page=="home","automatic logo and intro playback")
+		app.play_movie("logo")
+	key(KEY_ENTER)
+	await step(0)
+	check(app.movie_id=="intro" and app.movie.is_playing(),"skip logo only")
+	key(KEY_ESCAPE)
+	await step(0)
+	check(app.menu.page=="home" and not app.movie.visible and app.movie.stream==null,"skip all startup movies")
+	for n in range(1,6):
+		app.play_movie("talk%d"%n)
+		await step(0)
+		check(app.movie.is_playing() and not app.score.playing,"TALK%d opens without menu music"%n)
+		click(Vector2(400,300))
+		await step(0)
+		check(app.menu.page=="home" and not app.movie.visible,"TALK%d click returns to title"%n)
+	if "--test-audio-toggle" in OS.get_cmdline_user_args():
+		app.play_movie("intro")
+		key(KEY_M)
+		check(app.movie.volume_db>-80 and not app.score.playing,"intro audio without menu music")
+		key(KEY_SPACE)
+		if app.menu.page=="movie": key(KEY_SPACE)
+		check(app.menu.page=="home" and app.score.playing and not app.score.stream_paused,"menu music starts after the last movie")
+		key(KEY_M)
+		app.score.stop() # Restore the silent startup state for the title tests.
+
 func check_title():
 	var menu=app.menu
 	var m=app.sim
@@ -344,17 +379,17 @@ func check_finale():
 	check(not menu.visible and final_field.reward_at<0,"Narvek has no regular reward screen")
 	app._physics_process(.05)
 	await get_tree().create_timer(.4).timeout
-	check(menu.page=="ending" and menu.visible and app.ending.is_playing(),"Narvek movie starts")
+	check(menu.page=="movie" and menu.visible and app.movie.is_playing(),"Narvek movie starts")
 	if audio:
-		check(app.score.stream_paused and app.ending.volume_db>-80,"movie replaces campaign music")
+		check(app.score.stream_paused and app.movie.volume_db>-80,"movie replaces campaign music")
 		key(KEY_M)
-	check(app.ending.volume_db<=-80 and (not app.score.playing or app.score.stream_paused),"mute covers ending and music")
+	check(app.movie.volume_db<=-80 and (not app.score.playing or app.score.stream_paused),"mute covers ending and music")
 	await snap("narvek")
 	if audio: key(KEY_ESCAPE)
 	var deadline:=Time.get_ticks_msec()+16000
-	while menu.page=="ending" and Time.get_ticks_msec()<deadline:
+	while menu.page=="movie" and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
-	check(menu.page=="winner" and not app.ending.visible,"movie ends on the WIN2 screen")
+	check(menu.page=="winner" and not app.movie.visible,"movie ends on the WIN2 screen")
 	await snap("winner")
 	key(KEY_ENTER)
 	await step(0)
@@ -374,6 +409,7 @@ func run(scene):
 	app.set_physics_process(false)
 	var m=app.sim
 	check(app.muted and not app.score.playing,"silent startup")
+	await check_startup()
 	await check_title()
 	if OS.get_cmdline_user_args().has("--test-audio-toggle"):
 		key(KEY_M)
