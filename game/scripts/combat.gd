@@ -282,7 +282,32 @@ func follow(u:Sim.Unit):
 		goal_cells[u]=cell
 	elif sim.route([u],v.pos): goal_cells[u]=cell
 
+func send_home(u:Sim.Unit):
+	targets.erase(u)
+	pursuit.erase(u)
+	goal_cells.erase(u)
+	u.computer_pilot=true
+	u.home_pending=u.moving
+	if u.moving:
+		if u.course.size()>1: u.course.resize(1)
+		return
+	u.course.clear()
+	if not u.pos.is_equal_approx(u.home): sim.pursue(u,u.home)
+
+# CD 0xCDB2: one return order per recharge from rank IV onward.
+func check_retreat(u:Sim.Unit):
+	if u.home_pending and not u.moving: send_home(u)
+	if u.readiness==Sim.State.READY:
+		u.retreat_issued=false
+	elif not u.retreat_issued and u.level>=4 and u.kind not in [2,6,14,21]:
+		u.retreat_issued=true
+		send_home(u)
+
 func respond(u:Sim.Unit):
+	# 0x160AE sends the flagship itself back, without calling neighbours.
+	if sim.sector_id and u.owner>1 and u.kind==6 and u.alive:
+		send_home(u)
+		return
 	# 0x16102: request a fresh scan without resetting a burst or hangar.
 	if u.owner==0 or not can_pursue(u) or not u.alive or u.step_size<=0: return
 	if targets.erase(u):
@@ -585,7 +610,7 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 			sim.contact(source,v,PackedInt32Array(),origin)
 			if model in [1,7,11,17,116]: continue
 		if v.alive:
-			if source and v.owner==previous: respond(v)
+			if (source or v.kind==6) and v.owner==previous: respond(v)
 			sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 		contacts+=1
 
@@ -733,6 +758,8 @@ func update():
 	advance_effects()
 	for u in sim.units:
 		if not u.alive: continue
+		if sim.sector_id and u.owner>1 and u.kind<44 and u.step_size>0:
+			check_retreat(u)
 		if u.armed_flagship:
 			follow(u)
 			continue

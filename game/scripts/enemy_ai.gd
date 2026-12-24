@@ -33,6 +33,35 @@ func step(sim:Sim):
 				direct(sim,u,buildings)
 		execute(sim,owner,buildings,side,plan.orders[side.pc])
 
+# CD 0xDAB7: a ready computer flagship tries one site by the first
+# player hull in range. The six successful builds are a lifetime limit.
+func defend(sim:Sim):
+	for index in sim.units.size():
+		var flagship:=sim.units[index]
+		if flagship.kind!=6 or flagship.owner<2 or not flagship.alive: continue
+		if flagship.readiness<Sim.State.READY or flagship.towers_built>=6: continue
+		var origin:=anchor(flagship)
+		for v in sim.units:
+			if v.owner!=0 or not v.alive or v.kind==Sim.PACK: continue
+			var delta:=(anchor(v)-origin).abs()
+			var distance:=maxf(delta.x,delta.y)
+			if distance==0 or distance>=300: continue
+			var cell:=Vector2i((anchor(v)/Sim.CELL).floor())
+			cell+=Vector2i(sim.rng.randi()%5,sim.rng.randi()%5)
+			build_tower(sim,flagship,cell,sim.rng.randi()%4)
+			break
+
+func build_tower(sim:Sim,flagship:Sim.Unit,cell:Vector2i,race:int):
+	var point:=sim.nav.get_point_position(cell) if sim.nav.is_in_boundsv(cell) else Vector2.INF
+	if point==Vector2.INF or sim.nav.is_point_solid(cell): return
+	if sim.occupied(Rect2(point-Sim.SHIP/2,Sim.SHIP)): return
+	var tower:=sim.produce(50+race,flagship.owner,point,Sim.Research.PANEL[58+race][9])
+	sim.update_routes(tower)
+	flagship.towers_built+=1
+	flagship.readiness=-250
+	# 0xDBE4 spends the shared meter without an affordability check.
+	if sides.has(flagship.owner): spend(sim,sides[flagship.owner],race*16+9)
+
 func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 	var op:=int(row[0])
 	var race:=int(row[1])

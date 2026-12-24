@@ -100,6 +100,10 @@ class Unit extends "res://scripts/ship_state.gd":
 
 	var objective:=false
 	var sector_row:=-1
+	var home:=Vector2.ZERO
+	var retreat_issued:=false
+	var home_pending:=false
+	var towers_built:=0
 	var rally:=Vector2i.ZERO
 	var refresh_order:=false
 	var computer_pilot:=false
@@ -322,6 +326,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 		var u := spawn(kind, int(o.owner), Vector2(o.x,o.y)*CELL, model_name(kind) if sector_id else o.name, o.raw)
 		# DOS anchors the left edge at the column and the bottom at row*24+23.
 		u.pos += Vector2(u.frame.size.x*0.5,23-u.frame.size.y*0.5)
+		u.home=u.pos
 		# CD 0x3912F: flagged hostiles except the third faction's Switchers.
 		u.objective=sector_id!=0 and u.campaign_tag<-1 and u.owner>1 and not (kind==35 and u.owner==3)
 		if u.kind==6 and u.owner==0:
@@ -521,6 +526,9 @@ func produce(kind:int,owner:int,pos:Vector2,label:String) -> Unit:
 func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[],rank:=1) -> Unit:
 	var u := Unit.new()
 	u.pos = pos
+	u.home=pos
+	# 0x28E41 stores the zero-based rank alongside the custom CAMP stats.
+	if sector_id and not record.is_empty(): rank=int(record[37])+1
 	u.configure(kind,owner,ship_stats[kind],record,rank)
 	u.title = NAMES.get(kind,label.replace("_"," "))
 	var sprite:Array = data.sprites[str(kind)]
@@ -1299,6 +1307,8 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	if victim.alive and victim.owner==previous: return
 	battle.forget(victim)
 	if victim.campaign_tag>0: victim.campaign_tag=-1
+	victim.retreat_issued=false
+	victim.home_pending=false
 	victim.computer_pilot=false
 	victim.course.clear()
 	victim.moving=false
@@ -1368,6 +1378,7 @@ func step_mission():
 		enemy_ai.step(self)
 	charge()
 	step_units()
+	if sector_id: enemy_ai.defend(self)
 	update_exploration()
 	if battle:
 		battle.update()

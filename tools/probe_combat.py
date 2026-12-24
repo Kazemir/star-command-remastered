@@ -469,6 +469,81 @@ for wait in (13,14,15,78,79,80,98,99):
 put(world+8,saved_view)
 print("CD routes: four footprints, diagonal line and step, detours and retry thresholds OK")
 
+# Probe retreat and defensive construction with a fresh occupancy grid.
+saved_records=bytes(cpu.mem_read(world,stack-world+256))
+saved_draw=draw
+saved_cpu=cpu.context_save()
+# CAMP fields 36..40, including the zero-based rank.
+old_head=get(0x13d98)
+numbers=iter([10,3,-4,40,41])
+run(0x28b5d,0x28b99,esi=world)
+put(0x13d98,ship)
+run(0x28e34,0x28e80)
+assert get(ship+0x18c)==3
+put(0x13d98,old_head)
+put(world+0x1c,players)
+put(world+8,nav_view)
+cpu.mem_write(nav_view+0x30708,bytes(19200))
+for owner,role in enumerate([2,2,1,1]):
+    cpu.mem_write(players+0xc86+29*owner,bytes([role]))
+for obj in (ship,target,second):
+    cpu.mem_write(obj,bytes(0x230))
+put(world,ship)
+put(ship+0xc,2,1,6)
+put(ship+0x226,target)
+put(world+0x7f56+2*52,ship)
+put(ship+0x24,100,200)
+put(target+0xc,0,0,33)
+put(target+0x24,400,200)
+put(target+0x2c,20,20)
+put(ship+0x7c,10)
+run(0xdab7,0xdbf0,esi=ship,edi=world)
+put(target+0x24,399)
+put(ship+0x7c,9)
+run(0xdab7,0xdbf0,esi=ship,edi=world)
+put(ship+0x7c,10)
+for index,draw in enumerate((2,3,4,6,7,8),1):
+    put(stack,0x320000)
+    run(0xdab7,0xdbd3,esi=ship,edi=world)
+    assert (cpu.reg_read(x.UC_X86_REG_EBX),cpu.reg_read(x.UC_X86_REG_ECX),get(stack-8),get(ship+0x1f4))==(50+draw%4,20+draw%5,20+draw%5,index)
+    run(0xdbd8,0xdbf0,esi=ship,edi=world,ebp=draw%4)
+    assert get(ship+0x7c)==-250
+    put(ship+0x7c,10)
+run(0xdab7,0xdbf0,esi=ship,edi=world)
+for kind,rank in [(33,2),(33,3),(33,6),(2,3),(6,3),(14,3),(21,3)]:
+    put(ship+0xc,2,0,kind)
+    put(ship+0xec,12,14)
+    put(ship+0x7c,9)
+    put(ship+0x18c,rank)
+    put(ship,target,target)
+    put(ship+0x208,0)
+    run(0xcdb2,0xce86,esi=ship,edi=world)
+    assert get(ship+0x208)==int(kind==33 and rank>=3)
+    if get(ship+0x208):
+        assert (get(ship+0x34),get(ship+0x38),get(ship))==(12,14,0)
+    put(ship+0x7c,10)
+    run(0xcdb2,0xce86,esi=ship,edi=world)
+    assert get(ship+0x208)==0
+# A base hit does not change the following guard's orders.
+put(ship+0xc,2,8,70)
+put(ship+0x226,second)
+put(second+0xc,2,0,33)
+put(second+0x34,42,45)
+before=cpu.mem_read(second,0x230)
+put(impact+4,target)
+run(0x16076,0x16186,edi=world,esi=ship,ebp=impact)
+assert cpu.mem_read(second,0x230)==before
+put(ship+0xc,2,1,6)
+put(impact+4,0)
+put(ship+0x34,20,20)
+run(0x16076,0x16186,edi=world,esi=ship,ebp=impact)
+assert (get(ship+0x34),get(ship+0x38))==(12,14)
+put(impact+4,target)
+cpu.mem_write(world,saved_records)
+draw=saved_draw
+cpu.context_restore(saved_cpu)
+print("CD defence: return orders, tower placement, cooldown and lifetime limit OK")
+
 # Stub only the map occupancy query. Record the full clockwise search on failure.
 cells=[]
 def probe_cell(machine,addr,size,_):

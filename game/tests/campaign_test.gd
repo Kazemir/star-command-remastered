@@ -93,7 +93,8 @@ func test_campaign_specialists():
 			var rounds:Array=sim.battle.shots
 			check(rounds.size()==1 and rounds[0].fixed and rounds[0].model==ship.stats[11] and rounds[0].speed==29 and ship.readiness==ship.stats[8],"CAMP%d alien gun uses field weapon"%sector)
 			for i in 6: sim.battle.fly()
-			check(target.hp[0]<initial_shield and ship.xp==1,"alien gun hits in %d"%sector)
+			check(target.hp[0]<initial_shield,"alien gun hits in %d"%sector)
+			check(ship.level==Sim.State.MAX_LEVEL and ship.xp==0,"max rank Switcher in %d"%sector)
 	check(count==15,"all armed campaign Switchers")
 	var field:=Sim.new(32)
 	field.units.clear()
@@ -269,7 +270,75 @@ func test_enemy_ai():
 	check(split.battle.repairs.size()==1 and split.battle.repairs[0].source.kind==67 and split.enemy_ai.sides[3].charge<15,"independent torpedo order")
 	check(Sim.new(32).enemy_ai.sides.is_empty(),"no reinforcements from unreachable CAMP32 data")
 
+func test_defence():
+	var sim:=Sim.new(37)
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	sim.rng.seed=1234
+	var flagship:=sim.spawn(6,2,Vector2(503,480),"")
+	var scout:=sim.spawn(33,0,Vector2(803,480),"")
+	flagship.readiness=Sim.State.READY
+	sim.enemy_ai.defend(sim)
+	check(sim.units.size()==2,"no defence at 300 pixels")
+	scout.pos.x-=1
+	sim.enemy_ai.build_tower(sim,flagship,Vector2i(20,20),0)
+	check(flagship.towers_built==0 and flagship.readiness==10,"occupied site costs no defence charge")
+	for i in 6:
+		for attempt in 30:
+			sim.enemy_ai.defend(sim)
+			if sim.units.size()>2: break
+		if sim.units.size()!=3:
+			check(false,"flagship builds tower %d"%(i+1))
+			return
+		var tower:=sim.units.back() as Sim.Unit
+		check(tower.kind in [50,51,52,53] and tower.owner==2 and flagship.readiness==-250 and flagship.towers_built==i+1,"defensive tower %d"%(i+1))
+		sim.units.erase(tower)
+		sim.rebuild_paths()
+		for tick in 259: sim.step_units()
+		sim.enemy_ai.defend(sim)
+		check(sim.units.size()==2 and flagship.readiness==9,"defence waits 260 ticks")
+		sim.step_units()
+	var home:=flagship.pos
+	flagship.pos.x+=120
+	sim.battle.respond(flagship)
+	check(not flagship.course.is_empty() and flagship.course[-1]==home,"hit flagship returns home")
+	var state:=Campaign.hull(flagship)
+	sim.units.erase(flagship)
+	flagship=Campaign.restore_unit(sim,state)
+	for tick in 30: sim.enemy_ai.defend(sim)
+	check(flagship.home_pending and flagship.home==home and flagship.towers_built==6 and sim.units.size()==2,"lost towers still count after sector restore")
+	sim.units.clear()
+	var guard:=sim.spawn(33,2,Vector2(503,480),"",[],3)
+	guard.pos.x+=120
+	guard.readiness=9
+	sim.battle.check_retreat(guard)
+	check(guard.course.is_empty(),"rank III holds position")
+	guard.level=4
+	sim.battle.check_retreat(guard)
+	check(not guard.course.is_empty() and guard.course[-1]==guard.home,"rank IV retreats on recharge")
+	for tick in 100: sim.step_units()
+	check(guard.pos==guard.home,"guard reaches home")
+	guard.pos.x+=120
+	guard.readiness=8
+	sim.battle.check_retreat(guard)
+	check(guard.course.is_empty(),"no duplicate return during recharge")
+	guard.readiness=10
+	sim.battle.check_retreat(guard)
+	check(not guard.retreat_issued,"ready guard can retreat again")
+	var base:=sim.spawn(70,2,guard.pos+Vector2.RIGHT*120,"")
+	var reach:float=guard.stats[10]+sim.battle.radius(scout)+400
+	scout.pos=guard.pos+Vector2.RIGHT*reach
+	sim.units.append(scout)
+	sim.battle.respond(base)
+	sim.battle.acquire(guard)
+	check(not sim.battle.pursuit.has(guard) and not sim.battle.rescan.has(guard),"base hit gives no remote pursuit order")
+	scout.pos.x-=1
+	sim.battle.acquire(guard)
+	check(sim.battle.pursuit.get(guard)==scout,"guard finds intruder inside its own pursuit radius")
+
 func _init():
+	test_defence()
 	test_campaign_specialists()
 	test_computer_repair()
 	test_campaign_orders()

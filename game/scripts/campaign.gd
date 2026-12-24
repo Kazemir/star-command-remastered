@@ -38,11 +38,17 @@ func begin() -> Sim:
 
 static func hull(u:Sim.Unit) -> Dictionary:
 	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"rally":u.rally,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
+		"home":u.home,"towers_built":u.towers_built,"retreat_issued":u.retreat_issued,
+		"home_pending":u.home_pending or (u.owner>1 and not u.course.is_empty() and u.course[-1]==u.home),
 		"maximum":u.maximum.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
 		"heading":u.heading,"readiness":u.readiness,"payload":hull(u.payload) if u.payload else {}}
 
 static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 	u.objective=state.objective
+	u.home=state.get("home",u.pos)
+	u.towers_built=state.get("towers_built",0)
+	u.retreat_issued=state.get("retreat_issued",false)
+	u.home_pending=state.get("home_pending",false)
 	if state.has("campaign_tag"):
 		u.campaign_tag=state.campaign_tag
 		u.rally=state.get("rally",Vector2i.ZERO)
