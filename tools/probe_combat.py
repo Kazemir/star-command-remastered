@@ -1336,7 +1336,7 @@ for race,kind in enumerate((7,18,29,40,56)):
             run(0x8dd6,0x8afd,esi=ship,ebp=world)
         # Both halves use the same frame before the state update.
         assert frames==[0,0,0,0]+[1,1,0,0]*9,(kind,frames)
-    model=60+4*race if kind!=56 else 88
+    model=60+race if kind!=56 else 88  # first owner, four different hulls
     last=15 if kind!=56 else 7
     put(deck+0x20+model*64,*range(last+1))
     cpu.mem_write(impact,bytes(64))
@@ -1354,24 +1354,87 @@ for race,kind in enumerate((7,18,29,40,56)):
         run(0x1f548,0x1de0a,eax=deck,edx=2)
     assert frames[-6:]==[last-n for n in (1,2,3,2,1,0)]
     put(ship,target)
-    created.clear()
-    for tick in range(last):
-        run(0x1f548,0x1de0a,eax=deck,edx=2)
-    assert frames[-last:]==list(reversed(range(last))) and len(created)==1
-    assert get(impact+0x2c)==1 and get(created[0]+0x3c)==4
-    # A fighter landing within five pixels creates a fresh effect with
-    # the original deck model, ship reference and anchor.
+    # The pad timer is independent of Tech and the shared readiness.
+    put(ship+0x14,kind)
+    put(ship+0x10,5 if kind==56 else 2)
+    for tech in (10,5,0):
+        put(ship+0x64,tech,10)
+        put(ship+0x7c,-150)
+        put(impact+0x20,last)
+        put(impact+0x2c,0,0)
+        created.clear()
+        for tick in range(150+last):
+            assert not created
+            run(0x1f548,0x1de0a,eax=deck,edx=2)
+        assert frames[-last:]==list(reversed(range(last))) and len(created)==1
+        assert get(impact+0x2c)==1 and get(created[0]+0x3c)==4
     f=created[0]
-    put(f,0)
     assert (get(f+0x28),get(f+0x2c))==(dx,dy)
-    put(f+0x28,dx+5,dy)
+    launched=bytes(cpu.mem_read(f,0x8c))
+    # Fire at (112,188) with spread 10 and controlled draw 2.
+    put(ship+0x184,10)
+    put(ship+0x1e4,rows[kind*7][11])
+    put(target+0x10,0)
+    put(target+0x24,100,200)
+    put(f+0x28,52,188,112,188)
+    put(f+0x40,4)
+    draw=2
+    run(0x1e371,0x1e3c1,esi=f,edi=deck)
+    assert len(created)==(3 if kind==7 else 2)
+    assert get(f+0x10)==[14,2,9,9,9][race]
+    for shot in created[1:]:
+        assert (get(shot),get(shot+4),get(shot+0x30),get(shot+0x34))==(0,ship,109,185)
+        assert get(shot+0x20)==int(kind in (7,40))
+    # Keep the generated shot and normalize damage to one shield point.
+    a=created[1]
+    put(a+0x28,112,188)
+    saved_ship=bytes(cpu.mem_read(ship,0x230))
+    cpu.mem_write(ship,initial)
+    put(ship+0xc,1,5 if kind==56 else 2,kind)
+    put(ship+0x188,0,0)
+    cpu.mem_write(target,initial)
+    put(target+0xc,2)
+    put(target+0x24,100,200)
+    put(world,target)
+    put(target+0x226,0)
+    draw=0
+    for hp in (30,1):
+        put(target+0x4c,hp)
+        run(0x15c27,0x163bf,edi=world,ebp=a)
+        assert get(target+0x4c)==hp-1
+        assert get(ship+0x188)==(0 if kind==56 else (1 if hp==30 else 2))
+    cpu.mem_write(ship,saved_ship)
     put(deck+0x14,0x260000)
     put(0x260004,impact)
+    # 0xC953 returns zero for exact coincidence and for the upper limit.
+    cpu.ctl_remove_cache(0x1e15c,0x1e3d3)
+    for distance in (0,5,6,29,30):
+        cpu.mem_write(f,launched)
+        put(f,0)
+        put(f+0x28,dx+distance,dy)
+        pickups.clear()
+        run(0x1e199,0x1e286,eax=deck,edi=deck,esi=f)
+        assert get(f+0x38)==(1 if 0<distance<30 else 2)
+        assert pickups==([model] if 0<distance<6 else [])
+    # Track the original berth on a moving hull after target loss.
+    cpu.mem_write(f,launched)
     pickups.clear()
-    run(0x1e199,0x1e286,eax=deck,edi=deck,esi=f)
+    put(f,0)
+    put(f+0x28,dx+144,dy-40)
+    for tick in range(1,151):
+        if kind!=56: put(ship+0x24,tick,tick//2)
+        draw=tick%5
+        put(stack,0x320000)
+        run(0x1e15c,0x320000,eax=deck,edx=f)
+        if kind!=56 and tick in (15,30,45):
+            expected={15:(164,-46,10,3,2),30:(144,10,12,9,2),45:(48,22,13,13,1)}
+            assert (get(f+0x28)-dx,get(f+0x2c)-dy,get(f+0x3c),get(f+0x44),get(f+0x38))==expected[tick]
+        if get(f+0x78): break
+    put(ship+0x24,0,0)
+    assert kind==56 or tick==46
     assert pickups==[model] and get(f+0x78)==1,(model,pickups)
     assert (get(impact+4),get(impact+0x18),get(impact+0x1c))==(ship,dx,dy)
-print("CD carriers: mirrored hulls, parked frames, abort, takeoff and return OK")
+print("CD carriers: deck, Tech, attack point, XP and return to moving hull OK")
 
 # Campaign: run the CD class loader, Control decision, loot/sound dispatch and
 # explosion routines for the actual marked records. Intercept allocations only.

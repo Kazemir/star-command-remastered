@@ -346,6 +346,14 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 		if heat[u]>50: cooling[u]=true
 	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind])
 
+func aim_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
+	if u.kind==66: return v.pos
+	# Fighter dispatch uses +0x184 for both axes, including curved shots.
+	var width:=u.stats[5] if u.kind in Sim.PADS else u.stats[4]
+	var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
+	var dx:=int(sim.rng.randi()%width)-(width>>1)
+	return v.pos+Vector2(dx,dy)
+
 func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	var s:=Shot.new()
 	s.source=u
@@ -354,11 +362,7 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	s.model=u.stats[11]
 	s.speed=speed
 	s.pos=origin
-	s.endpoint=v.pos
-	if u.kind!=66:
-		var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
-		var dx:=int(sim.rng.randi()%u.stats[4])-(u.stats[4]>>1)
-		s.endpoint+=Vector2(dx,dy)
+	s.endpoint=aim_point(u,v)
 	if u.kind in [26,27,52]:
 		var y:=int(sim.rng.randi()%25)-12
 		s.pos+=Vector2(int(sim.rng.randi()%25)-12,y)
@@ -454,7 +458,8 @@ func sortie(u:Sim.Unit,v:Sim.Unit):
 		if pad.away:
 			pad.deck_frame=-1
 			continue
-		if not v or pad.ticks<u.stats[8] or u.hp[Sim.State.System.TECH]==0:
+		# 0x1FD76 / 0x1FA29 check target and pad timer only.
+		if not v or pad.ticks<u.stats[8]:
 			pad.ticks=mini(u.stats[8],pad.ticks+1)
 			pad.frame=mini(pad.last,pad.frame+1)
 		else:
@@ -486,7 +491,8 @@ func fighter_volley(f:Fighter):
 		for offset in ([4,-4] if kind==7 else [4]):
 			var s:=Shot.new()
 			s.source=f.source
-			s.target=f.target
+			# The CD supplies a point and a null tracking target.
+			s.endpoint=aim_point(f.source,f.target)
 			s.pos=f.pos
 			s.speed=3
 			s.primary=f.primary
@@ -516,7 +522,7 @@ func fly_fighters():
 		var delta:Vector2=(destination-f.pos).abs()
 		var distance:=maxf(delta.x,delta.y)
 		# 0x1E199: track the moving pad and brake inside 30 pixels.
-		if returning and distance<6:
+		if returning and distance>0 and distance<6:
 			f.pad.away=false
 			f.pad.ticks=0
 			f.pad.frame=0
@@ -527,7 +533,7 @@ func fly_fighters():
 		if returning:
 			primary_period=3
 			secondary_period=3
-			if distance<30:
+			if distance>0 and distance<30:
 				f.speed=1
 				f.primary=goal
 				secondary_period=1
@@ -535,10 +541,11 @@ func fly_fighters():
 		f.secondary=steer(f.secondary,f.primary,secondary_period)
 		f.direction=step_vector(f.primary)
 		f.pos+=(f.direction+step_vector(f.secondary))*f.speed
-		f.cooldown=maxi(0,f.cooldown-1)
 		delta=(f.pos-destination).abs()
-		if not returning and maxf(delta.x,delta.y)<100 and f.primary==goal and f.cooldown==0:
+		if not returning and delta!=Vector2.ZERO and maxf(delta.x,delta.y)<100 and f.primary==goal and f.cooldown==0:
 			fighter_volley(f)
+		# 0x1E3AF decrements even on the firing tick.
+		f.cooldown=maxi(0,f.cooldown-1)
 		active.append(f)
 	fighters=active
 
@@ -845,7 +852,7 @@ func steer(n:int,goal:int,period:int,source:RandomNumberGenerator=null) -> int:
 
 # Guided mode 1, 0x1E8BD. Both headings contribute to the displacement.
 func guide(s:Shot) -> bool:
-	return guide_to(s,s.target.pos,null,s.turn_period)
+	return guide_to(s,s.target.pos if s.target else s.endpoint,null,s.turn_period)
 
 func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null,secondary_period:=4) -> bool:
 	var delta:=(destination-s.pos).abs()
@@ -864,7 +871,7 @@ func fly():
 	for s in shots:
 		s.ticks+=1
 		if s.ticks>6*Sim.STEP_HZ or not s.source.alive: continue
-		if not s.fixed and not hostile(s.source,s.target): continue
+		if not s.fixed and s.target and not hostile(s.source,s.target): continue
 		if s.durability<=0: continue
 		if s.fixed:
 			if s.remaining>0:

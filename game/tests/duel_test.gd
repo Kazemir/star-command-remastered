@@ -11,6 +11,86 @@ class FlightProbe extends Duel.Combat:
 	var draw:=0
 	func turn_draw() -> int: return draw
 
+func test_carrier_flight():
+	for kind in [7,18,29,40,56]:
+		var d:=Duel.new()
+		var sim:=d.sim
+		sim.units.clear()
+		var probe:=FlightProbe.new(sim)
+		var parent:=sim.spawn(kind,0,Vector2(503,480),"")
+		var enemy:=sim.spawn(33,2,parent.pos+Vector2.RIGHT*300,"")
+		parent.maximum[2]=10
+		for tech in [10,5,0]:
+			parent.hp[2]=tech
+			parent.readiness=-150
+			probe.fighters.clear()
+			for pad in parent.pads:
+				pad.away=false
+				pad.frame=0
+				pad.ticks=0
+			for i in 150+parent.pads[0].last-1: probe.sortie(parent,enemy)
+			var waiting:=probe.fighters.is_empty()
+			probe.sortie(parent,enemy)
+			check(waiting and probe.fighters.size()==parent.pads.size(),"launch %d at Tech %d"%[kind,tech])
+		if probe.fighters.is_empty(): continue
+		var f:=probe.fighters[0]
+		probe.fighters.resize(1)
+		var origin:=parent.pos
+		var berth:=origin+f.pad.offset
+		sim.units.erase(enemy)
+		var bounds_ok:=true
+		for distance in [0,5,6,29,30]:
+			f.pad.away=true
+			f.pos=berth+Vector2.RIGHT*distance
+			f.speed=2
+			probe.fly_fighters()
+			bounds_ok=bounds_ok and (f.pad.away==(distance!=5))
+			if f.pad.away: bounds_ok=bounds_ok and f.speed==(1 if distance in [6,29] else 2)
+			else: probe.fighters.append(f)
+		check(bounds_ok,"CD landing boundaries %d"%kind)
+		f.pos=berth+Vector2(144,-40)
+		f.primary=4
+		f.secondary=4 if kind==56 else 13
+		f.speed=2
+		var trace:=[]
+		var landed:=0
+		for tick in range(1,151):
+			if kind!=56: parent.pos=origin+Vector2(tick,tick>>1)
+			probe.draw=tick%5
+			probe.fly_fighters()
+			if tick in [15,30,45]: trace.append([f.pos-berth,f.primary,f.secondary,f.speed])
+			if probe.fighters.is_empty():
+				landed=tick
+				break
+		if kind!=56:
+			check(landed==46 and trace==[[Vector2(164,-46),10,3,2],[Vector2(144,10),12,9,2],[Vector2(48,22),13,13,1]],"CD moving deck %d %d %s"%[kind,landed,trace])
+		else: check(landed>0,"Omni returns to its station")
+
+		# Move the target away and put a different hull at the original aim.
+		sim.units.append(enemy)
+		parent.stats[5]=1
+		parent.stats[12]=1
+		parent.stats[13]=1
+		f.ammo=5
+		f.primary=4
+		f.pos=enemy.pos-Vector2(60,0)
+		var point:=enemy.pos
+		var other:=sim.spawn(33,2,point,"")
+		for hp in [30,1]:
+			other.hp[0]=hp
+			enemy.pos=point
+			probe.fighter_volley(f)
+			var shot:=probe.shots[0]
+			check(shot.endpoint==point and shot.source==parent and (shot.fixed or shot.target==null),"fighter records attack point %d"%kind)
+			probe.shots.resize(1)
+			enemy.pos+=Vector2(0,200)
+			for tick in 100:
+				probe.draw=tick%5
+				probe.fly()
+				if probe.shots.is_empty(): break
+			var credit:=0 if kind==56 else (1 if hp==30 else 2)
+			check(other.hp[0]==hp-1 and parent.xp==credit,"carrier credit %d for hit at %d HP"%[kind,hp])
+
 func test_guidance():
 	var d:=Duel.new()
 	var probe:=FlightProbe.new(d.sim)
@@ -172,6 +252,7 @@ func test_targets():
 	check(chase.ended,"mobile round completes")
 
 func _initialize():
+	test_carrier_flight()
 	test_targets()
 	test_guidance()
 	test_charges()

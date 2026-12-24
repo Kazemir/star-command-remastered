@@ -804,7 +804,11 @@ func test_defenders():
 			battle.fly_fighters()
 			check(fighter.ammo==9 and battle.shots[0].speed==12,"Omni uses its own ammunition")
 		scout.hp[0]=0
-		for tick in 120: battle.fly_fighters()
+		# Two wingmen lose the target exactly over their berths. CD 0xC953
+		# excludes zero distance, so they fly out before coming back.
+		for tick in 150:
+			battle.fly_fighters()
+			if battle.fighters.is_empty(): break
 		check(battle.fighters.is_empty() and parent.pads.all(func(p): return not p.away),"fighter docks after recall or target loss")
 		scout.hp[0]=scout.maximum[0]
 
