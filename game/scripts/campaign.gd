@@ -94,8 +94,9 @@ static func field_state(sim:Sim) -> Dictionary:
 	for p in sim.resources:
 		var item:=sim.resources[p]
 		deposits.append([p,item.code,item.quantity,sim.resource_frame(item)])
-	for craft in sim.shuttles:
-		if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
+	for u in sim.units:
+		for craft in u.shuttles:
+			if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
 	return {"enemy":sim.enemy_ai.sides.duplicate(true),"units":units,"resources":deposits,"fog":sim.discoveries.duplicate()}
 
 # CD 0x36FC2, 0x37493, 0x37976 and 0x37E18 retain the perpendicular

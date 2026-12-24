@@ -337,7 +337,73 @@ func test_defence():
 	sim.battle.acquire(guard)
 	check(sim.battle.pursuit.get(guard)==scout,"guard finds intruder inside its own pursuit radius")
 
+func test_enemy_harvest():
+	# CAMP48 has no production script. Its lone enemy flagship must still fly.
+	var sim:=Sim.new(48,Vector2i(-1,-1),48)
+	var flagship:Sim.Unit
+	for u in sim.units:
+		if u.kind==6 and u.owner==3: flagship=u
+	sim.time=5000.0/Sim.STEP_HZ
+	sim.enemy_ai.seek_resource(sim,flagship,0)
+	check(flagship.course.is_empty(),"no long flight at tick 5000")
+	sim.time=5001.0/Sim.STEP_HZ
+	sim.enemy_ai.seek_resource(sim,flagship,1)
+	check(flagship.course.is_empty(),"idle flagship waits for the random draw")
+	sim.enemy_ai.seek_resource(sim,flagship,200)
+	check(not flagship.course.is_empty(),"CAMP48 computer sets course for a deposit")
+	var count:=sim.resources.size()
+	var before:=sim.stock.duplicate()
+	for tick in 1800:
+		sim.step_units()
+		sim.harvest(flagship)
+		if sim.resources.size()<count and flagship.shuttles.is_empty(): break
+	check(flagship.pos!=flagship.home and sim.resources.size()<count and flagship.shuttles.is_empty(),"CAMP48 flies out and brings back cargo")
+	check(sim.stock==before and sim.shuttles.is_empty() and sim.bay_frame==0,"enemy delivery leaves player and HUD alone")
+
+	# CAMP58 starts with loose material inside the first enemy's launch radius.
+	sim=Sim.new(58,Vector2i(-1,-1),58)
+	for u in sim.units:
+		if u.kind==6 and u.owner==2: flagship=u
+	flagship.readiness=10
+	for tick in 8: sim.mine()
+	check(flagship.shuttles.size()==1 and flagship.readiness==-150,"CAMP58 launches locally on frame seven")
+	for tick in 150:
+		sim.mine()
+		if not flagship.shuttles.is_empty() and flagship.shuttles[0].cargo: break
+	var field:=Campaign.field_state(sim)
+	check(field.resources.size()==sim.resources.size()+1,"sector snapshot preserves enemy cargo in flight")
+	for tick in 150: sim.mine()
+	check(flagship.shuttles.is_empty() and Campaign.field_state(sim).resources.size()==field.resources.size()-1,"delivered enemy cargo stays off the map")
+
+	# Match the home and pickup coordinates in the CD probe. The first
+	# pickup is closer to the current ship but both are equally far from home.
+	sim.units.assign([sim.mother,flagship])
+	sim.resources.clear()
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	flagship.home=Vector2(263,240)
+	flagship.pos=Vector2(383,264)
+	sim.time=5001.0/Sim.STEP_HZ
+	sim.add_deposit(Vector2(394,254),106,2,0)
+	sim.add_deposit(Vector2(154,204),106,3,0)
+	sim.enemy_ai.seek_resource(sim,flagship,0)
+	check(not flagship.course.is_empty() and flagship.course[-1]==Vector2(143,192),"equal home distances favour the last pickup")
+
+	# Both bays can dispatch, but the first craft to arrive takes the item.
+	sim.resources.clear()
+	sim.mother.pos=Vector2(527,264)
+	sim.add_deposit(Vector2(419,264),106,2,0)
+	for u in sim.units:
+		u.readiness=10
+		u.bay_frame=7
+		sim.try_launch(u)
+	check(sim.shuttles.size()==1 and flagship.shuttles.size()==1,"both sides can launch toward one deposit")
+	before=sim.stock.duplicate()
+	for tick in 150: sim.mine()
+	check(sim.stock==before and sim.resources.is_empty() and sim.shuttles.is_empty() and flagship.shuttles.is_empty(),"enemy wins the short flight without a duplicate pickup")
+
 func _init():
+	test_enemy_harvest()
 	test_defence()
 	test_campaign_specialists()
 	test_computer_repair()

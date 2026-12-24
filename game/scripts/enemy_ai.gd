@@ -33,12 +33,35 @@ func step(sim:Sim):
 				direct(sim,u,buildings)
 		execute(sim,owner,buildings,side,plan.orders[side.pc])
 
+# 0xD958..0xDAB7. The CD clock wraps from 60001 to 10 (0x21E24).
+func seek_resource(sim:Sim,flagship:Sim.Unit,draw:int):
+	if draw%200!=0: return
+	var tick:=roundi(sim.time*Sim.STEP_HZ)
+	if tick>60001: tick=10+(tick-10)%59992
+	if tick<=5000 or tick>=55000: return
+	var nearest:=Vector2.INF
+	var best:=10000.0
+	for point:Vector2 in sim.resources:
+		# A pickup is stored by its centre in Godot, by its lower left on CD.
+		var pickup:=point+Vector2(-11,11)
+		var delta:=(pickup-flagship.home).abs()
+		var distance:=maxf(delta.x,delta.y)
+		if distance>0 and distance<=best:
+			best=distance
+			nearest=pickup
+	if nearest==Vector2.INF: return
+	var cell:=Vector2i((nearest-sim.nav.offset)/Sim.CELL)
+	flagship.computer_pilot=true
+	sim.pursue(flagship,Vector2(cell)*Sim.CELL+sim.nav.offset)
+
 # CD 0xDAB7: a ready computer flagship tries one site by the first
 # player hull in range. The six successful builds are a lifetime limit.
 func defend(sim:Sim):
 	for index in sim.units.size():
 		var flagship:=sim.units[index]
 		if flagship.kind!=6 or flagship.owner<2 or not flagship.alive: continue
+		if not flagship.moving and flagship.course.is_empty():
+			seek_resource(sim,flagship,sim.rng.randi())
 		if flagship.readiness<Sim.State.READY or flagship.towers_built>=6: continue
 		var origin:=anchor(flagship)
 		for v in sim.units:

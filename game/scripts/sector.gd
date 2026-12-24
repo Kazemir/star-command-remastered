@@ -205,7 +205,7 @@ func art(u:Sim.Unit) -> Rect2:
 			var frame:=u.hull_frame
 			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
 		6:
-			region.position.x = region.size.x*sim.bay_frame
+			region.position.x = region.size.x*u.bay_frame
 		_ when u.kind<44 and not u.is_flagship:
 			region.position.y+=u.owner*region.size.y
 			var frame := roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
@@ -318,7 +318,8 @@ func _draw():
 			var tint:=Color("65ffe1") if u.owner==0 else Color("ff856f")
 			draw_rect(bar,Color("ffc071") if u.kind==Sim.PACK else tint)
 	if sim.battle: sim.battle.draw_effects(self,effects,Vector2.ZERO,1.0)
-	for craft in sim.shuttles: draw_shuttle(craft)
+	for u in sim.units:
+		for craft in u.shuttles: draw_shuttle(craft)
 	for u in sim.selected: draw_selection(u.bounds)
 	for n in range(pulses.size()-1,-1,-1):
 		var pulse: Array = pulses[n]

@@ -104,6 +104,9 @@ class Unit extends "res://scripts/ship_state.gd":
 	var retreat_issued:=false
 	var home_pending:=false
 	var towers_built:=0
+	var bay_frame:=0
+	var bay_goal:=0
+	var shuttles:Array[Shuttle]=[]
 	var rally:=Vector2i.ZERO
 	var refresh_order:=false
 	var computer_pilot:=false
@@ -216,8 +219,12 @@ var crystals: int:
 	get: return stock[103]
 const BAY_LAUNCH:=7
 const BAY_FULL:=15
-var bay_frame:=0
-var bay_goal:=0
+var bay_frame:int:
+	get: return mother.bay_frame
+	set(value): mother.bay_frame=value
+var bay_goal:int:
+	get: return mother.bay_goal
+	set(value): mother.bay_goal=value
 
 class Guided:
 	var pos:Vector2
@@ -232,7 +239,8 @@ class Shuttle extends Guided:
 	var cargo:Deposit
 	var cargo_offset:Vector2
 
-var shuttles:Array[Shuttle]=[]
+var shuttles:Array[Shuttle]:
+	get: return mother.shuttles
 
 var sector_id:=0
 var gates:Dictionary={}
@@ -1387,8 +1395,15 @@ func step_mission():
 	train()
 	if sector_id: check_gates()
 
+func pickup_in_flight(point:Vector2) -> bool:
+	for u in units:
+		if u.kind!=6: continue
+		for craft in u.shuttles:
+			if craft.sample==point: return true
+	return false
+
 func free_pickup(point:Vector2) -> Vector2:
-	while resources.has(point) or shuttles.any(func(craft:Shuttle): return craft.sample==point):
+	while resources.has(point) or pickup_in_flight(point):
 		point.x+=1
 	return point
 
@@ -1434,64 +1449,76 @@ func scatter(origin:Vector2):
 
 # CD 0x89BF: production and the shuttle share a single target (+0xB4).
 # Each simulation tick moves the current frame (+0xAC) one step toward it.
-func advance_bay():
-	bay_frame+=signi(bay_goal-bay_frame)
-	if bay_frame==bay_goal: bay_goal=0
+func advance_bay(base:Unit=null):
+	if not base: base=mother
+	base.bay_frame+=signi(base.bay_goal-base.bay_frame)
+	if base.bay_frame==base.bay_goal: base.bay_goal=0
 
 func mine():
-	advance_bay()
+	harvest(mother)
+	if sector_id:
+		for u in units:
+			if u.kind==6 and u.owner>1 and u.alive: harvest(u)
+
+func harvest(base:Unit):
+	advance_bay(base)
 	# CD 0xDBF0..0xDEB7 shares one readiness check between shuttle and missiles.
-	var armed:=mother.armed_flagship and mother.readiness>=State.READY
-	try_launch()
+	var armed:=base==mother and mother.armed_flagship and mother.readiness>=State.READY
+	try_launch(base)
 	if armed: battle.fire_flagship(mother)
-	if mother.readiness<State.READY: mother.recharge(rng.randi())
+	if base==mother and mother.readiness<State.READY: mother.recharge(rng.randi())
 	var active:Array[Shuttle]=[]
-	for craft in shuttles:
+	for craft in base.shuttles:
 		if craft.cargo:
-			var distance:=anchor_distance(craft.pos)
-			if distance>0 and distance<50: bay_goal=BAY_FULL
-			if battle.guide_to(craft,mother.pos,mineral_rng):
-				bay_goal=BAY_FULL
+			var distance:=anchor_distance(craft.pos,base)
+			if distance>0 and distance<50: base.bay_goal=BAY_FULL
+			if battle.guide_to(craft,base.pos,mineral_rng):
+				base.bay_goal=BAY_FULL
 				# CD 0x15C1F credits the size variant on delivery.
-				stock[craft.cargo.code]+=craft.cargo.quantity
-				sound.emit(4)
+				# 0x16B26 replaces the computer's five balances with 50
+				# each tick. Delivery never adds production charge.
+				if base==mother:
+					stock[craft.cargo.code]+=craft.cargo.quantity
+					sound.emit(4)
 				continue
 		elif battle.guide_to(craft,craft.sample,mineral_rng):
 			collect_nearby(craft)
 			if not craft.cargo: continue
 		active.append(craft)
-	shuttles=active
+	base.shuttles=active
 
 # CD 0xC953 compares lower-left anchors of 46x46 and 23x23 sprites.
-func anchor_distance(point:Vector2) -> float:
-	var delta:=(point-mother.pos+Vector2(12,-12)).abs()
+func anchor_distance(point:Vector2,base:Unit=null) -> float:
+	if not base: base=mother
+	var delta:=(point-base.pos+Vector2(12,-12)).abs()
 	return maxf(delta.x,delta.y)
 
 # CD 0xDBF0..0xDD45 rescans while opening and charges only at frame 7.
-func try_launch():
-	if mother.readiness<State.READY: return
-	var best:=float(mother.stats[10])
+func try_launch(base:Unit=null):
+	if not base: base=mother
+	if base.readiness<State.READY: return
+	var best:=float(base.stats[10])
 	var sample:=Vector2.INF
 	for p:Vector2 in resources:
-		var distance:=anchor_distance(p)
-		if distance>=mother.stats[10]: continue
+		var distance:=anchor_distance(p,base)
+		if distance>=base.stats[10]: continue
 		# Each eligible item requests 7. Only a new nearest item clears it.
-		bay_goal=BAY_LAUNCH
+		base.bay_goal=BAY_LAUNCH
 		if distance<=best:
-			if bay_frame==BAY_LAUNCH: bay_goal=0
+			if base.bay_frame==BAY_LAUNCH: base.bay_goal=0
 			best=distance
 			sample=p
 	if sample==Vector2.INF:
-		if bay_goal==BAY_LAUNCH: bay_goal=0
+		if base.bay_goal==BAY_LAUNCH: base.bay_goal=0
 		return
-	if bay_frame!=BAY_LAUNCH or not mother.spend_charge(): return
+	if base.bay_frame!=BAY_LAUNCH or not base.spend_charge(): return
 	var shuttle:=Shuttle.new()
 	shuttle.sample=sample
-	shuttle.pos=mother.pos
+	shuttle.pos=base.pos
 	shuttle.speed=1
-	shuttle.primary=posmod(roundi(mother.heading*8/PI),16)
+	shuttle.primary=posmod(roundi(base.heading*8/PI),16)
 	shuttle.secondary=(shuttle.primary+4)%16
-	shuttles.append(shuttle)
+	base.shuttles.append(shuttle)
 
 # CD 0x15982 searches the list again at the actual point of arrival.
 func collect_nearby(shuttle:Shuttle):
