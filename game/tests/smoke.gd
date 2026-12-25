@@ -254,7 +254,7 @@ func check_title():
 	click(menu.buttons.campaign.get_center())
 	await step(0)
 	var galaxy=menu.galaxy
-	check(menu.page=="campaign" and galaxy.selected==32 and galaxy.data.size()==31,"campaign map starts at HQ")
+	check(galaxy.visible and not menu.dialog.visible and menu.page=="campaign" and galaxy.selected==32 and galaxy.data.size()==31,"campaign map starts at HQ")
 	await snap("galaxy")
 	var links:=0
 	var locks:=0
@@ -263,7 +263,7 @@ func check_title():
 		var record:Dictionary=galaxy.data[str(id)]
 		links+=record.exits.size()
 		locks+=record.exits.values().count(true)
-		galaxy.select(menu,id)
+		galaxy.select(id)
 		fits=fits and galaxy.preview.get_size()==Vector2(320,200)
 		fits=fits and menu.bold.get_string_size(record.title,HORIZONTAL_ALIGNMENT_LEFT,-1,26).x<=432
 		for line in [record.goal,record.reward]:
@@ -316,14 +316,14 @@ func check_title():
 	await step(0)
 	click(menu.buttons.launch.get_center())
 	await step(0)
-	check(menu.page=="new_campaign" and menu.name_field.has_focus(),"empty slot opens commander name field")
+	check(menu.dialog.visible and not galaxy.visible and menu.page=="new_campaign" and menu.dialog.name_field.has_focus(),"empty slot opens commander name field")
 	var letter:=InputEventKey.new()
 	letter.keycode=KEY_M
 	letter.unicode=109
 	letter.pressed=true
 	get_viewport().push_input(letter,true)
-	check(menu.name_field.text=="m" and app.muted,"name input bypasses game shortcuts")
-	menu.name_field.text="Вега"
+	check(menu.dialog.name_field.text=="m" and app.muted,"name input bypasses game shortcuts")
+	menu.dialog.name_field.text="Вега"
 	await snap("commander")
 	key(KEY_ENTER)
 	await step(0)
@@ -414,7 +414,7 @@ func check_title():
 	check(galaxy.slot==1 and galaxy.selected==32 and app.sim==previous,"preview empty second slot without changing match")
 	key(KEY_ENTER)
 	await step(0)
-	menu.name_field.text="Орион"
+	menu.dialog.name_field.text="Орион"
 	click(menu.buttons.confirm.get_center())
 	await step(0)
 	check(app.active_slot==1 and app.campaign.commander=="Орион" and app.sim.sector_id==32,"launch second campaign by mouse")

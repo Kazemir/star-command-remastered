@@ -15,10 +15,9 @@ var sequence:=PackedStringArray()
 const CREDITS:=preload("res://assets/textures/CREDITS.png")
 var app
 var result
-@onready var name_field:LineEdit=$Commander
-var slot_error:=""
+@onready var dialog=$SlotDialog
 var report=preload("campaign_report.gd").new()
-var galaxy=preload("galaxy.gd").new()
+@onready var galaxy=$Galaxy
 var page:="home"
 var from_pause:=false
 @onready var cover:Sprite2D=$Cover
@@ -28,6 +27,10 @@ var from_pause:=false
 func setup(parent):
 	app=parent
 	resized.connect(refresh)
+	galaxy.back_requested.connect(back)
+	galaxy.dialog_requested.connect(open)
+	galaxy.feedback.connect(app.button_sound)
+	galaxy.launch_requested.connect(func(index:int): app.enter_campaign(false,index))
 
 func refresh():
 	if not app: return
@@ -41,6 +44,9 @@ func refresh():
 		settings.values=app.prefs.values
 		settings.save_error=app.prefs.save_error
 		settings.queue_redraw()
+	elif dialog.visible:
+		dialog.current=current
+		dialog.queue_redraw()
 	queue_redraw()
 
 func open(which:String,selection:=""):
@@ -50,26 +56,25 @@ func open(which:String,selection:=""):
 	if page=="defeat":
 		defeat_time=0.0
 		defeat_index=0
-	slot_error=""
-	name_field.visible=page=="new_campaign"
-	if name_field.visible:
-		var profile=app.profiles[galaxy.slot]
-		name_field.text="" if profile.checkpoint.is_empty() else profile.commander
-		name_field.grab_focus()
-		name_field.select_all()
-	sequence.clear()
-	current=selection if selection else items()[0]
-	if name_field.visible: current="confirm"
-	if page=="home" and not selection and app.started and not app.sim.finished and not app.sim.sector_id: current="play"
-	if page=="campaign":
-		galaxy.hovered=-1
-		if previous not in ["new_campaign","delete_campaign"] or from_pause:
-			galaxy.slot=app.active_slot
-		galaxy.select(self,app.profiles[galaxy.slot].current,previous!="defeat")
+	visible=true
 	home.visible=page=="home"
 	settings.visible=page=="settings"
-	buttons=home.buttons if home.visible else settings.buttons if settings.visible else {}
-	visible=true
+	galaxy.visible=page=="campaign"
+	dialog.visible=page in ["new_campaign","delete_campaign"]
+	if dialog.visible:
+		dialog.present(app.profiles[galaxy.slot],galaxy.slot,page=="delete_campaign")
+	sequence.clear()
+	current=selection if selection else items()[0]
+	if page=="new_campaign": current="confirm"
+	if page=="home" and not selection and app.started and not app.sim.finished and not app.sim.sector_id: current="play"
+	if page=="campaign":
+		var keep_slot:=previous in ["new_campaign","delete_campaign"] and not from_pause
+		galaxy.present(app.profiles,galaxy.slot if keep_slot else app.active_slot,from_pause,previous!="defeat")
+	if home.visible: buttons=home.buttons
+	elif settings.visible: buttons=settings.buttons
+	elif galaxy.visible: buttons=galaxy.buttons
+	elif dialog.visible: buttons=dialog.buttons
+	else: buttons={}
 	refresh()
 
 func items() -> Array:
@@ -106,7 +111,7 @@ func winner():
 
 func _draw():
 	if not app: return
-	if page not in ["home","settings"]: buttons.clear()
+	if not (home.visible or settings.visible or galaxy.visible or dialog.visible): buttons.clear()
 	var scale_factor:=minf(size.y/454.0,size.x*.76/640.0)
 	cover.scale=Vector2.ONE*scale_factor
 	cover.position=Vector2(size.x*.685,size.y*.51)
@@ -127,15 +132,10 @@ func _draw():
 	if page=="report":
 		report.render(self,size)
 		return
-	if page=="campaign":
-		galaxy.render(self,size)
-		return
-	if page=="home":
+	if galaxy.visible or home.visible:
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03070dbf"))
-	if page in ["new_campaign","delete_campaign"]:
-		slot_dialog()
-	elif page=="settings":
+	if dialog.visible or settings.visible:
 		return
 	elif page=="credits":
 		var dim:=Vector2(640,480)*minf((size.y-124)/480,(size.x-60)/640)
@@ -154,28 +154,6 @@ func _draw():
 		for i in 2:
 			var key:=["cancel","confirm"][i] as String
 			action_button(key,Rect2(box.position+Vector2(32+i*248,154),Vector2(232,52)),"Начать заново" if i and restart else LABELS[key])
-
-func slot_dialog():
-	var p:=(size-Vector2(608,298))*.5
-	var profile=app.profiles[galaxy.slot]
-	var deleting:=page=="delete_campaign"
-	var replacing:bool=not profile.checkpoint.is_empty()
-	var title:="Удалить кампанию?" if deleting else "Имя командира"
-	draw_rect(Rect2(p,Vector2(608,298)),INK)
-	draw_rect(Rect2(p,Vector2(608,298)),LINE,false)
-	label(title,p+Vector2(32,58),30,PALE,true)
-	var summary:="Слот %d"%(galaxy.slot+1)
-	if replacing: summary+="   ·   %s   ·   Сектор %d"%[profile.commander,profile.current]
-	label(summary,p+Vector2(32,100),19,GOLD)
-	if deleting:
-		label(slot_error if slot_error else "Весь прогресс в этом слоте будет удалён.",p+Vector2(32,163),19,PALE)
-	else:
-		name_field.position=p+Vector2(32,119)
-		name_field.size=Vector2(544,48)
-		label("Прежнее сохранение будет заменено." if replacing else "Автосохранение при переходе между секторами.",p+Vector2(32,195),17,MUTED)
-	action_button("cancel",Rect2(p+Vector2(32,220),Vector2(260,50)),"Отмена    Esc")
-	var accept:="Заменить" if replacing else "Начать"
-	action_button("confirm",Rect2(p+Vector2(316,220),Vector2(260,50)),"Удалить" if deleting else accept+"    Enter")
 
 func back():
 	settings.finish_drag(app)
@@ -209,14 +187,14 @@ func activate(key:String):
 			else: app.quit_game()
 		"confirm":
 			if page=="new_campaign":
-				var player_name:=name_field.text
-				name_field.hide()
+				var player_name:String=dialog.name_field.text
+				dialog.name_field.hide()
 				app.enter_campaign(true,galaxy.slot,player_name)
 			elif page=="delete_campaign":
 				if app.erase_campaign(galaxy.slot): open("campaign")
 				else:
-					slot_error="Не удалось удалить файл"
-					queue_redraw()
+					dialog.error="Не удалось удалить файл"
+					dialog.queue_redraw()
 					app.button_sound(false)
 					return
 			elif page=="restart": app.restart()
@@ -254,7 +232,7 @@ func handle(e:InputEvent):
 			back()
 		return
 	if page=="campaign":
-		galaxy.handle(self,e)
+		galaxy.handle(e)
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		var list:=items()

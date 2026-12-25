@@ -7,6 +7,9 @@
 [ext_resource type="PackedScene" path="res://scenes/menu/home.tscn" id="4"]
 [ext_resource type="PackedScene" path="res://scenes/menu/settings.tscn" id="5"]
 
+[ext_resource type="PackedScene" path="res://scenes/menu/galaxy.tscn" id="6"]
+[ext_resource type="PackedScene" path="res://scenes/menu/slot_dialog.tscn" id="7"]
+
 [sub_resource type="ShaderMaterial" id="CoverMaterial"]
 shader = ExtResource("3")
 
@@ -33,13 +36,13 @@ layout_mode = 1
 visible = false
 layout_mode = 1
 
-[node name="Commander" type="LineEdit" parent="."]
+[node name="Galaxy" parent="." instance=ExtResource("6")]
 visible = false
-offset_right = 544.0
-offset_bottom = 48.0
-theme_override_font_sizes/font_size = 22
-placeholder_text = "Командир"
-max_length = 16
+layout_mode = 1
+
+[node name="SlotDialog" parent="." instance=ExtResource("7")]
+visible = false
+layout_mode = 1
 
 [node name="Movie" type="VideoStreamPlayer" parent="."]
 visible = false
