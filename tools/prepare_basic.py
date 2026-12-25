@@ -188,6 +188,18 @@ def flagship_sheet():
     # Validate orientation and frame order against the standard bottom-up hull.
     standard = b''.join(half(0,f,y) for f in range(16) for y in reversed(range(46)))
     assert standard == (data/'SHIPS0.HRM').read_bytes()[216*529:248*529]
+    # Project and application icon: standard flagship, lit bay, frame 6.
+    # Preserve the CD palette and transparent index 0 at integer pixel scale.
+    scale = 20
+    pad = (1024 - 46 * scale) // 2
+    icon = [bytes(1024)] * pad
+    for y in range(46):
+        left = half(0, 6, y)
+        row = bytes(pad) + b''.join(bytes([v]) * scale for v in left + left[::-1]) + bytes(pad)
+        icon.extend([row] * scale)
+    icon.extend([bytes(1024)] * pad)
+    write_atlas("icon.png", icon, pcx[-768:])
+
     pixels = []
     for model in range(1,7):
         for y in range(46):
