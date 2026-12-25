@@ -38,12 +38,6 @@ var selection: Texture2D
 const WAVES:=preload("res://assets/textures/waves.png")
 const SMALL_WAVES:=preload("res://assets/textures/waves-small.png")
 var glow: GradientTexture2D
-var mini: ImageTexture
-const RADAR_SIZE:=Vector2i(120,90)
-const UNKNOWN:=Color("000066")
-var radar:=Image.create(RADAR_SIZE.x,RADAR_SIZE.y,false,Image.FORMAT_RGB8)
-var radar_known:=PackedByteArray()
-var terrain_map:Image
 var fog_mask:=Image.create(Sim.GRID.x,Sim.GRID.y,false,Image.FORMAT_R8)
 var fog_texture:ImageTexture
 var variants:=PackedByteArray()
@@ -95,8 +89,6 @@ func make_grid():
 		rocks.tile_set.add_source(source,i+1)
 		var width:=30 if special else 45
 		for index in (300 if special else 1605): source.create_tile(Vector2i(index%width,floori(float(index)/width)))
-	var map := Image.create(160,120,false,Image.FORMAT_RGB8)
-	map.fill(Color("071523"))
 	for y in 120:
 		for x in 160:
 			var id := int(sim.data.terrain[y][x])
@@ -121,12 +113,6 @@ func make_grid():
 			if idx>=1000: idx-=445
 			var bank := 1 if id<3000 else 2
 			rocks.set_cell(Vector2i(x,y),bank,Vector2i(idx%45,floori(idx/45.0)))
-			if Vector2i(x,y) in sim.terrain_solid:
-				map.set_pixel(x,y,Color("28494f") if int(banks[bank-1])==2 else Color("374c64"))
-	terrain_map=map
-	radar_known.resize(RADAR_SIZE.x*RADAR_SIZE.y)
-	radar.fill(UNKNOWN)
-	mini=ImageTexture.create_from_image(radar)
 	make_fog()
 
 func make_fog():
@@ -150,15 +136,6 @@ func make_fog():
 	add_child(cover)
 	refresh_fog()
 
-# CD 0x18B23 and 0x1A6D7 truncate both coordinates onto a 120x90 radar.
-func radar_cell(cell:Vector2i) -> Vector2i:
-	return Vector2i((Vector2(cell)*0.75).floor()).clamp(Vector2i.ZERO,RADAR_SIZE-Vector2i.ONE)
-
-func on_radar(u:Sim.Unit) -> bool:
-	var anchor:=Vector2(u.bounds.position.x,u.bounds.end.y-1)
-	var pixel:=radar_cell(Vector2i((anchor/Sim.CELL).floor()))
-	return u.owner==0 or radar_known[pixel.y*RADAR_SIZE.x+pixel.x]!=0
-
 func refresh_fog():
 	if displayed==sim.discoveries.size(): return
 	while displayed<sim.discoveries.size():
@@ -166,9 +143,6 @@ func refresh_fog():
 		displayed+=1
 		@warning_ignore("integer_division")
 		var cell:=Vector2i(i%Sim.GRID.x,i/Sim.GRID.x)
-		var pixel:=radar_cell(cell)
-		radar_known[pixel.y*RADAR_SIZE.x+pixel.x]=1
-		radar.set_pixelv(pixel,terrain_map.get_pixelv(cell))
 		for offset:Vector2i in [Vector2i.ZERO,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
 			var p:=cell+offset
 			if not sim.is_explored(p): continue
@@ -176,7 +150,6 @@ func refresh_fog():
 			if tile: tile+=variants[p.y*Sim.GRID.x+p.x]
 			fog_mask.set_pixelv(p,Color(tile/255.0,0,0))
 	fog_texture.update(fog_mask)
-	mini.update(radar)
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame

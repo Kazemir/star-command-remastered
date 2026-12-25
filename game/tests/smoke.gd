@@ -102,6 +102,26 @@ func step(dt:int):
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+func check_minimap(m):
+	var map=app.hud.minimap
+	var area:Rect2=map.radar.get_global_rect()
+	var old_focus:Vector2=app.focus
+	var old_pointer:Vector2=app.pointer
+	var selected:Array=m.selected.duplicate()
+	check(map.sim==m and map.displayed==m.discoveries.size() and map.image.get_size()==Vector2i(120,90),"radar rebuilt for BASIC after campaign")
+	check(map.radar_cell(Vector2i(1,1))==Vector2i.ZERO and map.radar_cell(m.GRID-Vector2i.ONE)==Vector2i(119,89),"DOS radar truncates field cells")
+	check(map.image.get_pixel(0,0).is_equal_approx(map.UNKNOWN) and map.on_radar(m.mother),"unknown radar background and visible flagship")
+	click(area.get_center())
+	check(app.focus.is_equal_approx(m.WORLD*.5) and not map.dragging,"radar click moves camera to world center")
+	await drag_selection(area.get_center(),area.position+area.size*Vector2(.75,.25))
+	check(app.focus.is_equal_approx(m.WORLD*Vector2(.75,.25)) and map.view.is_equal_approx(app.world_rect()),"radar drag updates camera rectangle")
+	await drag_selection(area.get_center(),area.end+Vector2(12,5))
+	check(not map.dragging and app.world_rect().end.is_equal_approx(m.WORLD) and selected==m.selected,"drag past radar clamps camera without changing selection")
+	app.focus=old_focus
+	app.pointer=old_pointer
+	app.update_camera()
+	await step(0)
+
 func check_sprites(m):
 	var frame:int=m.bay_frame
 	m.bay_frame=0
@@ -347,6 +367,7 @@ func check_title():
 	move.position=app.view_center()
 	get_viewport().push_input(move,true)
 	await snap("hq")
+	check(app.hud.minimap.sim==app.sim and app.hud.minimap.displayed==app.sim.discoveries.size(),"radar switched to campaign HQ")
 	app.sim.completed.append_array([43,48])
 	app.sim.apply_upgrades()
 	await step(0)
@@ -354,7 +375,7 @@ func check_title():
 	app.hud.build_card.hide()
 	check(app.hud.build_card.stats["Щит"]==str(int(app.sim.ship_stats[33][3][0])),"campaign tooltip uses recruit IV")
 	check(app.sim.mother.armed_flagship,"campaign flagship has missiles")
-	click(app.hud.mini.get_center(),MOUSE_BUTTON_RIGHT)
+	click(app.hud.minimap.radar.get_global_rect().get_center(),MOUSE_BUTTON_RIGHT)
 	await step(0)
 	check(menu.page=="campaign" and menu.visible and menu.from_pause,"galaxy from radar")
 	key(KEY_ESCAPE)
@@ -689,8 +710,9 @@ func run(scene):
 	key(KEY_ESCAPE)
 	await step(0)
 	await snap("initial")
+	await check_minimap(m)
 	var dark=m.point_unit(m.BLOCKADE,1)
-	check(dark and not app.sector.on_radar(dark) and not m.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
+	check(dark and not app.hud.minimap.on_radar(dark) and not m.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
 	check(app.sector.displayed==m.discoveries.size() and app.sector.fog_mask.get_pixel(0,0).r>0 and app.sector.fog_mask.get_pixelv(m.cell_at(m.mother.pos)).r==0,"fog covers unknown space only")
 	await drag_selection(app.project(Vector2(755,530)),app.project(Vector2(679,310)),false,"marquee")
 	check(m.selected.size()==3 and not app.dragging,"reverse box selects three scouts")
@@ -715,7 +737,7 @@ func run(scene):
 	await snap("shuttle")
 	var selection=app.hud.selection_card
 	var bounds:Rect2=selection.get_global_rect()
-	check(bounds.position.x>app.hud.mini.end.x and bounds.end.x<app.hud.production.position.x and bounds.end.y==get_viewport().get_visible_rect().end.y,"selection card fits between radar and orders")
+	check(bounds.position.x>app.hud.minimap.radar.get_global_rect().end.x and bounds.end.x<app.hud.production.position.x and bounds.end.y==get_viewport().get_visible_rect().end.y,"selection card fits between radar and orders")
 	var previous_pointer:Vector2=app.pointer
 	for index in 4:
 		app.pointer=selection.gauges[index].get_global_rect().get_center()
@@ -738,6 +760,9 @@ func run(scene):
 	check(m.selected==[m.find_type(61)],"R leaves Academy selected")
 	key(KEY_1)
 	check(m.selected.size()==4,"recall scouts from saved group")
+	var radar_area:Rect2=app.hud.minimap.radar.get_global_rect()
+	click(radar_area.position+radar_area.size*Vector2(431,240)/m.WORLD,MOUSE_BUTTON_RIGHT,true)
+	check(m.explorers.all(func(u): return u.convoy),"Shift right click on BASIC radar orders convoy")
 	click(app.project(Vector2(431,240)),MOUSE_BUTTON_RIGHT,true)
 	check(m.explorers.all(func(u): return u.convoy),"Shift + right click")
 	click(app.project(m.academy.pos),MOUSE_BUTTON_RIGHT)
@@ -839,7 +864,7 @@ func run(scene):
 		u.readiness=m.State.READY
 	m.update_exploration()
 	await step(0)
-	check(app.sector.displayed==m.discoveries.size() and app.sector.on_radar(pack),"radar cell revealed with scouts")
+	check(app.sector.displayed==m.discoveries.size() and app.hud.minimap.on_radar(pack),"radar cell revealed with scouts")
 	click(app.project(pack.pos))
 	await step(0)
 	check(m.selected==[pack],"inspect intact solinite")

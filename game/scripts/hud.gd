@@ -23,7 +23,7 @@ var sim: Sim
 var regular: Font
 var bold: FontVariation
 var buttons := {}
-var mini := Rect2()
+@onready var minimap=get_node_or_null("Layout/Minimap")
 var msg := ""
 var left := 0.0
 var hint_index:=-1
@@ -154,21 +154,6 @@ func topbar(w:float):
 		buttons[key]=area
 		panel(area,PANEL.lightened(.1) if area.has_point(mouse) else PANEL)
 		icon(key,area.get_center(),CYAN if area.has_point(mouse) else WHITE)
-
-func minimap(y:float):
-	mini=Rect2(18,y+14,184,138)
-	panel(mini.grow(3),BG,LINE)
-	draw_texture_rect(app.sector.mini,mini,false)
-	for gate:Vector2i in sim.gates:
-		var dot:=mini.position+mini.size*sim.nav.get_point_position(gate)/Sim.WORLD
-		draw_circle(dot,3,Color("65ffa1"))
-	for u in sim.units:
-		if not u.on_minimap or not app.sector.on_radar(u): continue
-		var p := mini.position+mini.size*u.pos/Sim.WORLD
-		draw_circle(p,2.2 if u.owner==0 else 1.4,CYAN if u.owner==0 else Color("eb937c"))
-
-	var view:Rect2 = app.world_rect().intersection(Rect2(Vector2.ZERO,Sim.WORLD))
-	draw_rect(Rect2(mini.position+mini.size*view.position/Sim.WORLD,mini.size*view.size/Sim.WORLD),WHITE,false,1.1)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
 const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
@@ -310,7 +295,7 @@ func _draw():
 	topbar(sz.x)
 	if not sim.finished: hint()
 	draw_line(Vector2(0,y),Vector2(sz.x,y),LINE,2)
-	minimap(y)
+	minimap.present(sim,app.world_rect())
 	selection_card.present(sim,app.sector,traits,mouse)
 	commands(sz.x,y)
 	if app.dragging:

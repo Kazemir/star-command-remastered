@@ -28,7 +28,6 @@ var press := Vector2.ZERO
 var holding := false
 var dragging := false
 var panning := false
-var map_drag := false
 var paused := false
 var prefs:=preload("preferences.gd").new()
 var menu=preload("res://scenes/menu/title_menu.tscn").instantiate()
@@ -68,6 +67,10 @@ func _ready():
 	add_child(ui)
 	ui.add_child(hud)
 	hud.setup(self)
+	hud.minimap.camera_requested.connect(pan_map)
+	hud.minimap.order_requested.connect(func(point:Vector2,shift:bool): sim.order(point,shift))
+	hud.minimap.galaxy_requested.connect(func(): show_menu("campaign",true))
+	get_window().focus_exited.connect(func(): hud.minimap.dragging=false)
 	ui.add_child(menu)
 	menu.setup(self)
 	movie=menu.get_node("Movie")
@@ -133,7 +136,7 @@ func _ready():
 func show_menu(page:="home",from_pause:=false):
 	holding=false
 	dragging=false
-	map_drag=false
+	hud.minimap.dragging=false
 	panning=false
 	menu.from_pause=from_pause
 	menu.open(page)
@@ -178,7 +181,7 @@ func switch_field(model:Sim):
 	placing=-1
 	holding=false
 	dragging=false
-	map_drag=false
+	hud.minimap.dragging=false
 	panning=false
 	last_sound_frame.clear()
 	focus=basic_focus if sim==basic else sim.mother.pos
@@ -396,9 +399,9 @@ func box() -> Rect2:
 	var corner:=pointer.clamp(Vector2(0,Hud.TOP),size-Vector2(0,Hud.BASE))
 	return Rect2(press,corner-press).abs()
 
-func pan_map():
+func pan_map(point:Vector2):
 	follow=null
-	focus=(pointer-hud.mini.position)/hud.mini.size*Sim.WORLD
+	focus=point
 	update_camera()
 
 func change_zoom(amount:float):
@@ -414,7 +417,7 @@ func pause_game():
 	paused=not paused
 	holding=false
 	dragging=false
-	map_drag=false
+	hud.minimap.dragging=false
 	panning=false
 	apply_audio()
 	hud.queue_redraw()
@@ -582,7 +585,7 @@ func _input(e:InputEvent):
 		pointer=e.position
 		change_zoom(e.factor)
 	if e is InputEventMouseMotion:
-		if map_drag: pan_map()
+		if hud.minimap.dragging: hud.minimap.drag(pointer)
 		elif panning:
 			focus-=e.relative/zoom
 			follow=null
@@ -600,7 +603,7 @@ func _input(e:InputEvent):
 					sim.select_unit(sim.player_unit_at(unproject(pointer),12/zoom),e.shift_pressed)
 			holding=false
 			dragging=false
-			map_drag=false
+			hud.minimap.dragging=false
 		return
 	if id==MOUSE_BUTTON_LEFT:
 		var action:=hud.button_at(pointer)
@@ -614,15 +617,7 @@ func _input(e:InputEvent):
 	if placing>=0 and id==MOUSE_BUTTON_RIGHT:
 		placing=-1
 		return
-	if hud.mini.has_point(pointer):
-		if id==MOUSE_BUTTON_LEFT:
-			map_drag=true
-			pan_map()
-		elif id==MOUSE_BUTTON_RIGHT and sim.sector_id:
-			show_menu("campaign",true)
-		elif id==MOUSE_BUTTON_RIGHT:
-			sim.order((pointer-hud.mini.position)/hud.mini.size*Sim.WORLD,e.shift_pressed)
-		return
+	if hud.minimap.press(e,sim.sector_id!=0): return
 	if over_hud(): return
 	var point:=unproject(pointer)
 	match id:
