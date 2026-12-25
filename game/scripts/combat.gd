@@ -205,6 +205,7 @@ func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
 
 func forget(u:Sim.Unit):
+	u.close_attack=false
 	heat.erase(u)
 	cooling.erase(u)
 	targets.erase(u)
@@ -212,8 +213,9 @@ func forget(u:Sim.Unit):
 	goal_cells.erase(u)
 	rescan.erase(u)
 
-func focus(u:Sim.Unit,v:Sim.Unit):
+func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	forget(u)
+	u.close_attack=close_attack
 	pursuit[u]=v
 	goal_cells[u]=sim.cell_at(v.pos)
 	rescan[u]=true
@@ -266,7 +268,9 @@ func follow(u:Sim.Unit):
 		u.course.clear()
 		u.moving=false
 		return
-	if in_range(u,v) and u.kind!=21:
+	# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
+	# stops on acquiring the preferred target (0xB026).
+	if not u.close_attack and in_range(u,v) and u.kind!=21:
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 		goal_cells.erase(u)
@@ -274,13 +278,16 @@ func follow(u:Sim.Unit):
 	var cell:=sim.cell_at(v.pos)
 	if goal_cells.has(u):
 		var delta:Vector2i=(cell-goal_cells[u]).abs()
-		if not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
+		if u.close_attack:
+			# Keep firing at rest. Refresh only after a two-cell displacement.
+			if u.moving or maxi(delta.x,delta.y)<2 or sim.rng.randi()%30!=0: return
+		elif not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
 	if u.owner!=0 and u.kind not in [0,EXPLORER]:
 		if u.moving or u.repath_delay>0: return
 		if u.course.is_empty() and goal_cells.has(u) and sim.rng.randi()%30!=0: return
 		sim.pursue(u,v.pos)
 		goal_cells[u]=cell
-	elif sim.route([u],v.pos): goal_cells[u]=cell
+	elif sim.attack_route([u],v,u.close_attack): goal_cells[u]=cell
 
 func send_home(u:Sim.Unit):
 	targets.erase(u)

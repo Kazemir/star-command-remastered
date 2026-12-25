@@ -52,6 +52,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var previous_cell:=Vector2.INF
 	var turned:=false
 	var convoy := false
+	var close_attack:=false
 	var moving := false
 	var reserved: Rect2:
 		get:
@@ -662,14 +663,19 @@ func halt():
 		u.moving=false
 	respond_to_player(Reply.TARGET)
 
-func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) -> Vector2i:
+func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, approach_from:=Vector2i(-1,-1)) -> Vector2i:
 	var best := Vector2i(-1,-1)
 	var score := INF
+	var reach:=5
 	for y in range(cell.y-reach,cell.y+reach+1):
 		for x in range(cell.x-reach,cell.x+reach+1):
 			var c := Vector2i(x,y)
 			if region<0 or regions.get(c,-1)!=region: continue
 			var d := cell.distance_squared_to(c)
+			# For order 10 approach the near side of the hull on equal rings.
+			if approach_from.x>=0:
+				var delta:=(cell-c).abs()
+				d=maxi(delta.x,delta.y)*GRID.length_squared()+approach_from.distance_squared_to(c)
 			if d >= score: continue
 			var free := true
 			var ship := Rect2(nav.get_point_position(c)-SHIP/2,SHIP)
@@ -745,13 +751,13 @@ func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 	sound.emit(55)
 	return true
 
-func order(point:Vector2, convoy:=false, destinations:Dictionary={}) -> bool:
+func order(point:Vector2, shift:=false, destinations:Dictionary={}) -> bool:
 	var target:=player_unit_at(point,0) if battle else null
-	if not issue_order(point,convoy,destinations,target): return false
+	if not issue_order(point,shift,destinations,target): return false
 	respond_to_player(Reply.TARGET if target else Reply.MOVE)
 	return true
 
-func issue_order(point:Vector2,convoy:bool,destinations:Dictionary,enemy:Unit) -> bool:
+func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Unit) -> bool:
 	if selected.size()==1 and selected[0].kind==54 and selected[0].owner==0:
 		return transfer(selected[0],enemy)
 	if selected.size()==1 and selected[0].kind==68 and selected[0].owner==0:
@@ -794,29 +800,35 @@ func issue_order(point:Vector2,convoy:bool,destinations:Dictionary,enemy:Unit) -
 			attack=false
 			group_units=selected
 	if not attack:
-		if not route(group_units,point,convoy,destinations,true): return false
+		if not route(group_units,point,shift,destinations,true): return false
 		for u in group_units: battle.forget(u)
 		return true
 	# Keep ships already in range on their current cell. Otherwise the first
 	# movement tick reserves a new cell before combat can stop them.
 	var approach:Array[Unit]=[]
 	for u in group_units:
-		if battle.in_range(u,enemy):
+		if not shift and battle.in_range(u,enemy):
 			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 		else: approach.append(u)
-	if not approach.is_empty() and not route(approach,enemy.pos,convoy,destinations):
-		if approach.size()==group_units.size():
+	if not approach.is_empty() and not attack_route(approach,enemy,shift,destinations):
+		# A wall can prevent closing without preventing a shot.
+		if not group_units.any(func(u): return battle.in_range(u,enemy)):
 			notice.emit("Нет прохода для корабля.")
 			return false
-	for u in group_units: battle.focus(u,enemy)
+		for u in approach:
+			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+	for u in group_units: battle.focus(u,enemy,shift)
 	pulse.emit(enemy.pos,Color("65ffe1"))
 	return true
 
-func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false) -> bool:
+func attack_route(ships:Array,target:Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
+	return route(ships,target.pos,false,destinations,false,target if close_attack else null)
+
+func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false,close_target:Unit=null) -> bool:
 	var taken:Array[Rect2] = []
 	for v in units:
 		if v not in group_units:
-			var dest := v.pos if v.course.is_empty() else v.course[-1]
+			var dest := v.pos if v==close_target or v.course.is_empty() else v.course[-1]
 			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	var sent := 0
 	var goal := cell_at(point)
@@ -850,7 +862,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			slot=cell_at(line[-1-sent*2])
 		var cell:=Vector2i(-1,-1)
 		if slot!=goal or not landings.has(region):
-			cell=nearest_free(slot,taken,region)
+			cell=nearest_free(slot,taken,region,start if close_target else Vector2i(-1,-1))
 		if cell.x==-1 and sent>0 and slot==goal and region>=0:
 			if not landings.has(region): landings[region]=OverflowSlots.new()
 			cell=overflow_cell(goal,taken,region,landings[region])

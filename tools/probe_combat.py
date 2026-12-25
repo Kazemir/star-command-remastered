@@ -445,6 +445,18 @@ for cls,(width,height) in enumerate([(2,2),(2,2),(4,2),(1,1)]):
     cpu.mem_write(nav_cell(width,0),bytes([1]))
     assert local_move(cls,5,5)==-1
 
+# Two 2x2 Explorer hulls. Test a straight step east, then the two
+# alternatives, with the target three and two cells from the attacker.
+for gap,expected in [(3,4),(2,-1)]:
+    cpu.mem_write(occupancy,bytes(19200))
+    for dx in (gap,gap+1):
+        for dy in (-1,0):
+            cpu.mem_write(nav_cell(dx,dy),b'\x01')
+    put(ship+4,target)
+    cpu.mem_write(ship+0x221,bytes(1))
+    assert local_move(0,gap,0)==expected
+print("CD close attack: 72 px allows an eastward step, 48 px blocks all three forward steps")
+
 # Observe the line walker without replacing the occupancy check.
 walk=[]
 def trace_cell(machine,addr,size,_):
@@ -458,6 +470,7 @@ run(0x210fc,0x320000,eax=planner,edx=50,ebx=50,ecx=56)
 assert walk==[(0,0),(1,1),(2,2),(3,2),(4,2),(5,2),(6,2)]
 cpu.hook_del(trace)
 put(ship+4,0)
+put(ship+0x3c,55,55)
 cpu.mem_write(ship+0x221,bytes([1]))
 for wait in (13,14,15,78,79,80,98,99):
     put(ship+0x16c,wait)
@@ -1748,3 +1761,33 @@ for row in range(3):
         assert [get(stack-i) for i in (4,8,12)]==[23,23,row*5+frame]
         run(0x3f0b,0x3f55,esi=world)
 print("CD cursor: Ctrl, placement priority and three 23x23 ping-pong sequences")
+
+# Compare player orders with the preferred target already acquired. The
+# movement branch tests a flag, not a second range in pixels.
+put(world+0x1c,0x260000)
+cpu.mem_write(0x260000+0xc86,b'\x02')
+for command in (1,10):
+    cpu.ctl_remove_cache(0xae6d,0xbca3)
+    for distance in (2,3,4,6,7):
+        cpu.mem_write(ship,bytes(0x230))
+        put(ship,target,target)
+        put(ship+0x14,33)
+        put(ship+0x2c,20,20)
+        put(target+0x10,0)
+        put(target+0x2c,20+distance,20)
+        put(stack+0x1c,impact)
+        put(impact,command)
+        run(0x1773f,0x173ac,esi=ship,edi=target)
+        assert cpu.mem_read(ship+0x221,1)[0]==int(command==1)
+        run(0xaf2e,0xbca2 if command==1 else 0xb0dd,esi=ship,edi=world)
+        assert get(ship+0x3c)==(20 if command==1 else 20+distance)
+cpu.ctl_remove_cache(0xae6d,0xbca3)
+for draw,delta,expected in [(0,1,27),(1,2,27),(30,2,29)]:
+    put(target+0x2c,27+delta)
+    run(0xae6d,0xaf2e,esi=ship,edi=world)
+    assert get(ship+0x3c)==expected
+put(ship+0xc0,-1)
+put(ship+0x16c,99)
+run(0xb6b1,0xb749,esi=ship,edi=world)
+assert get(ship+0x3c)==20 and get(ship+4)==target
+print("CD attack: order 10 advances at 48..168 px, refreshes after two cells, retains target on blockage")

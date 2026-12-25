@@ -28,6 +28,49 @@ func run_for(seconds:float):
 				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
 				if station.mobile and station!=ship and ship.bounds.intersects(station.bounds): clipped=true
 
+func test_close_attack():
+	var sim:=Mission.new()
+	sim.fog_enabled=false
+	sim.terrain_solid.clear()
+	var scout:=sim.explorers[0]
+	sim.units.assign([scout])
+	scout.pos=Vector2(503,480)
+	var enemy:=sim.spawn(33,2,scout.pos+Vector2(96,0),"Explorer")
+	sim.rebuild_paths()
+	sim.select_unit(scout)
+	check(sim.order(enemy.pos) and scout.course.is_empty(),"ordinary attack holds position at 96 px")
+	check(sim.order(enemy.pos,true) and not scout.convoy and not scout.course.is_empty(),"Shift attack closes inside range without forming a column")
+	scout.readiness=Mission.State.READY
+	scout.heading=PI/2
+	sim.move_ship(scout)
+	sim.battle.update()
+	check(sim.battle.shots.any(func(s): return s.source==scout and s.target==enemy) and scout.moving,"fire at selected target while closing")
+	for tick in 80:
+		sim.move_ship(scout)
+		sim.battle.follow(scout)
+	check(enemy.pos-scout.pos==Vector2(48,0) and scout.course.is_empty(),"two 46 px hulls stop on adjacent footprints")
+	enemy.pos.x+=24
+	for tick in 120: sim.battle.follow(scout)
+	check(scout.course.is_empty(),"one-cell displacement keeps close attack at rest")
+	enemy.pos.x+=24
+	for tick in 600:
+		sim.battle.follow(scout)
+		if not scout.course.is_empty(): break
+	check(not scout.course.is_empty(),"two-cell displacement refreshes close attack inside firing range")
+	check(sim.order(enemy.pos) and scout.course.is_empty() and not scout.close_attack,"plain attack cancels closing")
+	sim.order(enemy.pos,true)
+	sim.halt()
+	check(not scout.close_attack and not sim.battle.pursuit.has(scout),"halt cancels close attack")
+	for y in Mission.GRID.y: sim.terrain_solid[Vector2i(sim.cell_at(scout.pos).x+2,y)]=true
+	sim.rebuild_paths()
+	check(sim.order(enemy.pos,true) and scout.course.is_empty() and sim.battle.acquire(scout)==enemy,"blocked approach retains firing target")
+	sim.terrain_solid.clear()
+	sim.rebuild_paths()
+	sim.order(enemy.pos,true)
+	sim.units.erase(enemy)
+	sim.battle.follow(scout)
+	check(not scout.close_attack and scout.course.is_empty(),"lost target stops closing")
+
 func test_halt_ownership():
 	var sim:=Mission.new()
 	var friend:=sim.explorers[0]
@@ -1712,6 +1755,7 @@ func _initialize():
 	test_radio()
 	test_paths()
 	test_navigation_cd()
+	test_close_attack()
 	test_halt_ownership()
 	test_control_groups()
 	test_group()
