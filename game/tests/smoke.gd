@@ -445,6 +445,21 @@ func run(scene):
 	check(app.muted and not app.score.playing,"silent startup")
 	await check_startup()
 	await check_title()
+	app.cursor_phase=0.0
+	var frames:=[]
+	for i in 9:
+		app.update_cursor(0.0 if i==0 else app.sim.STEP_DT,false)
+		frames.append(app.cursor.frame)
+	check(frames==[0,1,2,3,4,3,2,1,0],"CD cursor ping-pong")
+	for modifier in [KEY_CTRL,KEY_META]:
+		var event:=InputEventKey.new()
+		event.keycode=modifier
+		for down in [true,false]:
+			event.pressed=down
+			Input.parse_input_event(event)
+			await step(0)
+			check(app.cursor.frame_coords.y==int(down),"demolition modifier %d %s"%[modifier,down])
+
 	if OS.get_cmdline_user_args().has("--test-audio-toggle"):
 		key(KEY_M)
 		check(not app.muted and app.score.playing,"enable score")
@@ -472,7 +487,15 @@ func run(scene):
 		ui.stop()
 		click(app.hud.buttons["make57"].get_center())
 		check(ui.playing and ui.stream==ok and app.placing==57,"placement clicks before construction")
+		app.update_cursor(0.0,true)
+		check(app.cursor.frame_coords.y==2,"placement overrides demolition")
+		key(KEY_ESCAPE)
+		app.update_cursor(0.0,true)
+		check(app.cursor.frame_coords.y==1,"Escape returns to held demolition")
+		click(app.hud.buttons["make57"].get_center())
 		click(app.view_center(),MOUSE_BUTTON_RIGHT)
+		app.update_cursor(0.0,false)
+		check(app.cursor.visible and app.cursor.frame_coords.y==0 and app.cursor.position==app.view_center().round()+Vector2(0,2),"right click restores arrow at CD offset")
 		m.production=prev
 		for i in 5:
 			var path:String=app.sounds[m.UNIT_BUILT_SOUND+i].stream.resource_path

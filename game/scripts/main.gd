@@ -16,6 +16,8 @@ var hud := Hud.new()
 var camera := Camera2D.new()
 var sky := ColorRect.new()
 var pointer := Vector2.ZERO
+var cursor:=Sprite2D.new()
+var cursor_phase:=0.0
 var press := Vector2.ZERO
 var holding := false
 var dragging := false
@@ -65,6 +67,15 @@ func _ready():
 	movie.expand=true
 	movie.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	movie.hide()
+	ui.add_child(cursor)
+	cursor.texture=preload("res://assets/cursors.png")
+	cursor.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	cursor.hframes=5
+	cursor.vframes=3
+	cursor.centered=false
+	cursor.scale=Vector2(2,2)
+	pointer=get_viewport().get_mouse_position()
+	Input.mouse_mode=Input.MOUSE_MODE_HIDDEN
 	movie.finished.connect(advance_movie)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
@@ -136,7 +147,6 @@ func switch_field(model:Sim):
 		basic_focus=focus
 		basic_zoom=zoom
 	if model==basic: zoom=basic_zoom
-	pointer=Vector2.ZERO
 	for player in sounds: player.stop()
 	sim.voice.disconnect(play_voice)
 	sim.notice.disconnect(hud.toast)
@@ -332,6 +342,7 @@ func quit_game(code:=0):
 	get_tree().quit(code)
 
 func _exit_tree():
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	stop_audio()
 
 func stop_audio():
@@ -424,7 +435,7 @@ func button(action:String):
 			hud.left=0
 			follow=null
 		return
-	if action in ["0","1","2","4"]: placing=-1
+	if action in ["0","2","4"]: placing=-1
 	match action:
 		"pause","resume": pause_game()
 		"restart":
@@ -471,6 +482,7 @@ func center_selected():
 
 func _input(e:InputEvent):
 	if not is_node_ready(): return
+	if e is InputEventMouse: pointer=e.position
 	var code:=0
 	if e is InputEventKey and e.pressed and not e.echo:
 		code=e.physical_keycode if e.physical_keycode else e.keycode
@@ -523,8 +535,6 @@ func _input(e:InputEvent):
 			KEY_SPACE: center_selected()
 			KEY_EQUAL,KEY_KP_ADD: change_zoom(1.2)
 			KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
-	if e is InputEventMouse:
-		pointer=e.position
 	if paused or complete:
 		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 			var action:=hud.button_at(pointer)
@@ -624,7 +634,20 @@ func _physics_process(dt):
 		elif sim.jump_to: jump()
 	if sim.finished: sector.queue_redraw()
 
+func update_cursor(dt:float,demolish:bool):
+	# CD 0x3EDC and 0x4B54 share a ping-pong counter across the three rows.
+	cursor_phase=fmod(cursor_phase+dt*Sim.STEP_HZ,8.0)
+	var row:=0
+	if not menu.visible and not test_view and not paused and not sim.finished:
+		if placing>=0: row=2
+		elif demolish: row=1
+	cursor.frame_coords=Vector2i(4-absi(4-int(cursor_phase)),row)
+	# DOS draws the bottom row at mouse Y + 23, even for the round pointer.
+	cursor.position=pointer.round()+Vector2.DOWN*cursor.scale.y
+	cursor.visible=not movie.visible and get_viewport().get_visible_rect().has_point(pointer)
+
 func _process(dt):
+	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
 	if menu.visible or test_view or paused or sim.finished: return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
 	if not dir.is_zero_approx():

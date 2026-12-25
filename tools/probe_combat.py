@@ -1732,3 +1732,19 @@ for shift in [0,0x2a,0x36]:
     run(0x2e4bd,0x2e571 if shift else 0x2e60d,esi=0)
     assert cpu.reg_read(x.UC_X86_REG_EBX)==(9 if shift else 0)
 print("CD orders: friendly halt only, separate Shift move and Shift attack")
+
+# CD cursor: Ctrl cannot override a pending placement. Stop at the blitter.
+for pending,ctrl,expected in [(0,1,1),(1,0,0),(2,1,2),(2,0,2)]:
+    put(0xce8f2,pending)
+    cpu.mem_write(0x4454+0x1d,bytes([ctrl]))
+    run(0x2d30a,0x2f458)
+    assert get(0xce8f2)==expected
+for row in range(3):
+    put(world+0xa4,0,1)
+    put(world+0xbc,*range(15))
+    put(stack,row)
+    for frame in [0,1,2,3,4,3,2,1,0]:
+        run(0x3ec7,0x3eea,esi=world)
+        assert [get(stack-i) for i in (4,8,12)]==[23,23,row*5+frame]
+        run(0x3f0b,0x3f55,esi=world)
+print("CD cursor: Ctrl, placement priority and three 23x23 ping-pong sequences")

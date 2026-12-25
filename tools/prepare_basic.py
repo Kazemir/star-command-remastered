@@ -71,6 +71,9 @@ def combat_sheet():
                 pixels.append(line)
         return pixels
 
+    # CD 0x181: regular pointer, dismantle and placement, five frames each.
+    write_atlas("cursors.png",strips(0,23,5,range(3)),palette)
+
     # CD 0x4EC: three sets of 9 bottom-up fog tiles, immediately before
     # the impact strips. Column 0 is opaque, 1..8 are edges and corners.
     write_atlas("fog.png",strips(112624,24,9,range(3)),palette)
