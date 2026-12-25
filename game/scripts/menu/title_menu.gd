@@ -29,19 +29,19 @@ const MenuCanvas=preload("menu_canvas.gd")
 func setup(parent):
 	app=parent
 	resized.connect(refresh)
-	defeat.sound_requested.connect(app.play_sound)
+	defeat.sound_requested.connect(app.audio.play_sound)
 	defeat.confirmed.connect(return_after_defeat)
 	galaxy.back_requested.connect(back)
 	galaxy.dialog_requested.connect(open)
-	galaxy.feedback.connect(app.button_sound)
-	galaxy.launch_requested.connect(func(index:int): app.enter_campaign(false,index))
+	galaxy.feedback.connect(app.audio.button_sound)
+	galaxy.launch_requested.connect(func(index:int): app.session.enter_campaign(false,index))
 
 func refresh():
 	if not app: return
 	if page=="home":
 		home.current=current
-		home.resume_training=app.basic_started and not app.basic.finished
-		home.muted=app.muted
+		home.resume_training=app.session.basic_started and not app.session.basic.finished
+		home.muted=app.audio.muted
 		home.queue_redraw()
 	elif page=="settings":
 		settings.current=current
@@ -63,14 +63,14 @@ func open(which:String,selection:=""):
 	if active_view: active_view.show()
 	if page=="defeat": defeat.start()
 	if dialog.visible:
-		dialog.present(app.profiles[galaxy.slot],galaxy.slot,page=="delete_campaign")
+		dialog.present(app.session.profiles[galaxy.slot],galaxy.slot,page=="delete_campaign")
 	sequence.clear()
 	current=selection if selection else items()[0]
 	if page=="new_campaign": current="confirm"
-	if page=="home" and not selection and app.started and not app.sim.finished and not app.sim.sector_id: current="play"
+	if page=="home" and not selection and app.session.started and not app.sim.finished and not app.sim.sector_id: current="play"
 	if page=="campaign":
 		var keep_slot:=previous in ["new_campaign","delete_campaign"] and not from_pause
-		galaxy.present(app.profiles,galaxy.slot if keep_slot else app.active_slot,from_pause,previous!="defeat")
+		galaxy.present(app.session.profiles,galaxy.slot if keep_slot else app.session.active_slot,from_pause,previous!="defeat")
 	buttons=active_view.buttons if active_view is MenuCanvas else {}
 	refresh()
 
@@ -83,8 +83,8 @@ func items() -> Array:
 	return home.keys
 
 func return_after_defeat():
-	app.show_menu("campaign")
-	app.button_sound()
+	app.session.show_menu("campaign")
+	app.audio.button_sound()
 
 func _draw():
 	if not app: return
@@ -95,8 +95,8 @@ func _draw():
 	cover.visible=page not in ["credits","campaign","report","movie","winner","defeat"]
 	if page=="movie":
 		draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
-		app.movie.size=Vector2(320,200)*minf(size.x/320,size.y/200)
-		app.movie.position=(size-app.movie.size)*.5
+		app.session.movie.size=Vector2(320,200)*minf(size.x/320,size.y/200)
+		app.session.movie.position=(size-app.session.movie.size)*.5
 		return
 	if active_view and not (dialog.visible or settings.visible):
 		return
@@ -123,19 +123,19 @@ func _draw():
 
 func back():
 	settings.finish_drag(app)
-	app.button_sound()
+	app.audio.button_sound()
 	if page=="winner":
-		app.show_menu()
+		app.session.show_menu()
 	elif page=="report":
-		app.leave_report()
+		app.session.leave_report()
 	elif page in ["new_campaign","delete_campaign"]:
 		open("campaign")
 	elif from_pause:
-		app.show_training()
+		app.session.show_training()
 	elif page!="home":
 		open("home",page)
-	elif app.started and not app.sim.finished:
-		app.resume_match()
+	elif app.session.started and not app.sim.finished:
+		app.session.resume_match()
 
 func activate(key:String):
 	match key:
@@ -144,30 +144,30 @@ func activate(key:String):
 			return
 		"settings","credits": open(key)
 		"audio":
-			app.button("audio")
+			app.controls.button("audio")
 			return
-		"play": app.enter_training()
+		"play": app.session.enter_training()
 		"campaign": open(key)
 		"exit":
-			if app.started and not app.sim.finished: open("exit")
+			if app.session.started and not app.sim.finished: open("exit")
 			else: app.quit_game()
 		"confirm":
 			if page=="new_campaign":
 				var player_name:String=dialog.name_field.text
 				dialog.name_field.hide()
-				app.enter_campaign(true,galaxy.slot,player_name)
+				app.session.enter_campaign(true,galaxy.slot,player_name)
 			elif page=="delete_campaign":
-				if app.erase_campaign(galaxy.slot): open("campaign")
+				if app.session.erase_campaign(galaxy.slot): open("campaign")
 				else:
 					dialog.error="Не удалось удалить файл"
 					dialog.queue_redraw()
-					app.button_sound(false)
+					app.audio.button_sound(false)
 					return
-			elif page=="restart": app.restart()
+			elif page=="restart": app.session.restart()
 			else: app.quit_game()
 		"reset": app.reset_preferences()
 		_: settings.change(app,key,1)
-	app.button_sound()
+	app.audio.button_sound()
 
 # CD 0x32BC6..0x32D35. F10 commits exactly three keys or restores the default.
 func credits_key(code:int):
@@ -184,9 +184,9 @@ func handle(e:InputEvent):
 		return
 	if page=="movie":
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
-			app.advance_movie(e.keycode==KEY_ESCAPE)
+			app.session.advance_movie(e.keycode==KEY_ESCAPE)
 		elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
-			app.advance_movie()
+			app.session.advance_movie()
 		return
 	if page=="winner":
 		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT):

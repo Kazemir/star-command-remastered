@@ -42,8 +42,8 @@ func reset(size:int, mobile_enemy:=false, support:=false):
 	selecting=false
 	duel=Duel.new(size,mobile_enemy,support)
 	sim=duel.sim
-	sim.sound.connect(app.play_sound)
-	sim.voice.connect(app.play_voice)
+	sim.sound.connect(app.audio.play_sound)
+	sim.voice.connect(app.audio.play_voice)
 
 func action(key:String):
 	match key:
@@ -88,7 +88,7 @@ func handle(e:InputEvent):
 		var key:=button_at(mouse)
 		if key!="":
 			action(key)
-			app.button_sound()
+			app.audio.button_sound()
 			return
 	var world:=(mouse-origin)/scale_factor
 	if duel.ended or not Rect2(Vector2.ZERO,Duel.FIELD).has_point(world): return

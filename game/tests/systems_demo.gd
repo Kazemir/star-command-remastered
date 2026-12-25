@@ -7,7 +7,7 @@ func _initialize():
 func demonstrate():
 	var app=load("res://training.tscn").instantiate()
 	root.add_child(app)
-	app.enter_training()
+	app.session.enter_training()
 	var sim=app.sim
 	var mother=sim.mother
 	var scout=sim.explorers.back()
@@ -16,7 +16,7 @@ func demonstrate():
 	app.zoom=2.3
 	app.focus=Vector2(556,325)
 	app.update_camera()
-	app.score.stop()
+	app.audio.score.stop()
 	app.hud.toast("Проверка подсистем   ·   Флагман до повреждений")
 	await create_timer(2.0).timeout
 	sim.contact(other,mother,PackedInt32Array([30,5,60,0,100,0,20,0]))

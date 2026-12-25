@@ -1,0 +1,310 @@
+extends Node
+
+const Sim=preload("mission.gd")
+var app
+const Hud=preload("hud.gd")
+var hud:Hud
+var sim:Sim:
+	get: return app.sim
+var pointer := Vector2.ZERO
+var cursor:=Sprite2D.new()
+var cursor_phase:=0.0
+var press := Vector2.ZERO
+var holding := false
+var dragging := false
+var panning := false
+var follow: Sim.Unit
+var follow_key:=0
+var faction:=3
+var placing:=-1
+
+func setup(host,ui:CanvasLayer):
+	app=host
+	hud=app.hud
+	hud.minimap.camera_requested.connect(pan_map)
+	hud.minimap.order_requested.connect(func(point:Vector2,shift:bool): sim.order(point,shift))
+	hud.minimap.galaxy_requested.connect(func(): app.session.show_menu("campaign",true))
+	get_window().focus_exited.connect(cancel_drag)
+	ui.add_child(cursor)
+	cursor.texture=preload("res://assets/textures/cursors.png")
+	cursor.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	cursor.hframes=5
+	cursor.vframes=3
+	cursor.centered=false
+	cursor.scale=Vector2(2,2)
+	pointer=get_viewport().get_mouse_position()
+	Input.mouse_mode=Input.MOUSE_MODE_HIDDEN
+	get_window().focus_exited.connect(release_camera)
+
+func cancel_drag():
+	holding=false
+	dragging=false
+	hud.minimap.dragging=false
+	panning=false
+
+func reset_field():
+	cancel_drag()
+	follow=null
+	follow_key=0
+	placing=-1
+
+func box() -> Rect2:
+	var size:=get_viewport().get_visible_rect().size
+	var corner:=pointer.clamp(Vector2(0,Hud.TOP),size-Vector2(0,Hud.BASE))
+	return Rect2(press,corner-press).abs()
+
+func pan_map(point:Vector2):
+	follow=null
+	app.focus=point
+	app.update_camera()
+
+func change_zoom(amount:float):
+	app.camera.zoom_at(pointer,amount)
+	follow=null
+	app.update_camera()
+
+func button(action:String):
+	if action.begins_with("race"):
+		app.audio.button_sound()
+		faction=int(action.trim_prefix("race"))
+		placing=-1
+		return
+	if action.begins_with("make"):
+		var id:=int(action.trim_prefix("make"))
+		var problem:=sim.restriction(id)
+		placing=-1
+		if not problem.is_empty():
+			hud.toast(problem)
+			app.audio.button_sound(false)
+		elif Sim.is_unit_order(id):
+			# Instant orders already play the production effect.
+			if not sim.build(id): app.audio.button_sound(false)
+		else:
+			app.audio.button_sound()
+			placing=id
+			hud.notification.remaining=0
+			follow=null
+		return
+	if action in ["0","2","4"]: placing=-1
+	match action:
+		"pause","resume": app.session.pause_game()
+		"restart":
+			if sim.finished: app.session.restart()
+			else: app.session.show_menu("restart",true)
+		"home": app.session.show_menu()
+		"galaxy": app.session.show_menu("campaign",true)
+		"settings": app.session.show_menu("settings",true)
+		"quit": app.quit_game()
+		"audio": app.set_preference("sound",app.audio.muted)
+		"0":
+			var same:=sim.selected==[sim.mother]
+			sim.group(false)
+			if same: center_selected()
+		"2": sim.halt()
+		"3": hud.hint_index=(hud.hint_index+1)%sim.data.hints.size()
+		"mission": hud.hint_index=-1
+		"4":
+			if sim.selected.is_empty():
+				hud.toast("Сначала выбери объект")
+				app.audio.button_sound(false)
+				return
+			center_selected()
+	app.audio.button_sound()
+
+func control_group(slot:int,save:bool,add:bool):
+	if save:
+		var ok:=sim.save_group(slot)
+		app.audio.button_sound(ok)
+		if not ok: hud.toast("Выбери свои корабли")
+		elif sim.control_groups[slot].is_empty(): hud.toast("Группа %d очищена"%(slot+1))
+		else: hud.toast("Группа %d сохранена   ·   %d"%[slot+1,sim.control_groups[slot].size()])
+	elif sim.recall_group(slot,add):
+		placing=-1
+		follow=null
+	else:
+		hud.toast("Выбери корабли и нажми Ctrl или ⌘ + %d"%(slot+1))
+
+func release_camera():
+	if follow_key:
+		follow=null
+		follow_key=0
+
+func center_selected(held_key:=0):
+	if not sim.selected.is_empty():
+		follow_key=held_key
+		follow=sim.selected[0]
+		app.focus=follow.pos
+		app.update_camera()
+
+func _input(e:InputEvent):
+	if not app or not app.is_node_ready(): return
+	if e is InputEventMouse: pointer=e.position
+	if app.menu.visible and app.menu.page=="new_campaign" and e is InputEventKey:
+		# Leave text, shortcuts and IME input to the name field.
+		if e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
+			get_viewport().set_input_as_handled()
+			app.menu.activate("cancel" if e.keycode==KEY_ESCAPE else "confirm")
+		return
+	var code:=0
+	if e is InputEventKey:
+		code=e.physical_keycode if e.physical_keycode else e.keycode
+		if not e.pressed and code==follow_key: release_camera()
+	if e is InputEventKey and e.pressed and not e.echo:
+		if app.menu.visible and app.menu.page=="credits" and code>=KEY_F1 and code<=KEY_F10:
+			app.menu.credits_key(code)
+			return
+		match code:
+			KEY_M:
+				button("audio")
+				return
+			KEY_F5:
+				app.set_preference("speed",(app.prefs.values.speed+1)%3)
+				hud.toast("Скорость игры  ·  "+app.menu.settings.SPEEDS[app.prefs.values.speed])
+				return
+			KEY_F9,KEY_F10:
+				app.audio.audio_channel("effects" if code==KEY_F9 else "music")
+				return
+			KEY_F11:
+				app.set_preference("fullscreen",not app.prefs.values.fullscreen)
+				return
+	if app.menu.visible:
+		app.menu.handle(e)
+		return
+	if app.test_view:
+		app.test_view.handle(e)
+		return
+	if e is InputEventKey:
+		if e.pressed and not e.echo: field_key(e,code)
+		return
+	if app.session.paused or sim.finished:
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			var action:=hud.button_at(pointer)
+			if action in ["resume","restart","quit","home","settings"]: button(action)
+		return
+	if e is InputEventMouseButton:
+		field_click(e)
+	else:
+		field_motion(e)
+
+func field_key(e:InputEventKey,code:int):
+	if e.keycode==KEY_ESCAPE and not sim.finished:
+		if placing>=0 and not app.session.paused: placing=-1
+		else: app.session.pause_game()
+		return
+	if app.session.paused or sim.finished: return
+	if code in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_F1,KEY_F2,KEY_F3,KEY_F4]:
+		var slot:=code-KEY_F1 if code>=KEY_F1 else code-KEY_1
+		control_group(slot,e.ctrl_pressed or e.meta_pressed,e.shift_pressed)
+		return
+	match code:
+		KEY_X,KEY_H: button("2")
+		KEY_ENTER:
+			button("0")
+			center_selected(code)
+		KEY_L:
+			if sim.last_built in sim.units and sim.last_built.owner==0:
+				placing=-1
+				sim.select_unit(sim.last_built)
+				center_selected(code)
+		KEY_F: button("3")
+		KEY_E: button("4")
+		KEY_SPACE: center_selected(code)
+		KEY_EQUAL,KEY_KP_ADD: change_zoom(1.2)
+		KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
+
+func field_motion(e:InputEvent):
+	if e is InputEventPanGesture:
+		follow=null
+		app.focus+=e.delta*24*app.prefs.values.camera/100.0/app.zoom
+		app.update_camera()
+	if e is InputEventMagnifyGesture:
+		pointer=e.position
+		change_zoom(e.factor)
+	if e is InputEventMouseMotion:
+		if hud.minimap.dragging: hud.minimap.drag(pointer)
+		elif panning:
+			app.focus-=e.relative/app.zoom
+			follow=null
+			app.update_camera()
+		elif holding and pointer.distance_to(press)>3: dragging=true
+
+func field_click(e:InputEventMouseButton):
+	var id:int=e.button_index
+	if not e.pressed:
+		if id==MOUSE_BUTTON_MIDDLE: panning=false
+		if id==MOUSE_BUTTON_LEFT:
+			if holding:
+				if dragging or pointer.distance_to(press)>3:
+					sim.select_box(Rect2(app.unproject(box().position),box().size/app.zoom),e.shift_pressed)
+				else:
+					sim.select_unit(sim.player_unit_at(app.unproject(pointer),12/app.zoom),e.shift_pressed)
+			holding=false
+			dragging=false
+			hud.minimap.dragging=false
+		return
+	if id==MOUSE_BUTTON_LEFT:
+		var action:=hud.button_at(pointer)
+		if action.begins_with("group"):
+			var slot:=int(action.trim_prefix("group"))
+			control_group(slot,e.ctrl_pressed or e.meta_pressed or sim.control_groups[slot].is_empty(),e.shift_pressed)
+			return
+		if not action.is_empty():
+			button(action)
+			return
+	if placing>=0 and id==MOUSE_BUTTON_RIGHT:
+		placing=-1
+		return
+	if hud.minimap.press(e,sim.sector_id!=0): return
+	if over_hud(): return
+	var point:Vector2=app.unproject(pointer)
+	match id:
+		MOUSE_BUTTON_WHEEL_UP: change_zoom(1.14)
+		MOUSE_BUTTON_WHEEL_DOWN: change_zoom(1/1.14)
+		MOUSE_BUTTON_MIDDLE: panning=true
+		MOUSE_BUTTON_LEFT:
+			if placing>=0:
+				if sim.build(placing,point): placing=-1
+				else: app.audio.button_sound(false)
+			elif e.ctrl_pressed or e.meta_pressed:
+				sim.destroy(sim.player_unit_at(point,0))
+			elif e.double_click and sim.player_unit_at(point,12/app.zoom) in sim.explorers:
+				sim.group(true)
+			else:
+				press=pointer
+				holding=true
+		MOUSE_BUTTON_RIGHT:
+			sim.order(point,e.shift_pressed)
+
+func over_hud() -> bool:
+	return pointer.y<Hud.TOP or pointer.y>get_viewport().get_visible_rect().size.y-Hud.BASE or hud.card.has_point(pointer)
+
+func axis(a:Key,b:Key) -> int:
+	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
+
+func update_cursor(dt:float,demolish:bool):
+	# CD 0x3EDC and 0x4B54 share a ping-pong counter across the three rows.
+	cursor_phase=fmod(cursor_phase+dt*Sim.STEP_HZ,8.0)
+	var row:=0
+	if not app.menu.visible and not app.test_view and not app.session.paused and not sim.finished:
+		if placing>=0: row=2
+		elif demolish: row=1
+	cursor.frame_coords=Vector2i(4-absi(4-int(cursor_phase)),row)
+	# DOS draws the bottom row at mouse Y + 23, even for the round pointer.
+	cursor.position=pointer.round()+Vector2.DOWN*cursor.scale.y
+	cursor.visible=not app.session.movie.visible and get_viewport().get_visible_rect().has_point(pointer)
+
+func _process(dt):
+	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
+	if app.menu.visible or app.test_view or app.session.paused or sim.finished: return
+	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
+	if not dir.is_zero_approx():
+		follow=null
+		app.focus+=dir.normalized()*dt*650*app.prefs.values.camera/100.0/app.zoom
+		app.update_camera()
+	elif follow:
+		if follow not in sim.units or not sim.known_unit(follow): follow=null
+		else:
+			app.focus=follow.pos
+			app.update_camera()
+	app.sector.hover=null if over_hud() else sim.player_unit_at(app.unproject(pointer),12/app.zoom)
+	app.sector.refresh()

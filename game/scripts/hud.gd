@@ -61,11 +61,11 @@ const RANKS := ["I","II","III","IV","V","VI","VII"]
 const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
 
 func update_panels():
-	top_bar.present(sim,app.faction,app.muted,mouse)
+	top_bar.present(sim,app.controls.faction,app.audio.muted,mouse)
 	minimap.present(sim,app.world_rect())
 	selection_card.present(sim,app.sector.units,traits,mouse)
 	command_bar.present(sim,mouse)
-	production.update_state(sim,app.faction,app.placing,mouse)
+	production.update_state(sim,app.controls.faction,app.controls.placing,mouse)
 	buttons.merge(top_bar.buttons)
 	buttons.merge(command_bar.buttons)
 	buttons.merge(production.buttons)
@@ -76,19 +76,19 @@ func update_overlays(y:float):
 		buttons.mission=card
 	else:
 		mission_hint.hide()
-	var blocked:bool=app.paused or sim.finished
+	var blocked:bool=app.session.paused or sim.finished
 	if production.hovered>=0 and not blocked:
 		var anchor:Vector2=production.position+Vector2(production.size.x-6,-57)
 		build_card.present(production.hovered,sim,traits,anchor)
 	else:
 		build_card.hide()
-	if not blocked and app.placing>=0 and not app.over_hud():
+	if not blocked and app.controls.placing>=0 and not app.controls.over_hud():
 		placement.present(app)
 	else:
 		placement.hide()
-	notification.present(app.sector.hover,blocked or app.dragging or app.placing>=0 or mouse.y>=y)
+	notification.present(app.sector.hover,blocked or app.controls.dragging or app.controls.placing>=0 or mouse.y>=y)
 	if blocked: buttons.clear()
-	if (app.paused and not sim.finished) or (sim.finished and not sim.sector_id and not sim.battle.destruction.active()):
+	if (app.session.paused and not sim.finished) or (sim.finished and not sim.sector_id and not sim.battle.destruction.active()):
 		pause_menu.present(sim,mouse)
 		buttons.merge(pause_menu.buttons)
 	else:
@@ -102,11 +102,11 @@ func _draw():
 	if not app: return
 	buttons.clear()
 	var sz:=get_viewport_rect().size
-	mouse=app.pointer
+	mouse=app.controls.pointer
 	var y:=sz.y-BASE
 	update_panels()
 	update_overlays(y)
-	if app.dragging: draw_marquee(app.box())
+	if app.controls.dragging: draw_marquee(app.controls.box())
 
 func button_at(pos:Vector2) -> String:
 	for k in buttons:

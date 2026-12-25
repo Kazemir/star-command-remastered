@@ -5,7 +5,7 @@ var app
 var failed := false
 
 func open_duel():
-	for player in app.sounds: player.stop()
+	for player in app.audio.sounds: player.stop()
 	app.test_view=preload("duel_view.gd").new()
 	app.hud.get_parent().add_child(app.test_view)
 	app.test_view.open(app)
@@ -13,7 +13,7 @@ func open_duel():
 	app.hud.hide()
 	app.sector.hide()
 	app.hud.set_process(false)
-	app.apply_audio()
+	app.audio.apply_audio()
 
 func close_duel():
 	app.test_view.queue_free()
@@ -21,7 +21,7 @@ func close_duel():
 	app.hud.show()
 	app.sector.show()
 	app.hud.set_process(true)
-	app.apply_audio()
+	app.audio.apply_audio()
 
 func snap(id, crop:=Rect2i()):
 	# A covered macOS window can skip drawing while the simulation advances.
@@ -62,7 +62,7 @@ func click(p:Vector2,id:int=MOUSE_BUTTON_LEFT,shift:=false,ctrl:=false):
 		e.ctrl_pressed=ctrl
 		get_viewport().push_input(e,true)
 
-func drag_selection(start:Vector2,finish:Vector2,add:=false,snapshot:=""):
+func begin_drag(start:Vector2,finish:Vector2,add:=false) -> InputEventMouseButton:
 	var e:=InputEventMouseButton.new()
 	e.button_index=MOUSE_BUTTON_LEFT
 	e.pressed=true
@@ -73,6 +73,10 @@ func drag_selection(start:Vector2,finish:Vector2,add:=false,snapshot:=""):
 	motion.position=finish
 	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
 	get_viewport().push_input(motion,true)
+	return e
+
+func drag_selection(start:Vector2,finish:Vector2,add:=false,snapshot:=""):
+	var e:=begin_drag(start,finish,add)
 	await step(0)
 	if snapshot: await snap(snapshot)
 	e.pressed=false
@@ -104,26 +108,26 @@ func step(dt:int):
 
 func check_top_bar(m):
 	var bar=app.hud.top_bar
-	var previous:Vector2=app.pointer
+	var previous:Vector2=app.controls.pointer
 	var screen:=get_viewport().get_visible_rect()
 	check(bar.get_global_rect()==Rect2(0,0,screen.size.x,app.hud.TOP),"top bar spans viewport")
 	check(not app.hud.buttons.has("galaxy") and bar.sector_id==0,"BASIC hides campaign button")
 	check(app.hud.buttons.audio==bar.get_node("Audio").get_global_rect() and app.hud.buttons.pause==bar.get_node("Pause").get_global_rect(),"top bar button hit areas")
 	for i in 5:
-		app.pointer=bar.resources[i].get_global_rect().get_center()
+		app.controls.pointer=bar.resources[i].get_global_rect().get_center()
 		await step(0)
 		check(bar.hovered_resource==i and bar.resource_count(i)=="%02d"%m.stock[102+i],"stock and hover %d"%(102+i))
-	app.pointer=bar.get_node("Technology").get_global_rect().get_center()
+	app.controls.pointer=bar.get_node("Technology").get_global_rect().get_center()
 	await step(0)
-	check(bar.technology_hover and bar.hovered_resource==-1 and bar.branch==m.research[58+app.faction],"technology tooltip follows faction")
-	app.pointer=previous
+	check(bar.technology_hover and bar.hovered_resource==-1 and bar.branch==m.research[58+app.controls.faction],"technology tooltip follows faction")
+	app.controls.pointer=previous
 	await step(0)
 
 func check_minimap(m):
 	var map=app.hud.minimap
 	var area:Rect2=map.radar.get_global_rect()
 	var old_focus:Vector2=app.focus
-	var old_pointer:Vector2=app.pointer
+	var old_pointer:Vector2=app.controls.pointer
 	var selected:Array=m.selected.duplicate()
 	check(map.sim==m and map.displayed==m.discoveries.size() and map.image.get_size()==Vector2i(120,90),"radar rebuilt for BASIC after campaign")
 	check(map.radar_cell(Vector2i(1,1))==Vector2i.ZERO and map.radar_cell(m.GRID-Vector2i.ONE)==Vector2i(119,89),"DOS radar truncates field cells")
@@ -135,7 +139,7 @@ func check_minimap(m):
 	await drag_selection(area.get_center(),area.end+Vector2(12,5))
 	check(not map.dragging and app.world_rect().end.is_equal_approx(m.WORLD) and selected==m.selected,"drag past radar clamps camera without changing selection")
 	app.focus=old_focus
-	app.pointer=old_pointer
+	app.controls.pointer=old_pointer
 	app.update_camera()
 	await step(0)
 
@@ -188,39 +192,39 @@ func check_descriptions():
 	card.hide()
 
 func check_startup():
-	check(app.movie_id=="logo" and app.movie.is_playing() and app.movie.volume_db<=-80,"CD logo starts muted")
-	check(app.talk_for_tick(70001)=="" and app.talk_for_tick(70000) in ["talk1","talk2","talk3","talk4","talk5"],"TALK depends on BIOS ticks modulo seven")
+	check(app.session.movie_id=="logo" and app.session.movie.is_playing() and app.session.movie.volume_db<=-80,"CD logo starts muted")
+	check(app.session.talk_for_tick(70001)=="" and app.session.talk_for_tick(70000) in ["talk1","talk2","talk3","talk4","talk5"],"TALK depends on BIOS ticks modulo seven")
 	var full:bool="--test-full-intro" in OS.get_cmdline_user_args()
 	if full:
 		var deadline:=Time.get_ticks_msec()+100000
 		var seen_intro:=false
 		while app.menu.page=="movie" and Time.get_ticks_msec()<deadline:
-			seen_intro=seen_intro or app.movie_id=="intro"
+			seen_intro=seen_intro or app.session.movie_id=="intro"
 			await get_tree().process_frame
 		check(seen_intro and app.menu.page=="home","automatic logo and intro playback")
-		app.play_movie("logo")
+		app.session.play_movie("logo")
 	key(KEY_ENTER)
 	await step(0)
-	check(app.movie_id=="intro" and app.movie.is_playing(),"skip logo only")
+	check(app.session.movie_id=="intro" and app.session.movie.is_playing(),"skip logo only")
 	key(KEY_ESCAPE)
 	await step(0)
-	check(app.menu.page=="home" and not app.movie.visible and app.movie.stream==null,"skip all startup movies")
+	check(app.menu.page=="home" and not app.session.movie.visible and app.session.movie.stream==null,"skip all startup movies")
 	for n in range(1,6):
-		app.play_movie("talk%d"%n)
+		app.session.play_movie("talk%d"%n)
 		await step(0)
-		check(app.movie.is_playing() and not app.score.playing,"TALK%d opens without menu music"%n)
+		check(app.session.movie.is_playing() and not app.audio.score.playing,"TALK%d opens without menu music"%n)
 		click(Vector2(400,300))
 		await step(0)
-		check(app.menu.page=="home" and not app.movie.visible,"TALK%d click returns to title"%n)
+		check(app.menu.page=="home" and not app.session.movie.visible,"TALK%d click returns to title"%n)
 	if "--test-audio-toggle" in OS.get_cmdline_user_args():
-		app.play_movie("intro")
+		app.session.play_movie("intro")
 		key(KEY_M)
-		check(app.movie.volume_db>-80 and not app.score.playing,"intro audio without menu music")
+		check(app.session.movie.volume_db>-80 and not app.audio.score.playing,"intro audio without menu music")
 		key(KEY_SPACE)
 		if app.menu.page=="movie": key(KEY_SPACE)
-		check(app.menu.page=="home" and app.score.playing and not app.score.stream_paused,"menu music starts after the last movie")
+		check(app.menu.page=="home" and app.audio.score.playing and not app.audio.score.stream_paused,"menu music starts after the last movie")
 		key(KEY_M)
-		app.score.stop() # Restore the silent startup state for the title tests.
+		app.audio.score.stop() # Restore the silent startup state for the title tests.
 
 func check_flagships():
 	var sector=app.sector.units
@@ -249,7 +253,7 @@ func check_flagships():
 func check_title():
 	var menu=app.menu
 	var m=app.sim
-	check(menu.visible and menu.page=="home" and not app.started and m.time==0,"title freezes BASIC at launch")
+	check(menu.visible and menu.page=="home" and not app.session.started and m.time==0,"title freezes BASIC at launch")
 	await snap("title")
 	click(menu.buttons.credits.get_center())
 	await step(0)
@@ -271,9 +275,9 @@ func check_title():
 	check(menu.current=="sound" and app.prefs.values.music==80,"restore music with keyboard")
 	var track:Rect2=menu.settings.tracks.music
 	click(track.position+Vector2(track.size.x*.25,16))
-	check(app.prefs.values.music==25 and app.muted,"set music volume without unmuting")
+	check(app.prefs.values.music==25 and app.audio.muted,"set music volume without unmuting")
 	key(KEY_F10)
-	check(app.muted and app.prefs.values.music==0,"F10 respects master mute")
+	check(app.audio.muted and app.prefs.values.music==0,"F10 respects master mute")
 	key(KEY_F10)
 	check(app.prefs.values.music==25,"restore music slider")
 	key(KEY_F5)
@@ -329,7 +333,18 @@ func check_title():
 	check(menu.visible and menu.page=="home" and menu.current=="campaign" and m.time==0,"map returns to title")
 	click(menu.buttons.play.get_center())
 	await step(0)
-	check(app.started and not menu.visible and app.sector.visible and app.hud.visible,"start BASIC")
+	check(app.session.started and not menu.visible and app.sector.visible and app.hud.visible,"start BASIC")
+	var previous_selection:Array=m.selected.duplicate()
+	var release:=begin_drag(app.view_center(),app.view_center()+Vector2(120,80))
+	check(app.controls.dragging,"begin marquee before pause")
+	key(KEY_ESCAPE)
+	await step(0)
+	check(not app.controls.holding and not app.controls.dragging and not app.controls.panning and not app.hud.minimap.dragging,"pause clears pointer gestures")
+	key(KEY_ESCAPE)
+	release.pressed=false
+	release.position=app.controls.pointer
+	get_viewport().push_input(release,true)
+	check(not app.session.paused and m.selected==previous_selection,"release after pause preserves selection")
 	key(KEY_ESCAPE)
 	await step(0)
 	await snap("pause-menu")
@@ -337,10 +352,10 @@ func check_title():
 	check(app.hud.buttons.home==app.hud.pause_menu.get_node("Home").get_global_rect(),"pause menu button alignment")
 	click(app.hud.buttons.settings.get_center())
 	await step(0)
-	check(app.paused and menu.visible and menu.page=="settings","settings from pause")
+	check(app.session.paused and menu.visible and menu.page=="settings","settings from pause")
 	key(KEY_ESCAPE)
 	await step(0)
-	check(app.paused and not menu.visible,"settings return to pause")
+	check(app.session.paused and not menu.visible,"settings return to pause")
 	click(app.hud.buttons.restart.get_center())
 	await step(0)
 	check(menu.page=="restart","restart requires confirmation")
@@ -348,7 +363,7 @@ func check_title():
 	await step(0)
 	click(app.hud.buttons.home.get_center())
 	await step(0)
-	check(menu.visible and menu.page=="home" and app.paused,"return to main menu with paused match")
+	check(menu.visible and menu.page=="home" and app.session.paused,"return to main menu with paused match")
 	click(menu.buttons.credits.get_center())
 	await step(0)
 	for k in [KEY_F3,KEY_F3,KEY_F4,KEY_F10,KEY_ESCAPE]: key(k)
@@ -358,7 +373,7 @@ func check_title():
 	await step(0)
 	click(menu.buttons.back.get_center())
 	await step(0)
-	check(menu.page=="home" and app.paused and app.sim==m and m.time==frozen,"map preserves paused BASIC")
+	check(menu.page=="home" and app.session.paused and app.sim==m and m.time==frozen,"map preserves paused BASIC")
 	click(menu.buttons.campaign.get_center())
 	await step(0)
 	click(menu.buttons.launch.get_center())
@@ -369,17 +384,17 @@ func check_title():
 	letter.unicode=109
 	letter.pressed=true
 	get_viewport().push_input(letter,true)
-	check(menu.dialog.name_field.text=="m" and app.muted,"name input bypasses game shortcuts")
+	check(menu.dialog.name_field.text=="m" and app.audio.muted,"name input bypasses game shortcuts")
 	menu.dialog.name_field.text="Вега"
 	await snap("commander")
 	key(KEY_ENTER)
 	await step(0)
-	check(app.campaign.commander=="Вега","commander stored with campaign")
+	check(app.session.campaign.commander=="Вега","commander stored with campaign")
 	check(menu.visible and menu.report.visible and menu.page=="report" and not menu.report.reward and app.sim.time==0,"initial campaign briefing")
-	check(app.score.stream.loop and app.score.stream.get_length()>777 and not app.score.playing,"loop complete CD track, respect mute")
+	check(app.audio.score.stream.loop and app.audio.score.stream.get_length()>777 and not app.audio.score.playing,"loop complete CD track, respect mute")
 	key(KEY_ENTER)
 	await step(0)
-	check(app.sim.sector_id==32 and not menu.visible and not app.paused,"launch solo campaign")
+	check(app.sim.sector_id==32 and not menu.visible and not app.session.paused,"launch solo campaign")
 	check(app.sector.units.flagship_model==6 and app.sector.units.sheet_for(app.sim.mother)==app.sector.units.SECRET_HULLS,"credits choice follows campaign")
 	app.choose_flagship(0)
 	var move:=InputEventMouseMotion.new()
@@ -407,11 +422,11 @@ func check_title():
 	await step(0)
 	var hq=app.sim
 	# Keep the fixture's previously cleared sectors visible on the chart.
-	app.campaign.checkpoint.visited.append_array([43,48])
+	app.session.campaign.checkpoint.visited.append_array([43,48])
 	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
 	if audio: key(KEY_M)
-	var score=app.score.stream
-	if audio: app.score.seek(145.0)
+	var score=app.audio.score.stream
+	if audio: app.audio.score.seek(145.0)
 	for u in hq.units.duplicate():
 		if u.objective: hq.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
 	app._physics_process(.05)
@@ -430,20 +445,23 @@ func check_title():
 	await step(0)
 	check(not menu.visible,"dismiss reward with mouse")
 	hq.mother.pos=hq.nav.get_point_position(Vector2i(3,37))
-	app.center_selected()
+	app.controls.center_selected()
 	await step(0)
 	click(app.project(hq.nav.get_point_position(Vector2i(0,37))),MOUSE_BUTTON_RIGHT)
 	app._physics_process(5.0)
 	await step(0)
-	check(app.sim.sector_id==31 and app.campaign.current==31,"fly through gate from battlefield")
+	check(app.sim.sector_id==31 and app.session.campaign.current==31,"fly through gate from battlefield")
 	check(menu.visible and menu.page=="report" and menu.report.previous==32 and not menu.report.reward,"sector jump report")
 	check(app.sim.campaign_stats[2]==2 and app.sim.time==0,"retain counters and freeze arrival")
+	check(not hq.sound.is_connected(app.audio.play_sound) and not hq.voice.is_connected(app.audio.play_voice),"detach previous sector audio")
+	check(app.sim.sound.is_connected(app.audio.play_sound) and app.sim.voice.is_connected(app.audio.play_voice),"attach current sector audio")
+	check(not app.controls.follow and not app.controls.follow_key and app.controls.placing==-1,"clear input state on sector jump")
 	await snap("jump")
 	if audio:
-		check(app.score.stream==score and app.score.playing and not app.score.stream_paused and app.score.get_playback_position()>=144.0,"CD music across jump")
-		check(app.sounds.all(func(player): return not player.playing),"no unrelated effect at hyperspace entry")
+		check(app.audio.score.stream==score and app.audio.score.playing and not app.audio.score.stream_paused and app.audio.score.get_playback_position()>=144.0,"CD music across jump")
+		check(app.audio.sounds.all(func(player): return not player.playing),"no unrelated effect at hyperspace entry")
 		key(KEY_F10)
-		check(app.score.stream_paused,"music toggle on report")
+		check(app.audio.score.stream_paused,"music toggle on report")
 		key(KEY_F10)
 		key(KEY_M)
 	key(KEY_ESCAPE)
@@ -466,7 +484,7 @@ func check_title():
 	await step(0)
 	key(KEY_ESCAPE)
 	await step(0)
-	check(menu.page=="campaign" and app.campaign.current==31,"cancel replacing campaign")
+	check(menu.page=="campaign" and app.session.campaign.current==31,"cancel replacing campaign")
 	var previous=app.sim
 	key(KEY_2)
 	await step(0)
@@ -476,7 +494,7 @@ func check_title():
 	menu.dialog.name_field.text="Орион"
 	click(menu.buttons.confirm.get_center())
 	await step(0)
-	check(app.active_slot==1 and app.campaign.commander=="Орион" and app.sim.sector_id==32,"launch second campaign by mouse")
+	check(app.session.active_slot==1 and app.session.campaign.commander=="Орион" and app.sim.sector_id==32,"launch second campaign by mouse")
 	key(KEY_ENTER)
 	await check_defeat(1,32,false)
 	key(KEY_ESCAPE)
@@ -489,7 +507,7 @@ func check_title():
 	click(menu.buttons.slot0.get_center())
 	key(KEY_ENTER)
 	await step(0)
-	check(app.active_slot==0 and app.sim==previous and app.campaign.current==31,"resume first slot in memory")
+	check(app.session.active_slot==0 and app.sim==previous and app.session.campaign.current==31,"resume first slot in memory")
 	key(KEY_ESCAPE)
 	await step(0)
 	click(app.hud.buttons.home.get_center())
@@ -501,12 +519,12 @@ func check_title():
 	check(menu.page=="delete_campaign","Ctrl click requests deletion")
 	key(KEY_ESCAPE)
 	await step(0)
-	check(FileAccess.file_exists(app.profiles[1].path),"cancel preserves second file")
+	check(FileAccess.file_exists(app.session.profiles[1].path),"cancel preserves second file")
 	click(menu.buttons.slot1.get_center(),MOUSE_BUTTON_LEFT,false,true)
 	await step(0)
 	click(menu.buttons.confirm.get_center())
 	await step(0)
-	check(not FileAccess.file_exists(app.profiles[1].path) and not app.profiles[1].live and app.campaign.current==31,"confirmed deletion isolated to second slot")
+	check(not FileAccess.file_exists(app.session.profiles[1].path) and not app.session.profiles[1].live and app.session.campaign.current==31,"confirmed deletion isolated to second slot")
 	key(KEY_ESCAPE)
 	await step(0)
 	click(menu.buttons.exit.get_center())
@@ -521,40 +539,40 @@ func check_title():
 	await step(0)
 	click(menu.buttons.confirm.get_center())
 	await step(0)
-	check(menu.page=="campaign" and app.sim==m and not app.campaign.live and not FileAccess.file_exists(app.campaign.path),"delete active slot without resurrecting its simulation")
+	check(menu.page=="campaign" and app.sim==m and not app.session.campaign.live and not FileAccess.file_exists(app.session.campaign.path),"delete active slot without resurrecting its simulation")
 	key(KEY_ESCAPE)
 	await step(0)
 	click(menu.buttons.play.get_center())
 	await step(0)
-	check(not app.paused and not menu.visible and app.sim==m and m.time==0,"continue same mission")
+	check(not app.session.paused and not menu.visible and app.sim==m and m.time==0,"continue same mission")
 
 func check_defeat(slot:int,sector:int,mouse:bool):
 	var menu=app.menu
-	var path:String=app.campaign.path
+	var path:String=app.session.campaign.path
 	var saved:=FileAccess.get_file_as_bytes(path)
 	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
 	var clips:Array=menu.defeat.SOUNDS
 	for i in 3:
-		check(app.sounds[clips[i]].stream.resource_path.ends_with("fx-%d.wav"%(114+i)),"defeat CD clip %d"%i)
+		check(app.audio.sounds[clips[i]].stream.resource_path.ends_with("fx-%d.wav"%(114+i)),"defeat CD clip %d"%i)
 	var audible:=audio and mouse
 	if audible: key(KEY_M)
 	var lost=app.sim
 	lost.resolve_effect(lost.mother,PackedInt32Array([10000,0,0,0,0,0,0,0]),3)
 	app._physics_process(.05)
-	check(lost.finished and not menu.visible and not app.sounds[clips[0]].playing,"finish flagship destruction without duplicate FX-114")
+	check(lost.finished and not menu.visible and not app.audio.sounds[clips[0]].playing,"finish flagship destruction without duplicate FX-114")
 	app._physics_process(3.0)
 	check(menu.visible and menu.defeat.visible and menu.page=="defeat" and menu.defeat.sound_index==1,"CAMPLOSE opens once with first effect")
 	key(KEY_ENTER)
 	check(menu.page=="defeat","ignore early confirmation")
 	for i in 3:
-		check(app.sounds[clips[i]].playing==audible and menu.defeat.sound_index==i+1,"defeat sample %d respects mute"%i)
+		check(app.audio.sounds[clips[i]].playing==audible and menu.defeat.sound_index==i+1,"defeat sample %d respects mute"%i)
 		app._physics_process(.1)
 	app._physics_process(.5)
 	check(menu.defeat.sound_index==3 and menu.page=="defeat","wait for input after three effects")
 	if mouse:
 		await snap("defeat")
 		click(app.view_center())
-		if audible: check(app.ui_sound.playing and app.ui_sound.stream==app.sounds[1].stream,"defeat confirmation FX-62")
+		if audible: check(app.audio.ui_sound.playing and app.audio.ui_sound.stream==app.audio.sounds[1].stream,"defeat confirmation FX-62")
 	else: key(KEY_ESCAPE)
 	await step(0)
 	check(menu.page=="campaign" and menu.galaxy.slot==slot and menu.galaxy.selected==sector and menu.buttons.has("launch"),"defeat returns to lost campaign slot")
@@ -569,10 +587,10 @@ func check_defeat(slot:int,sector:int,mouse:bool):
 func check_finale():
 	var menu=app.menu
 	var final_field:=preload("res://scripts/mission.gd").new(57,Vector2i(-1,-1),57)
-	app.campaign.checkpoint.sector=57
-	app.campaign.checkpoint.visited.append(57)
-	app.campaign_sim=final_field
-	app.switch_field(final_field)
+	app.session.campaign.checkpoint.sector=57
+	app.session.campaign.checkpoint.visited.append(57)
+	app.session.campaign_sim=final_field
+	app.session.switch_field(final_field)
 	for u in final_field.units.duplicate():
 		if u.objective: final_field.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
 	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
@@ -581,25 +599,25 @@ func check_finale():
 	check(not menu.visible and final_field.reward_at<0,"Narvek has no regular reward screen")
 	app._physics_process(.05)
 	await get_tree().create_timer(.4).timeout
-	check(menu.page=="movie" and menu.visible and app.movie.is_playing(),"Narvek movie starts")
+	check(menu.page=="movie" and menu.visible and app.session.movie.is_playing(),"Narvek movie starts")
 	if audio:
-		check(app.score.stream_paused and app.movie.volume_db>-80,"movie replaces campaign music")
+		check(app.audio.score.stream_paused and app.session.movie.volume_db>-80,"movie replaces campaign music")
 		key(KEY_M)
-	check(app.movie.volume_db<=-80 and (not app.score.playing or app.score.stream_paused),"mute covers ending and music")
+	check(app.session.movie.volume_db<=-80 and (not app.audio.score.playing or app.audio.score.stream_paused),"mute covers ending and music")
 	await snap("narvek")
 	if audio: key(KEY_ESCAPE)
 	var deadline:=Time.get_ticks_msec()+16000
 	while menu.page=="movie" and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
-	check(menu.victory.visible and menu.page=="winner" and not app.movie.visible,"movie ends on the WIN2 screen")
+	check(menu.victory.visible and menu.page=="winner" and not app.session.movie.visible,"movie ends on the WIN2 screen")
 	await snap("winner")
 	key(KEY_ENTER)
 	await step(0)
 	check(menu.page=="home" and menu.visible,"winner returns to title")
-	app.campaign.checkpoint={}
-	app.campaign.read()
-	check(app.campaign.checkpoint.get("victory")==final_field.campaign_stats,"victory stats survive reload")
-	app.enter_campaign()
+	app.session.campaign.checkpoint={}
+	app.session.campaign.read()
+	check(app.session.campaign.checkpoint.get("victory")==final_field.campaign_stats,"victory stats survive reload")
+	app.session.enter_campaign()
 	await step(0)
 	check(menu.page=="winner","completed campaign opens results directly")
 	key(KEY_ESCAPE)
@@ -610,25 +628,25 @@ func run(scene):
 	await get_tree().create_timer(.25).timeout
 	app.set_physics_process(false)
 	var m=app.sim
-	check(app.muted and not app.score.playing,"silent startup")
+	check(app.audio.muted and not app.audio.score.playing,"silent startup")
 	await check_startup()
 	await check_title()
 	await check_top_bar(m)
-	var prior_pointer:Vector2=app.pointer
-	app.pointer=app.view_center()
+	var prior_pointer:Vector2=app.controls.pointer
+	app.controls.pointer=app.view_center()
 	var notice=app.hud.notification
 	app.hud.toast("Проверка уведомления",3.0)
 	await step(0)
 	check(notice.is_visible_in_tree() and notice.caption=="Проверка уведомления" and is_equal_approx(notice.get_global_rect().get_center().x,get_viewport().get_visible_rect().size.x*.5),"centered HUD notification")
 	notice.remaining=0
-	app.pointer=prior_pointer
+	app.controls.pointer=prior_pointer
 	await step(0)
 	check(not notice.visible or notice.caption!="Проверка уведомления","expired HUD notification")
-	app.cursor_phase=0.0
+	app.controls.cursor_phase=0.0
 	var frames:=[]
 	for i in 9:
-		app.update_cursor(0.0 if i==0 else app.sim.STEP_DT,false)
-		frames.append(app.cursor.frame)
+		app.controls.update_cursor(0.0 if i==0 else app.sim.STEP_DT,false)
+		frames.append(app.controls.cursor.frame)
 	check(frames==[0,1,2,3,4,3,2,1,0],"CD cursor ping-pong")
 	for modifier in [KEY_CTRL,KEY_META]:
 		var event:=InputEventKey.new()
@@ -637,66 +655,66 @@ func run(scene):
 			event.pressed=down
 			Input.parse_input_event(event)
 			await step(0)
-			check(app.cursor.frame_coords.y==int(down),"demolition modifier %d %s"%[modifier,down])
+			check(app.controls.cursor.frame_coords.y==int(down),"demolition modifier %d %s"%[modifier,down])
 
 	if OS.get_cmdline_user_args().has("--test-audio-toggle"):
 		click(app.hud.buttons.audio.get_center())
 		await step(0)
-		check(not app.muted and not app.hud.top_bar.muted and app.score.playing,"enable score from top bar")
+		check(not app.audio.muted and not app.hud.top_bar.muted and app.audio.score.playing,"enable score from top bar")
 		key(KEY_F9)
-		app.button_sound()
-		check(not app.ui_sound.playing and app.score.playing,"F9 silences effects independently")
+		app.audio.button_sound()
+		check(not app.audio.ui_sound.playing and app.audio.score.playing,"F9 silences effects independently")
 		key(KEY_F9)
 		key(KEY_F10)
-		check(app.score.stream_paused and app.prefs.values.effects==80,"F10 silences music independently")
+		check(app.audio.score.stream_paused and app.prefs.values.effects==80,"F10 silences music independently")
 		key(KEY_F10)
-		var ui=app.ui_sound
-		var ok=app.sounds[1].stream
-		var denied=app.sounds[2].stream
+		var ui=app.audio.ui_sound
+		var ok=app.audio.sounds[1].stream
+		var denied=app.audio.sounds[2].stream
 		check(ok.resource_path.ends_with("fx-062.wav") and denied.resource_path.ends_with("fx-117.wav"),"CD button clips")
 		ui.stop()
 		click(app.hud.buttons["race0"].get_center())
-		check(ui.playing and ui.stream==ok and app.faction==0,"race tab clicks")
+		check(ui.playing and ui.stream==ok and app.controls.faction==0,"race tab clicks")
 		await step(0)
 		click(app.hud.buttons["make0"].get_center())
-		check(ui.playing and ui.stream==denied and app.placing==-1,"unavailable order gets rejection tone")
+		check(ui.playing and ui.stream==denied and app.controls.placing==-1,"unavailable order gets rejection tone")
 		click(app.hud.buttons["race3"].get_center())
 		await step(0)
 		var prev:int=m.production
 		m.production=15
 		ui.stop()
 		click(app.hud.buttons["make57"].get_center())
-		check(ui.playing and ui.stream==ok and app.placing==57,"placement clicks before construction")
-		app.update_cursor(0.0,true)
-		check(app.cursor.frame_coords.y==2,"placement overrides demolition")
+		check(ui.playing and ui.stream==ok and app.controls.placing==57,"placement clicks before construction")
+		app.controls.update_cursor(0.0,true)
+		check(app.controls.cursor.frame_coords.y==2,"placement overrides demolition")
 		key(KEY_ESCAPE)
-		app.update_cursor(0.0,true)
-		check(app.cursor.frame_coords.y==1,"Escape returns to held demolition")
+		app.controls.update_cursor(0.0,true)
+		check(app.controls.cursor.frame_coords.y==1,"Escape returns to held demolition")
 		click(app.hud.buttons["make57"].get_center())
 		click(app.view_center(),MOUSE_BUTTON_RIGHT)
-		app.update_cursor(0.0,false)
-		check(app.cursor.visible and app.cursor.frame_coords.y==0 and app.cursor.position==app.view_center().round()+Vector2(0,2),"right click restores arrow at CD offset")
+		app.controls.update_cursor(0.0,false)
+		check(app.controls.cursor.visible and app.controls.cursor.frame_coords.y==0 and app.controls.cursor.position==app.view_center().round()+Vector2(0,2),"right click restores arrow at CD offset")
 		m.production=prev
 		for i in 5:
-			var path:String=app.sounds[m.UNIT_BUILT_SOUND+i].stream.resource_path
+			var path:String=app.audio.sounds[m.UNIT_BUILT_SOUND+i].stream.resource_path
 			check(path.ends_with("fx-%03d.wav"%[60,66,22,34,46][i]),"production clip %d"%i)
-		check(app.voices.size()==40 and app.voices.values().all(func(clip): return clip and clip.get_length()>0),"40 original radio clips")
+		check(app.audio.voices.size()==40 and app.audio.voices.values().all(func(clip): return clip and clip.get_length()>0),"40 original radio clips")
 		m.group(false)
-		check(app.radio.playing and app.radio.stream in [app.voices[102],app.voices[103],app.voices[104]],"flagship selection voice")
+		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.voices[102],app.audio.voices[103],app.audio.voices[104]],"flagship selection voice")
 		m.halt()
-		check(app.radio.playing and app.radio.stream in [app.voices[106],app.voices[107],app.voices[108]],"command replaces selection voice")
+		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.voices[106],app.audio.voices[107],app.audio.voices[108]],"command replaces selection voice")
 		ui.stop()
 		click(app.hud.buttons["pause"].get_center())
-		check(app.radio.stream_paused and ui.playing and not ui.stream_paused,"pause radio but hear button")
+		check(app.audio.radio.stream_paused and ui.playing and not ui.stream_paused,"pause radio but hear button")
 		await step(0)
 		ui.stop()
 		click(app.hud.buttons["resume"].get_center())
-		check(not app.paused and ui.playing,"resume click")
+		check(not app.session.paused and ui.playing,"resume click")
 		await step(0)
 		key(KEY_M)
-		check(app.muted and app.score.stream_paused and not app.radio.playing,"mute again")
+		check(app.audio.muted and app.audio.score.stream_paused and not app.audio.radio.playing,"mute again")
 		m.select_unit(m.explorers[0])
-		check(not app.radio.playing,"selection stays muted")
+		check(not app.audio.radio.playing,"selection stays muted")
 		click(app.hud.buttons["race3"].get_center())
 		check(not ui.playing,"buttons stay muted")
 		m.selected.clear()
@@ -755,7 +773,7 @@ func run(scene):
 	check(dark and not app.hud.minimap.on_radar(dark) and not m.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
 	check(app.sector.fog.displayed==m.discoveries.size() and app.sector.fog.fog_mask.get_pixel(0,0).r>0 and app.sector.fog.fog_mask.get_pixelv(m.cell_at(m.mother.pos)).r==0,"fog covers unknown space only")
 	await drag_selection(app.project(Vector2(755,530)),app.project(Vector2(679,310)),false,"marquee")
-	check(m.selected.size()==3 and not app.dragging,"reverse box selects three scouts")
+	check(m.selected.size()==3 and not app.controls.dragging,"reverse box selects three scouts")
 	await drag_selection(app.project(Vector2(571,300)),app.project(Vector2(627,366)),true)
 	check(m.selected.size()==4 and m.mother not in m.selected,"Shift box adds fourth scout")
 	key(KEY_1,true)
@@ -781,13 +799,13 @@ func run(scene):
 	var selection=app.hud.selection_card
 	var bounds:Rect2=selection.get_global_rect()
 	check(bounds.position.x>app.hud.minimap.radar.get_global_rect().end.x and bounds.end.x<app.hud.production.position.x and bounds.end.y==get_viewport().get_visible_rect().end.y,"selection card fits between radar and orders")
-	var previous_pointer:Vector2=app.pointer
+	var previous_pointer:Vector2=app.controls.pointer
 	for index in 4:
-		app.pointer=selection.gauges[index].get_global_rect().get_center()
+		app.controls.pointer=selection.gauges[index].get_global_rect().get_center()
 		await step(0)
 		check(selection.hovered_system==index,"flagship subsystem hover %d"%index)
 	check(selection.tooltip(m.mother,2).contains("шаттла") and selection.tooltip(m.explorers[0],2).contains("действия"),"different tech tips for flagship and scouts")
-	app.pointer=previous_pointer
+	app.controls.pointer=previous_pointer
 	click(app.project(m.academy.pos+Vector2.UP*33))
 	check(m.selected==[m.find_type(61)],"select tall Academy")
 	await step(0)
@@ -835,41 +853,41 @@ func run(scene):
 		click(app.hud.buttons["race"+str(index)].get_center())
 		await step(0)
 		check(app.hud.top_bar.branch==m.research[58+index],"top bar switches to faction %d"%index)
-		var aligned:bool=app.faction==index and production.buttons.size()==20
+		var aligned:bool=app.controls.faction==index and production.buttons.size()==20
 		for slot in 16:
 			var rect:Rect2=app.hud.buttons["make"+str(index*16+slot)]
 			aligned=aligned and panel_rect.encloses(rect) and rect==production.orders.get_child(slot).get_global_rect()
 		check(aligned,"all slots aligned in faction %d"%index)
 	await step(0)
-	check(app.faction==0 and app.hud.buttons.has("make0"),"Computron panel")
+	check(app.controls.faction==0 and app.hud.buttons.has("make0"),"Computron panel")
 	click(app.hud.buttons["race3"].get_center())
 	await step(0)
 	for id in [48,49,56,63]:
-		app.pointer=app.hud.buttons["make"+str(id)].get_center()
+		app.controls.pointer=app.hud.buttons["make"+str(id)].get_center()
 		await step(0)
 		var tip=app.hud.build_card
 		check(tip.is_visible_in_tree() and tip.order==id and screen.encloses(tip.get_global_rect()) and tip.get_global_rect().end.y<panel_rect.position.y,"visible build card %d"%id)
 		await snap("details"+str(id))
-	app.pointer=app.hud.buttons["make57"].get_center()
+	app.controls.pointer=app.hud.buttons["make57"].get_center()
 	await step(0)
 	check(app.hud.top_bar.resource_count(1)=="%02d"%m.stock[103],"crystal count after harvesting")
 	await snap("industry")
 	click(app.hud.buttons["make57"].get_center())
 	await step(0)
-	check(app.placing==57,"preview station")
+	check(app.controls.placing==57,"preview station")
 	key(KEY_ESCAPE)
-	check(app.placing==-1 and not app.paused,"cancel without pausing")
+	check(app.controls.placing==-1 and not app.session.paused,"cancel without pausing")
 	click(app.hud.buttons["make57"].get_center())
-	app.pointer=app.project(m.mother.pos)
+	app.controls.pointer=app.project(m.mother.pos)
 	await step(0)
 	check(app.hud.placement.visible and not app.hud.placement.problem.is_empty(),"placement warns about occupied flagship position")
-	app.pointer=app.project(Vector2(407,336))
+	app.controls.pointer=app.project(Vector2(407,336))
 	await step(0)
 	check(app.hud.placement.is_visible_in_tree() and app.hud.placement.order==57 and app.hud.placement.problem.is_empty(),"valid station preview")
 	check(not app.hud.build_card.visible,"hide build card during placement")
 	await snap("placement")
 	click(app.project(Vector2(407,336)))
-	check(m.last_built!=null and m.last_built.kind==53 and app.placing==-1,"confirm station")
+	check(m.last_built!=null and m.last_built.kind==53 and app.controls.placing==-1,"confirm station")
 	await step(20)
 	check(not app.hud.placement.visible,"hide preview after construction")
 	click(app.hud.buttons["make49"].get_center())
@@ -893,18 +911,18 @@ func run(scene):
 		get_viewport().push_input(press,true)
 		subject.pos=origin
 		await step(0)
-		check(app.focus==Vector2(1200,900) and not app.follow,"camera stops on release %d"%code)
+		check(app.focus==Vector2(1200,900) and not app.controls.follow,"camera stops on release %d"%code)
 	# Restore the selected ship for the next panel check.
 	key(KEY_L)
 	var station=m.find_type(53)
-	app.follow=null
+	app.controls.follow=null
 	app.focus=station.pos
 	app.update_camera()
 	await step(0)
 	click(app.project(station.pos))
 	var before_drops:int=m.resources.size()
 	key(KEY_E)
-	check(m.selected==[station] and app.follow==station and station.alive and m.resources.size()==before_drops,"E follows selected Missile Base without demolition")
+	check(m.selected==[station] and app.controls.follow==station and station.alive and m.resources.size()==before_drops,"E follows selected Missile Base without demolition")
 	click(app.project(station.pos),MOUSE_BUTTON_LEFT,false,true)
 	check(station not in m.units and m.resources.size()==before_drops+2,"Ctrl-click leaves two pickups at Missile Base")
 	# Place four ships in the open corridor and drive the real mouse handlers.
@@ -939,17 +957,17 @@ func run(scene):
 	await other_panels(m)
 	# Exercise the real confirm path, keeping only the test runner alive.
 	reparent(get_tree().root)
-	app.button("pause")
-	app.button("restart")
+	app.controls.button("pause")
+	app.controls.button("restart")
 	await step(0)
 	click(app.menu.buttons.confirm.get_center())
 	await get_tree().scene_changed
 	app=get_tree().current_scene
-	check(app.started and not app.menu.visible and not app.paused and app.sim!=m,"restart opens fresh BASIC directly")
+	check(app.session.started and not app.menu.visible and not app.session.paused and app.sim!=m,"restart opens fresh BASIC directly")
 	app.quit_game(1 if failed else 0)
 
 func terran_panel(m):
-	app.follow=null
+	app.controls.follow=null
 	app.focus=Vector2(510,360)
 	app.zoom=1.6
 	app.update_camera()
@@ -967,27 +985,27 @@ func terran_panel(m):
 				if m.site_issue(m.site(id,point)).is_empty():
 					spot=point
 					break
-		app.pointer=app.project(spot)
+		app.controls.pointer=app.project(spot)
 		await step(0)
-		click(app.pointer)
-		check(app.placing==-1 and m.owned(m.Research.kind_for(id))!=null,"panel places "+str(id))
+		click(app.controls.pointer)
+		check(app.controls.placing==-1 and m.owned(m.Research.kind_for(id))!=null,"panel places "+str(id))
 	var fleet:Array=[]
 	for id in [50,51,52,53,54,55,60,61]:
 		m.production=15
 		click(app.hud.buttons["make"+str(id)].get_center())
-		check(app.placing==-1 and m.last_built.kind==m.Research.kind_for(id),"panel launches "+str(id))
+		check(app.controls.placing==-1 and m.last_built.kind==m.Research.kind_for(id),"panel launches "+str(id))
 		fleet.append(m.last_built)
 	m.selected.assign(fleet)
 	await step(1)
 	m.production=15
 	app.hud.notification.remaining=0
-	app.pointer=Vector2(200,120)
+	app.controls.pointer=Vector2(200,120)
 	await step(0)
 	await snap("terran-fleet")
 	click(app.hud.buttons["make63"].get_center())
 	await step(0)
 	click(app.view_center())
-	check(app.placing==-1 and m.production==0 and m.battle.repairs.size()==1,"Controller orders a launch, not a second station")
+	check(app.controls.placing==-1 and m.production==0 and m.battle.repairs.size()==1,"Controller orders a launch, not a second station")
 
 func other_panels(m):
 	for code in m.MATERIALS: m.stock[code]=200
@@ -1004,15 +1022,15 @@ func other_panels(m):
 		m.research[58+race].slots.assign(range(16))
 		click(app.hud.buttons["race"+str(race)].get_center())
 		await step(0)
-		check(app.faction==race,"switch production tab %d"%race)
+		check(app.controls.faction==race,"switch production tab %d"%race)
 		for slot in [0,11,14,2,12,15]:
 			var id:int=race*16+slot
 			m.production=15
 			click(app.hud.buttons["make"+str(id)].get_center())
 			if not m.is_unit_order(id):
 				var offset:Vector2={0:Vector2(-120,0),11:Vector2(48,-72),14:Vector2(120,72),15:Vector2(220,-72)}[slot]
-				app.pointer=app.project(m.mother.pos+offset)
+				app.controls.pointer=app.project(m.mother.pos+offset)
 				await step(0)
-				click(app.pointer)
-			check(app.placing==-1 and m.production<15 and m.owned(m.Research.kind_for(id))!=null,"panel order %d"%id)
+				click(app.controls.pointer)
+			check(app.controls.placing==-1 and m.production<15 and m.owned(m.Research.kind_for(id))!=null,"panel order %d"%id)
 		await snap("fleet-"+str(race))

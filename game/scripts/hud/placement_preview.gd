@@ -7,7 +7,7 @@ var order:=-1
 
 func present(parent):
 	app=parent
-	order=app.placing
+	order=app.controls.placing
 	show()
 	queue_redraw()
 
@@ -19,10 +19,10 @@ func _draw():
 		draw_rect(demo,Hud.CYAN,false,2)
 		draw_tip(Hud.CYAN)
 		return
-	if order<0 or order!=app.placing: return
+	if order<0 or order!=app.controls.placing: return
 	var id:=order
 	var sim:Sim=app.sim
-	var mouse:Vector2=app.pointer
+	var mouse:Vector2=app.controls.pointer
 	problem=""
 	if id%16==15 and id!=15:
 		var ability:String=Sim.Research.PANEL[58+floori(id/16.0)][15]

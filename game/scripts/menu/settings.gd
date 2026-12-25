@@ -83,7 +83,7 @@ func press(app,key:String,point:Vector2):
 		if not track.has_point(point): return false
 		var k:float=(point.x-track.position.x)/track.size.x
 		app.set_preference(key,floori(k*3) if key=="speed" else k>=.5)
-		app.button_sound()
+		app.audio.button_sound()
 	elif track.has_point(point):
 		drag=key
 		slide(app,point.x)
@@ -99,4 +99,4 @@ func handle_drag(app,e:InputEventMouse):
 	if e is InputEventMouseMotion: slide(app,e.position.x)
 	if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 		finish_drag(app)
-		app.button_sound()
+		app.audio.button_sound()
