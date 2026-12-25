@@ -36,17 +36,17 @@ func test_close_attack():
 	sim.units.assign([scout])
 	scout.pos=Vector2(503,480)
 	var enemy:=sim.spawn(33,2,scout.pos+Vector2(96,0),"Explorer")
-	sim.rebuild_paths()
-	sim.select_unit(scout)
-	check(sim.order(enemy.pos) and scout.course.is_empty(),"ordinary attack holds position at 96 px")
-	check(sim.order(enemy.pos,true) and not scout.convoy and not scout.course.is_empty(),"Shift attack closes inside range without forming a column")
+	sim.movement.rebuild_paths()
+	sim.commands.select_unit(scout)
+	check(sim.commands.order(enemy.pos) and scout.course.is_empty(),"ordinary attack holds position at 96 px")
+	check(sim.commands.order(enemy.pos,true) and not scout.convoy and not scout.course.is_empty(),"Shift attack closes inside range without forming a column")
 	scout.readiness=Mission.State.READY
 	scout.heading=PI/2
-	sim.move_ship(scout)
+	sim.movement.move_ship(scout)
 	sim.battle.update()
 	check(sim.battle.shots.any(func(s): return s.source==scout and s.target==enemy) and scout.moving,"fire at selected target while closing")
 	for tick in 80:
-		sim.move_ship(scout)
+		sim.movement.move_ship(scout)
 		sim.battle.follow(scout)
 	check(enemy.pos-scout.pos==Vector2(48,0) and scout.course.is_empty(),"two 46 px hulls stop on adjacent footprints")
 	enemy.pos.x+=24
@@ -57,16 +57,16 @@ func test_close_attack():
 		sim.battle.follow(scout)
 		if not scout.course.is_empty(): break
 	check(not scout.course.is_empty(),"two-cell displacement refreshes close attack inside firing range")
-	check(sim.order(enemy.pos) and scout.course.is_empty() and not scout.close_attack,"plain attack cancels closing")
-	sim.order(enemy.pos,true)
-	sim.halt()
+	check(sim.commands.order(enemy.pos) and scout.course.is_empty() and not scout.close_attack,"plain attack cancels closing")
+	sim.commands.order(enemy.pos,true)
+	sim.commands.halt()
 	check(not scout.close_attack and not sim.battle.pursuit.has(scout),"halt cancels close attack")
 	for y in Mission.GRID.y: sim.terrain_solid[Vector2i(sim.cell_at(scout.pos).x+2,y)]=true
-	sim.rebuild_paths()
-	check(sim.order(enemy.pos,true) and scout.course.is_empty() and sim.battle.acquire(scout)==enemy,"blocked approach retains firing target")
+	sim.movement.rebuild_paths()
+	check(sim.commands.order(enemy.pos,true) and scout.course.is_empty() and sim.battle.acquire(scout)==enemy,"blocked approach retains firing target")
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
-	sim.order(enemy.pos,true)
+	sim.movement.rebuild_paths()
+	sim.commands.order(enemy.pos,true)
 	sim.units.erase(enemy)
 	sim.battle.follow(scout)
 	check(not scout.close_attack and scout.course.is_empty(),"lost target stops closing")
@@ -80,11 +80,11 @@ func test_halt_ownership():
 		ship.moving=true
 		sim.battle.focus(ship,friend if ship==enemy else enemy)
 	sim.battle.cooling[enemy]=true
-	sim.select_unit(enemy)
-	sim.halt()
+	sim.commands.select_unit(enemy)
+	sim.commands.halt()
 	check(sim.selected==[enemy] and enemy.moving and sim.battle.cooling.has(enemy),"inspect enemy without stopping or resetting fire")
 	sim.selected.append(friend)
-	sim.halt()
+	sim.commands.halt()
 	check(sim.battle.pursuit.get(enemy)==friend and enemy.course.size()==1 and enemy.moving,"halt leaves hostile pursuit intact")
 	check(not sim.battle.pursuit.has(friend) and friend.course.is_empty() and not friend.moving,"halt friendly ship in mixed selection")
 
@@ -92,43 +92,43 @@ func test_control_groups():
 	var sim:=Mission.new()
 	sim.terrain_solid.clear()
 	sim.units.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	var fleet:Array[Mission.Unit]=[]
 	for i in 150:
 		fleet.append(sim.spawn(33,0,Vector2(500+i%15*48,600+floori(i/15.0)*48),"Scout"))
 	sim.selected.assign(fleet)
-	check(sim.save_group(0),"save fleet without DOS cap")
+	check(sim.commands.save_group(0),"save fleet without DOS cap")
 	sim.selected.assign(fleet.slice(100))
 	sim.selected.append(sim.mother)
-	sim.save_group(1)
+	sim.commands.save_group(1)
 	sim.selected.clear()
-	check(sim.recall_group(0) and sim.selected==fleet,"all 150 members in order")
-	check(sim.order(Vector2(2303,1440)),"large fleet accepts move")
+	check(sim.commands.recall_group(0) and sim.selected==fleet,"all 150 members in order")
+	check(sim.commands.order(Vector2(2303,1440)),"large fleet accepts move")
 	var arrivals:Array[Rect2]=[]
 	for u in fleet:
 		if u.course.is_empty(): continue
 		var area:=Rect2(u.course[-1]-Mission.SHIP/2,Mission.SHIP)
 		if not arrivals.any(func(other): return area.intersects(other)): arrivals.append(area)
 	check(arrivals.size()==150,"150 non-overlapping destinations on open terrain")
-	sim.recall_group(1,true)
+	sim.commands.recall_group(1,true)
 	check(sim.selected.size()==151 and sim.selected.back()==sim.mother,"merge groups without duplicates")
-	sim.select_unit(sim.academy)
-	check(not sim.save_group(0) and sim.control_groups[0]==fleet,"station cannot overwrite ships")
-	check(not sim.recall_group(2) and sim.selected==[sim.academy],"empty recall preserves selection")
-	sim.recall_group(1,true)
+	sim.commands.select_unit(sim.academy)
+	check(not sim.commands.save_group(0) and sim.control_groups[0]==fleet,"station cannot overwrite ships")
+	check(not sim.commands.recall_group(2) and sim.selected==[sim.academy],"empty recall preserves selection")
+	sim.commands.recall_group(1,true)
 	check(sim.selected==sim.control_groups[1],"replace inspected station before merge")
 	sim.resolve_effect(fleet[101],PackedInt32Array([200,0,0,0,0,0,0,0]),2)
 	sim.resolve_effect(fleet[102],PackedInt32Array([0,0,0,0,0,0,200,0]),2)
 	check(fleet[102].owner==2 and sim.control_groups[0].size()==148 and sim.control_groups[1].size()==49,"death and capture remove members from every group")
 	sim.selected.clear()
-	check(sim.save_group(1) and not sim.recall_group(1),"clear slot with empty selection")
+	check(sim.commands.save_group(1) and not sim.commands.recall_group(1),"clear slot with empty selection")
 
 func test_group():
 	var original=m
 	m=Mission.new()
-	m.group(true)
+	m.commands.group(true)
 	var goal:=Vector2(431,240)
-	check(m.order(goal),"group rounds Academy")
+	check(m.commands.order(goal),"group rounds Academy")
 	run_for(22)
 	var arrived:=true
 	for scout in m.explorers:
@@ -138,7 +138,7 @@ func test_group():
 		m.explorers[i].pos=Vector2(263+i*48,216)
 		m.explorers[i].course.clear()
 	for i in 15: m.explorers[0].gain_credit(true)
-	check(m.order(Vector2(671,216),true),"Shift convoy order")
+	check(m.commands.order(Vector2(671,216),true),"Shift convoy order")
 	run_for(18)
 	var line:=true
 	for i in 4:
@@ -148,10 +148,10 @@ func test_group():
 	var b=m.explorers[1]
 	a.pos=Vector2(287,216)
 	b.pos=Vector2(527,216)
-	m.select_unit(a)
-	m.order(Vector2(575,216))
-	m.select_unit(b)
-	m.order(Vector2(239,216))
+	m.commands.select_unit(a)
+	m.commands.order(Vector2(575,216))
+	m.commands.select_unit(b)
+	m.commands.order(Vector2(239,216))
 	run_for(16)
 	check(a.pos.x>b.pos.x and a.course.is_empty() and b.course.is_empty(),"opposing ships pass")
 	m=original
@@ -162,13 +162,13 @@ func test_demolition():
 	var base:=sim.owned(73)
 	var enemy:=sim.units.filter(func(u): return u.kind>=50 and u.owner!=0).front() as Mission.Unit
 	for u in [sim.mother,sim.explorers[0],enemy,sim.find_type(44)]:
-		sim.destroy(u)
+		sim.commands.destroy(u)
 		check(u in sim.units and u.alive,"protect non-building or foreign target %s"%u.kind)
-	sim.select_unit(school)
-	sim.destroy(school)
+	sim.commands.select_unit(school)
+	sim.commands.destroy(school)
 	check(not school.alive and school not in sim.units and school not in sim.schools and sim.selected.is_empty(),"one click removes academy and stops training")
-	sim.destroy(base)
-	check(not base.alive and sim.owned(73)==null and sim.charge_period()==37,"remove unselected base and recalculate production")
+	sim.commands.destroy(base)
+	check(not base.alive and sim.owned(73)==null and sim.construction.charge_period()==37,"remove unselected base and recalculate production")
 	var fx=sim.battle.destruction
 	check(fx.blasts.size()==24 and fx.fragments.size()==72,"demolition of academy and main base")
 	check(fx.fragments[0].pos==school.pos-Vector2(11,0),"academy debris anchor")
@@ -213,16 +213,16 @@ func test_salvage():
 	sim.rng.seed=1234
 	sim.resources.clear()
 	var stock:=sim.stock.duplicate()
-	sim.destroy(sim.academy)
+	sim.commands.destroy(sim.academy)
 	check(sim.stock==stock and sim.resources.size()==2,"demolition leaves two pickups without refund")
 	for i in 400:
 		sim.step_units()
-		sim.mine()
+		sim.mining.mine()
 		if not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null: break
 	check(not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null and sim.stock==stock,"salvage in flight is not spendable")
 	for i in 400:
 		sim.step_units()
-		sim.mine()
+		sim.mining.mine()
 		if sim.resources.is_empty() and sim.shuttles.is_empty(): break
 	stock[106]+=2
 	stock[103]+=1
@@ -240,25 +240,52 @@ func test_salvage():
 	check(totals=={106:20,104:16,102:16,105:16,103:17},"race-specific wrecks and flagship amounts")
 	check(sim.stock==stock,"combat never credits stock immediately")
 
+func test_components():
+	var field:=Mission.new()
+	var parts:=[field.commands,field.construction,field.movement,field.mining,field.training]
+	check(parts.all(func(part): return part.sim!=m and part.sim.movement==parts[2]),"each component uses its own mission")
+	field.commands.group(false)
+	field.training.next_training=5.0
+	check(m.commands.reply_count==0 and m.training.next_training==0.25 and field.nav!=m.nav,"orders, training and grids isolated between missions")
+	field=null
+	check(parts.all(func(part): return part.sim==null),"components do not retain discarded mission")
+
+func test_hull_masks():
+	var field:=Mission.new()
+	var grid:=field.nav
+	var valid:=true
+	var center:=grid.get_point_position(Vector2i(16,16))
+	for width in [23,46,92,144]:
+		for offset in [Vector2(23,0),Vector2(22.5,-11.5),Vector2(-24,17.25)]:
+			var obstacle:=Rect2(center+offset,Vector2(width,width))
+			grid.fill_solid_region(grid.region,false)
+			field.movement.mask_hull(grid,Mission.SHIP,obstacle)
+			for y in range(12,26):
+				for x in range(12,26):
+					var cell:=Vector2i(x,y)
+					var hull:=Rect2(grid.get_point_position(cell)-Mission.SHIP/2,Mission.SHIP)
+					if grid.is_point_solid(cell)!=obstacle.intersects(hull): valid=false
+	check(valid,"navigation mask matches hull overlap including flush edges")
+
 func test_paths():
 	var sim:=Mission.new()
 	var origin:=Vector2i(20,14)
 	var beyond:=Vector2i(61,22)
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"three stations close the passage")
-	sim.destroy(sim.find_type(53))
+	sim.commands.destroy(sim.find_type(53))
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
-	sim.destroy(sim.point_unit(Mission.PASS,1))
+	sim.commands.destroy(sim.commands.point_unit(Mission.PASS,1))
 	check(not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
-	check(not sim.order(Vector2(97.5,23.5)*Mission.CELL),"packed solinite blocks the next corridor")
+	check(not sim.commands.order(Vector2(97.5,23.5)*Mission.CELL),"packed solinite blocks the next corridor")
 	sim.terrain_solid.clear()
 	sim.units.clear()
 	sim.resources.clear()
 	for y in Mission.GRID.y:
 		if y!=14: sim.terrain_solid[Vector2i(24,y)]=true
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	check(sim.nav.get_id_path(origin,Vector2i(28,14)).is_empty(),"24-pixel gap rejects 46-pixel hull")
 	sim.terrain_solid.erase(Vector2i(24,13))
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	check(not sim.nav.get_id_path(origin,Vector2i(28,14)).is_empty(),"48-pixel gap admits hull")
 	var corner:=sim.nav.get_id_path(Vector2i(22,13),Vector2i(23,14))
 	check(corner.size()==2,"CD diagonal checks only the landing footprint")
@@ -278,22 +305,22 @@ func test_navigation_cd():
 				var cell:=Vector2i(x,y)
 				if not Rect2i(start,span).has_point(cell) and not Rect2i(end,span).has_point(cell):
 					sim.terrain_solid[cell]=true
-		sim.rebuild_paths()
-		var grid:=sim.pursuit_grid(u.frame.size)
+		sim.movement.rebuild_paths()
+		var grid:=sim.movement.pursuit_grid(u.frame.size)
 		u.pos=grid.get_point_position(start)
 		var goal:=grid.get_point_position(end)
-		check(sim.route([u],goal) and u.course.size()==1,"diagonal-only channel %d"%kind)
-		for tick in 32: sim.move_ship(u)
+		check(sim.movement.route([u],goal) and u.course.size()==1,"diagonal-only channel %d"%kind)
+		for tick in 32: sim.movement.move_ship(u)
 		check(u.pos==goal and u.course.is_empty(),"diagonal landing %d"%kind)
 		sim.terrain_solid[end+span-Vector2i.ONE]=true
-		sim.rebuild_paths()
-		check(sim.pursuit_grid(u.frame.size).is_point_solid(end),"corner of hull blocks landing %d"%kind)
+		sim.movement.rebuild_paths()
+		check(sim.movement.pursuit_grid(u.frame.size).is_point_solid(end),"corner of hull blocks landing %d"%kind)
 
 	var field:=Mission.new(31)
 	field.units.clear()
 	field.terrain_solid.clear()
-	field.rebuild_paths()
-	var line:=Mission.grid_route(field.nav,Vector2i(50,50),Vector2i(56,52))
+	field.movement.rebuild_paths()
+	var line:=Mission.Movement.grid_route(field.nav,Vector2i(50,50),Vector2i(56,52))
 	var cells:=[]
 	for pos in line: cells.append(field.cell_at(pos)-Vector2i(50,50))
 	check(cells==[Vector2i.ZERO,Vector2i(1,1),Vector2i(2,2),Vector2i(3,2),Vector2i(4,2),Vector2i(5,2),Vector2i(6,2)],"CD direct path finishes on the long axis")
@@ -302,13 +329,13 @@ func test_navigation_cd():
 	var obstacle:=field.spawn(42,0,Vector2(539.5,515.5),"")
 	var straight:=PackedVector2Array([pilot.pos+Vector2(24,24),pilot.pos+Vector2(48,48)])
 	pilot.course=straight.duplicate()
-	field.move_ship(pilot)
+	field.movement.move_ship(pilot)
 	check(pilot.course[0]==Vector2(503,504),"computer tries clockwise first")
 	pilot.pos=Vector2(503,480)
 	pilot.moving=false
 	pilot.course=straight.duplicate()
 	pilot.previous_cell=Vector2(503,504)
-	field.move_ship(pilot)
+	field.movement.move_ship(pilot)
 	check(pilot.course[0]==Vector2(527,480),"skip previous cell, take counterclockwise step")
 
 	# Close the two-cell corridor with a parked hostile. Open a bypass
@@ -322,13 +349,13 @@ func test_navigation_cd():
 		field.terrain_solid.clear()
 		for x in Mission.GRID.x:
 			for y in [18,21]: field.terrain_solid[Vector2i(x,y)]=true
-		field.rebuild_paths()
-		for tick in retry-1: field.move_ship(pilot)
+		field.movement.rebuild_paths()
+		for tick in retry-1: field.movement.move_ship(pilot)
 		check(pilot.waiting==retry-1 and not pilot.course.is_empty(),"blocked before attempt %d"%retry)
 		if retry<100:
 			field.terrain_solid.clear()
-			field.rebuild_paths()
-		field.move_ship(pilot)
+			field.movement.rebuild_paths()
+		field.movement.move_ship(pilot)
 		if retry==100:
 			check(pilot.course.is_empty() and pilot.waiting==0,"cancel blocked move on attempt 100")
 		else:
@@ -342,7 +369,7 @@ func test_harvest():
 		var point:=sim.mother.pos+Vector2(120,0)
 		sim.resources.clear()
 		var quantity:=3 if code==106 else 2
-		sim.add_deposit(point,code,quantity,5)
+		sim.mining.add_deposit(point,code,quantity,5)
 		var item:=sim.resources[point]
 		for i in 600:
 			sim.tick(1.0/60)
@@ -361,11 +388,11 @@ func test_launch_interval():
 	sim.resources.clear()
 	sim.mineral_rng.seed=91
 	sim.mother.readiness=10
-	sim.drop_item(sim.mother.pos+Vector2(64,0),103,1)
-	sim.drop_item(sim.mother.pos+Vector2(96,0),103,3)
+	sim.mining.drop_item(sim.mother.pos+Vector2(64,0),103,1)
+	sim.mining.drop_item(sim.mother.pos+Vector2(96,0),103,3)
 	var launches:=[]
 	for tick in range(1,180):
-		sim.mine()
+		sim.mining.mine()
 		if sim.mother.readiness==-149: launches.append(tick)
 	check(launches==[8,175],"167 ticks between launches including recharge and bay opening")
 
@@ -375,34 +402,34 @@ func test_shuttle_rules():
 	sim.mineral_rng.seed=123
 	sim.mother.readiness=10
 	var base:=sim.mother.pos
-	sim.drop_item(base+Vector2(138,0),103,1)
-	sim.mine()
+	sim.mining.drop_item(base+Vector2(138,0),103,1)
+	sim.mining.mine()
 	check(sim.bay_goal==0,"150 pixels between lower-left anchors is out of range")
 	var point:=base+Vector2(137,161)
-	sim.drop_item(point,102,2)
-	sim.mine()
+	sim.mining.drop_item(point,102,2)
+	sim.mining.mine()
 	check(sim.bay_goal==7,"diagonal at 149 pixels is in range")
 	sim.mother.pos-=Vector2(1,1)
-	sim.mine()
+	sim.mining.mine()
 	check(sim.bay_goal==0 and sim.mother.readiness==10,"moving out of range cancels opening for free")
 	sim.mother.pos=base
 	sim.mother.heading=PI/2
 	sim.bay_frame=7
-	sim.try_launch()
+	sim.mining.try_launch()
 	var craft:=sim.shuttles[0]
 	check(craft.sample==point and craft.primary==4 and craft.secondary==8 and sim.mother.readiness==-150,"launch uses flagship facing and spends charge")
 	craft.pos=point-Vector2(20,0)
-	sim.collect_nearby(craft)
+	sim.mining.collect_nearby(craft)
 	check(not craft.cargo,"pickup excludes 20 pixels")
 	craft.pos+=Vector2.RIGHT
-	sim.collect_nearby(craft)
+	sim.mining.collect_nearby(craft)
 	check(craft.cargo.code==102 and craft.cargo_offset==Vector2(19,0) and craft.secondary==12,"pickup preserves offset and sets opposite heading")
 	var before:=sim.stock.duplicate()
 	sim.mother.readiness=10
-	sim.drop_item(base+Vector2(110,0),104,1)
-	sim.try_launch()
+	sim.mining.drop_item(base+Vector2(110,0),104,1)
+	sim.mining.try_launch()
 	check(sim.shuttles.size()==2,"a charged flagship launches during a long return")
-	for i in 150: sim.mine()
+	for i in 150: sim.mining.mine()
 	before[102]+=2
 	before[104]+=1
 	check(sim.stock==before and sim.shuttles.is_empty(),"overlapping flights credit each cargo once")
@@ -416,7 +443,7 @@ func test_all_panels():
 		sim.schools.clear()
 		sim.units.append(sim.mother)
 		sim.terrain_solid.clear()
-		sim.rebuild_paths()
+		sim.movement.rebuild_paths()
 		for code in Mission.MATERIALS: sim.stock[code]=100
 		var branch:Mission.Research=sim.research[58+race]
 		branch.slots.assign(range(16))
@@ -429,11 +456,11 @@ func test_all_panels():
 			var point:=Vector2(503+slot*168,600)
 			sim.mother.pos=point+Vector2(0,120)
 			sim.production=15
-			if slot==11: check(not sim.build(panel+12),"factory required %d"%race)
-			if slot==14: check(not sim.build(panel+15,point),"station required %d"%race)
+			if slot==11: check(not sim.construction.build(panel+12),"factory required %d"%race)
+			if slot==14: check(not sim.construction.build(panel+15,point),"station required %d"%race)
 			var before:=sim.stock.duplicate()
 			sounds.clear()
-			check(sim.build(id,point),"order %d"%id)
+			check(sim.construction.build(id,point),"order %d"%id)
 			var expected:=Mission.UNIT_BUILT_SOUND if kind<44 else Mission.STATION_BUILT_SOUND
 			if slot==15: expected=Mission.ABILITY_SOUNDS[race]
 			check(sounds==[expected],"single production sound %d"%id)
@@ -461,50 +488,50 @@ func test_all_panels():
 
 func test_radio():
 	var sim:=Mission.new()
-	sim.voice_rng.seed=7
+	sim.commands.voice_rng.seed=7
 	var state:=sim.rng.state
 	var spoken:Array[int]=[]
 	var effects:Array[int]=[]
 	sim.voice.connect(func(fx): spoken.append(fx))
 	sim.sound.connect(func(index): effects.append(index))
-	sim.select_unit(sim.owned(73))
-	sim.select_unit(sim.academy)
-	sim.select_unit(sim.find_type(71))
-	sim.select_unit(null)
-	check(effects==[0,0] and spoken.is_empty() and sim.reply_count==0,"friendly facilities click, enemies and empty space are silent")
+	sim.commands.select_unit(sim.owned(73))
+	sim.commands.select_unit(sim.academy)
+	sim.commands.select_unit(sim.find_type(71))
+	sim.commands.select_unit(null)
+	check(effects==[0,0] and spoken.is_empty() and sim.commands.reply_count==0,"friendly facilities click, enemies and empty space are silent")
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	for race in 4:
 		var scout:=sim.spawn(race*11,0,Vector2(503,600),"")
 		var tower:=sim.spawn(50+race,0,Vector2(600,600),"")
 		var base:=69+11*race
 		spoken.clear()
-		sim.select_unit(tower)
-		sim.select_unit(scout)
+		sim.commands.select_unit(tower)
+		sim.commands.select_unit(scout)
 		check(spoken.size()==2 and spoken.all(func(id): return id in range(base,base+3)),"faction selection %d"%race)
-		sim.select_unit(scout,true)
+		sim.commands.select_unit(scout,true)
 		check(spoken.size()==2 and sim.selected.is_empty(),"shift toggle stays silent")
-		sim.select_unit(scout)
-		check(sim.order(Vector2(503,840)) and spoken.back() in range(base+4,base+7),"move reply %d"%race)
-		check(not sim.order(Vector2(-100,-100)) and spoken.size()==4,"failed order does not speak")
-		for i in 6: sim.select_unit(scout)
-		sim.select_unit(scout)
-		check(spoken.size()==11 and spoken.back()==base+3 and sim.reply_count==0,"eleventh selection %d"%race)
+		sim.commands.select_unit(scout)
+		check(sim.commands.order(Vector2(503,840)) and spoken.back() in range(base+4,base+7),"move reply %d"%race)
+		check(not sim.commands.order(Vector2(-100,-100)) and spoken.size()==4,"failed order does not speak")
+		for i in 6: sim.commands.select_unit(scout)
+		sim.commands.select_unit(scout)
+		check(spoken.size()==11 and spoken.back()==base+3 and sim.commands.reply_count==0,"eleventh selection %d"%race)
 		sim.units.clear()
 	spoken.clear()
 	var leader:=sim.spawn(11,0,Vector2(503,600),"")
 	sim.spawn(33,0,Vector2(575,600),"")
 	var enemy:=sim.spawn(33,1,Vector2(647,600),"")
-	sim.select_box(Rect2(450,550,200,100),false)
+	sim.commands.select_box(Rect2(450,550,200,100),false)
 	check(sim.selected.size()==2 and spoken.size()==1 and spoken[0] in range(80,83),"one voice for a mixed box")
-	check(sim.order(enemy.pos) and spoken.size()==2 and spoken[1] in range(84,87),"first ship acknowledges attack")
-	for i in 8: sim.select_unit(leader)
-	sim.halt()
-	check(spoken.back() in range(87,90) and sim.reply_count==0,"shared counter for selections and orders")
+	check(sim.commands.order(enemy.pos) and spoken.size()==2 and spoken[1] in range(84,87),"first ship acknowledges attack")
+	for i in 8: sim.commands.select_unit(leader)
+	sim.commands.halt()
+	check(spoken.back() in range(87,90) and sim.commands.reply_count==0,"shared counter for selections and orders")
 	sim.units.append(sim.mother)
-	for i in 10: sim.group(false)
-	check(sim.order(Vector2(503,360)) and spoken.back()==109,"BASIC flagship special movement reply")
+	for i in 10: sim.commands.group(false)
+	check(sim.commands.order(Vector2(503,360)) and spoken.back()==109,"BASIC flagship special movement reply")
 	check(sim.rng.state==state,"radio choices never consume combat randomness")
 
 func test_special_abilities():
@@ -514,22 +541,22 @@ func test_special_abilities():
 	sim.terrain_solid.clear()
 	sim.spawn(70,0,Vector2(400,800),"")
 	var station:=sim.spawn(66,0,Vector2(600,800),"")
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	sim.computron.slots.assign([0,14,15])
 	sim.stock[104]=10
 	sim.production=15
 	var point:=Vector2(2207,1200)
-	check(not sim.build(15,point) and sim.production==15 and sim.stock[104]==10,"unexplored Foldspace is free")
+	check(not sim.construction.build(15,point) and sim.production==15 and sim.stock[104]==10,"unexplored Foldspace is free")
 	var scout:=sim.spawn(0,0,point,"")
 	sim.update_exploration()
 	scout.pos=Vector2(900,800)
-	var cell:=Vector2i((sim.site(15,point).position/Mission.CELL).floor())
+	var cell:=Vector2i((sim.construction.site(15,point).position/Mission.CELL).floor())
 	var index:=cell.y*Mission.GRID.x+cell.x
 	sim.explored[index]=0
-	check(not sim.build(15,point),"Foldspace requires all sixteen cells")
+	check(not sim.construction.build(15,point),"Foldspace requires all sixteen cells")
 	sim.explored[index]=1
 	var before:=station.bounds
-	check(sim.build(15,point) and station.bounds==sim.site(15,point),"Foldspace remembers previously scouted area")
+	check(sim.construction.build(15,point) and station.bounds==sim.construction.site(15,point),"Foldspace remembers previously scouted area")
 	var fx=sim.battle.transits[0]
 	check(fx.first==before and fx.second==station.bounds and fx.strip==2,"Foldspace uses full 92px footprints")
 	for tick in 4: sim.battle.advance_effects()
@@ -566,27 +593,27 @@ func test_new_fleet():
 		healer.readiness=10
 		healer.heading=PI/2
 		healer.head_dir=4
-		sim.select_unit(healer)
-		check(sim.order(ally.pos),"repair order %d"%kind)
+		sim.commands.select_unit(healer)
+		check(sim.commands.order(ally.pos),"repair order %d"%kind)
 		sim.battle.auto_repair(healer)
 		for tick in 80: sim.battle.fly_repairs()
 		check(ally.hp[system]>1,"repair subsystem %d"%system)
 	var model:=Mission.new()
 	model.units.clear()
 	model.terrain_solid.clear()
-	model.rebuild_paths()
+	model.movement.rebuild_paths()
 	var launcher:=model.spawn(13,0,Vector2(400,600),"")
 	var droid:=model.spawn(20,0,Vector2(460,600),"")
 	launcher.readiness=0
-	model.select_unit(droid)
-	model.save_group(2)
-	model.select_unit(launcher)
-	check(model.order(droid.pos) and droid not in model.units and launcher.payload==droid,"load friendly droid")
-	check(not model.recall_group(2) and model.selected==[launcher],"loaded droid leaves saved group")
+	model.commands.select_unit(droid)
+	model.commands.save_group(2)
+	model.commands.select_unit(launcher)
+	check(model.commands.order(droid.pos) and droid not in model.units and launcher.payload==droid,"load friendly droid")
+	check(not model.commands.recall_group(2) and model.selected==[launcher],"loaded droid leaves saved group")
 	check(model.battle.transits[0].first==droid.bounds and model.battle.transits[0].launcher==launcher,"droid effect joins cell and bay")
-	check(not model.order(Vector2(900,600)) and launcher.payload==droid,"launcher range is strict")
-	check(not model.order(Vector2(1600,600)) and launcher.payload==droid,"out of range retains payload")
-	check(model.order(Vector2(700,600)) and droid in model.units and droid.pos.x>680 and not launcher.payload,"deploy same droid")
+	check(not model.commands.order(Vector2(900,600)) and launcher.payload==droid,"launcher range is strict")
+	check(not model.commands.order(Vector2(1600,600)) and launcher.payload==droid,"out of range retains payload")
+	check(model.commands.order(Vector2(700,600)) and droid in model.units and droid.pos.x>680 and not launcher.payload,"deploy same droid")
 	for kind in [2,3,4,11,22,24,25,26,27,50,66]:
 		var sim:=Mission.new()
 		sim.units.clear()
@@ -614,7 +641,7 @@ func test_faction_progression():
 	sim.schools.clear()
 	sim.units.append(sim.mother)
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	for code in Mission.MATERIALS: sim.stock[code]=100
 	var period:=37
 	for race:int in [3,0,1,2]:
@@ -624,35 +651,35 @@ func test_faction_progression():
 		var site:=sim.mother.pos+Vector2(-120,0)
 		var campus:=sim.mother.pos+Vector2(48,24)
 		sim.production=15
-		check(not sim.build(base+8,campus),"school needs base %d"%race)
+		check(not sim.construction.build(base+8,campus),"school needs base %d"%race)
 		period-=4
-		check(sim.build(base,site) and sim.charge_period()==period and branch.slots==Mission.Research.START,"base opens starting panel %d"%race)
+		check(sim.construction.build(base,site) and sim.construction.charge_period()==period and branch.slots==Mission.Research.START,"base opens starting panel %d"%race)
 		sim.production=15
-		check(not sim.build(base,site+Vector2.DOWN*144),"one base per faction %d"%race)
-		check(sim.build(base+8,campus) and sim.last_built in sim.schools and sim.can_train(sim.mother),"train at constructed school %d"%race)
+		check(not sim.construction.build(base,site+Vector2.DOWN*144),"one base per faction %d"%race)
+		check(sim.construction.build(base+8,campus) and sim.last_built in sim.schools and sim.training.can_train(sim.mother),"train at constructed school %d"%race)
 		var successor:Mission.Research=sim.research[58+(race+1)%4]
 		for wave in range(1,51):
-			sim.time=sim.next_training
-			sim.train()
+			sim.time=sim.training.next_training
+			sim.training.train()
 			if wave==45:
-				check(branch.slots.size()==16 and sim.can_train(sim.mother)==(race!=2),"skip known treaty %d"%race)
+				check(branch.slots.size()==16 and sim.training.can_train(sim.mother)==(race!=2),"skip known treaty %d"%race)
 			if wave==49 and race!=2: check(successor.slots.is_empty(),"base still locked %d"%race)
-		check(not sim.can_train(sim.mother) and branch.progress()==1.0 and branch.waves==0,"school finished %d"%race)
+		check(not sim.training.can_train(sim.mother) and branch.progress()==1.0 and branch.waves==0,"school finished %d"%race)
 		if race!=2: check(branch.treaty and successor.slots==[0],"treaty opens only next base %d"%race)
 		else: check(not branch.treaty and successor.slots.size()==16,"no second Terran treaty")
-		sim.destroy(sim.owned(70+race))
+		sim.commands.destroy(sim.owned(70+race))
 		sim.production=15
-		check(sim.build(base,site) and branch.slots.size()==16,"rebuild preserves technology %d"%race)
+		check(sim.construction.build(base,site) and branch.slots.size()==16,"rebuild preserves technology %d"%race)
 
 func test_academy():
 	var sim:=Mission.new()
 	var scout=sim.explorers.back()
 	var events:Array[int]=[]
 	sim.sound.connect(func(n): events.append(n))
-	check(sim.can_train(scout),"adjacent scout trains from spawn")
+	check(sim.training.can_train(scout),"adjacent scout trains from spawn")
 	var thresholds:=true
 	for wave in range(1,51):
-		sim.tick(sim.next_training-sim.time)
+		sim.tick(sim.training.next_training-sim.time)
 		thresholds=thresholds and sim.terran.completed()==floori(wave/5.0) and scout.level==mini(4,1+floori(wave/5.0))
 		if wave==1:
 			check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0 and sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==0,"shared pulse")
@@ -691,10 +718,10 @@ func test_systems():
 	check(mother.hp==PackedInt32Array([88,50,0,90]) and mother.maximum[0]==98,"flagship takes independent subsystem damage")
 	check(mother.speed==20 and mother.divisor(2)==14,"engine and Tech penalties")
 	mother.readiness=0
-	sim.mine()
+	sim.mining.mine()
 	check(sim.shuttles.is_empty(),"shuttle waits for Tech readiness")
 	mother.readiness=10
-	sim.mine()
+	sim.mining.mine()
 	check(sim.bay_goal==Mission.BAY_LAUNCH and sim.shuttles.is_empty() and mother.readiness==10,"opening preserves flagship charge")
 	sim.tick(0.25)
 	check(sim.terran.waves==1,"research still progresses with damaged Tech")
@@ -710,7 +737,7 @@ func test_systems():
 	for i in 20: sim.contact(scout,enemy,zero)
 	check(scout.level==7 and scout.xp==0 and scout.step_size==4 and scout.volley_size==2 and scout.stats[8]==-50,"level VII cap, step, volley and reset")
 	scout.course.append(scout.pos+Vector2.RIGHT*24)
-	sim.select_unit(scout)
+	sim.commands.select_unit(scout)
 	sim.contact(enemy,scout,PackedInt32Array([0,0,0,0,0,0,100,0]))
 	check(scout.owner==enemy.owner and scout.hp[3]==scout.maximum[3] and scout not in sim.explorers and scout.course.is_empty() and sim.selected.is_empty(),"control capture clears orders")
 	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,0,0,100,0]))
@@ -753,8 +780,8 @@ func test_systems():
 
 func test_blockade():
 	var sim:=Mission.new()
-	sim.group(true)
-	var station:=sim.point_unit(Mission.BLOCKADE,1)
+	sim.commands.group(true)
+	var station:=sim.commands.point_unit(Mission.BLOCKADE,1)
 	var scout:=sim.explorers[0]
 	scout.pos=station.pos+Vector2(72,0)
 	sim.explorers[1].pos=station.pos+Vector2(72,48)
@@ -785,20 +812,20 @@ func test_droids():
 	sim.units.clear()
 	sim.resources.clear()
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	for kind in [63,64]:
 		var origin:=Vector2i(12 if kind==63 else 32,30)
 		var factory:=sim.spawn(kind,2 if kind==63 else 3,Vector2(origin*24)+Vector2(23,-23),"factory")
-		sim.rebuild_paths()
+		sim.movement.rebuild_paths()
 		var exits_ok:=true
-		for i in Mission.DOORS.size():
-			var droid:=sim.release_droid(factory,12+i%2)
-			var pos:=Vector2((origin+Mission.DOORS[i])*24)+Vector2.ONE*11.5
+		for i in Mission.Construction.DOORS.size():
+			var droid:=sim.construction.release_droid(factory,12+i%2)
+			var pos:=Vector2((origin+Mission.Construction.DOORS[i])*24)+Vector2.ONE*11.5
 			exits_ok=exits_ok and droid!=null and droid.pos==pos and droid.owner==factory.owner
 			exits_ok=exits_ok and droid.kind==(20 if kind==63 else 31)+i%2
-		check(exits_ok and not sim.release_droid(factory,12),"factory %d uses 16 exits in CD order and stops when full"%kind)
+		check(exits_ok and not sim.construction.release_droid(factory,12),"factory %d uses 16 exits in CD order and stops when full"%kind)
 	sim=Mission.new()
-	sim.group(true)
+	sim.commands.group(true)
 	var droid:=sim.find_type(20)
 	var scout:=sim.explorers[0]
 	sim.units.assign([droid,scout])
@@ -806,7 +833,7 @@ func test_droids():
 	sim.resources.clear()
 	for y in range(Mission.GRID.y):
 		if y!=30: sim.terrain_solid[Vector2i(20,y)]=true
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	droid.pos=Vector2(15,30)*24+Vector2.ONE*11.5
 	scout.pos=Vector2(25,30)*24+Vector2(23,0)
 	droid.readiness=10
@@ -826,12 +853,12 @@ func test_droids():
 func test_defenders():
 	var sim:=Mission.new()
 	sim.rng.seed=1234
-	sim.group(true)
+	sim.commands.group(true)
 	var battle=sim.battle
 	var scout:=sim.explorers[0]
 	var laser:=sim.find_type(16)
 	var evaser:=sim.find_type(32)
-	check(not battle.can_target(scout,evaser) and not sim.order(evaser.pos),"Evaser rejects scout focus")
+	check(not battle.can_target(scout,evaser) and not sim.commands.order(evaser.pos),"Evaser rejects scout focus")
 	scout.pos=laser.pos+Vector2(180,0)
 	laser.readiness=10
 	scout.readiness=10
@@ -999,9 +1026,9 @@ func test_transit():
 	var portal:=sim.spawn(54,0,Vector2(623,216),"Teleportal")
 	var ship:=sim.explorers[0]
 	var departure:=ship.bounds
-	sim.select_unit(portal)
-	check(not sim.order(portal.pos) and fx.is_empty(),"no flash for invalid portal target")
-	check(sim.order(ship.pos) and fx.size()==1,"Teleportal creates one pair")
+	sim.commands.select_unit(portal)
+	check(not sim.commands.order(portal.pos) and fx.is_empty(),"no flash for invalid portal target")
+	check(sim.commands.order(ship.pos) and fx.size()==1,"Teleportal creates one pair")
 	var arrival:=ship.bounds
 	check(fx[0].strip==0 and fx[0].frame==1 and fx[0].first==departure and fx[0].second==arrival,"Teleportal covers departure and arrival")
 	ship.pos+=Vector2(24,0)
@@ -1010,11 +1037,11 @@ func test_transit():
 	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
 	var first:=switcher.bounds
 	var second:=sim.mother.bounds
-	sim.select_unit(switcher)
+	sim.commands.select_unit(switcher)
 	switcher.readiness=0
-	check(not sim.order(sim.mother.pos) and fx.size()==1,"no swap animation on cooldown")
+	check(not sim.commands.order(sim.mother.pos) and fx.size()==1,"no swap animation on cooldown")
 	switcher.readiness=10
-	check(sim.order(sim.mother.pos) and fx.size()==2,"swap and portal can overlap")
+	check(sim.commands.order(sim.mother.pos) and fx.size()==2,"swap and portal can overlap")
 	check(fx[1].strip==1 and fx[1].first==first and fx[1].second==second and pulses.is_empty(),"Switcher uses both original positions without generic pulses")
 	for i in 5: sim.battle.advance_effects()
 	check(fx[0].frame==9 and fx[1].frame==6,"independent transit clocks")
@@ -1250,11 +1277,11 @@ func test_effects():
 	var matrix:=sim.spawn(68,0,scout.pos+Vector2.DOWN*250,"")
 	sim.production=15
 	sim.stock[105]=0
-	sim.select_unit(matrix)
-	check(not sim.order(scout.pos) and sim.production==15,"Omni-Repair needs gas before launch")
+	sim.commands.select_unit(matrix)
+	check(not sim.commands.order(scout.pos) and sim.production==15,"Omni-Repair needs gas before launch")
 	sim.stock[105]=2
 	hp=scout.hp[0]
-	check(sim.order(scout.pos) and not sim.order(scout.pos) and scout.hp[0]==hp and sim.stock[105]==1 and sim.production==0,"Omni-Repair pays once at launch")
+	check(sim.commands.order(scout.pos) and not sim.commands.order(scout.pos) and scout.hp[0]==hp and sim.stock[105]==1 and sim.production==0,"Omni-Repair pays once at launch")
 	for i in 100: sim.battle.fly_repairs()
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
@@ -1289,10 +1316,10 @@ func test_support_orders():
 	sim.research[60].slots.assign([14,15])
 	sim.stock[105]=5
 	sim.production=15
-	check(not sim.build(47,Vector2(200,300)) and sim.production==15,"Omni-Repair needs a Matrix")
-	check(sim.build(46,Vector2(383,336)) and sim.owned(68)!=null,"Trium Repair Matrix placement")
+	check(not sim.construction.build(47,Vector2(200,300)) and sim.production==15,"Omni-Repair needs a Matrix")
+	check(sim.construction.build(46,Vector2(383,336)) and sim.owned(68)!=null,"Trium Repair Matrix placement")
 	sim.production=15
-	check(sim.build(47,Vector2(200,300)) and sim.stock[105]==0 and sim.production==0 and sim.battle.repairs.size()==1,"Matrix and one launch consume five gas")
+	check(sim.construction.build(47,Vector2(200,300)) and sim.stock[105]==0 and sim.production==0 and sim.battle.repairs.size()==1,"Matrix and one launch consume five gas")
 
 func test_production_particles():
 	var sim:=Mission.new()
@@ -1302,9 +1329,9 @@ func test_production_particles():
 	sim.pulse.connect(func(point,_color): pulses.append(point))
 	check(not fx.active(),"no production particles for preplaced BASIC objects")
 	sim.production=15
-	check(not sim.build(57,sim.mother.pos) and not fx.active(),"blocked construction produces no burst")
+	check(not sim.construction.build(57,sim.mother.pos) and not fx.active(),"blocked construction produces no burst")
 	var before:=sim.rng.state
-	check(sim.build(49) and fx.fragments.size()==24 and fx.blasts.is_empty(),"ship production emits two bursts without an explosion")
+	check(sim.construction.build(49) and fx.fragments.size()==24 and fx.blasts.is_empty(),"ship production emits two bursts without an explosion")
 	var ship:=sim.last_built
 	var valid:=true
 	var rows:={}
@@ -1320,13 +1347,13 @@ func test_production_particles():
 	for i in 3: fx.advance()
 	check(fx.fragments[0].pos.distance_to(ship.pos)>100,"particles stay at the exit when the ship leaves")
 	sim.production=15
-	check(sim.build(57,Vector2(407,336)) and fx.fragments.size()==48 and pulses.is_empty(),"tower placement overlaps the first burst")
+	check(sim.construction.build(57,Vector2(407,336)) and fx.fragments.size()==48 and pulses.is_empty(),"tower placement overlaps the first burst")
 	for i in 12: fx.advance()
 	check(not fx.fragments.is_empty() and fx.fragments.all(func(p): return p.frame==13),"only the second burst remains after 15 ticks")
 	for i in 3: fx.advance()
 	check(not fx.active(),"production particles expire without lingering flashes")
 	for kind in [40,42,61,68,73]:
-		var u:=sim.produce(kind,2,Vector2(800,600),"")
+		var u:=sim.construction.produce(kind,2,Vector2(800,600),"")
 		var shift:Vector2={40:Vector2(1,0),42:Vector2.ZERO,61:Vector2(0,-1),68:Vector2(1,-1),73:Vector2(-1,1)}[kind]
 		check(fx.fragments.size()==24 and fx.fragments.all(func(p): return p.pos==u.pos+shift and p.row>=24),"production anchor and neutral palette for type %d"%kind)
 		for i in 15: fx.advance()
@@ -1334,30 +1361,30 @@ func test_production_particles():
 func test_build_bay():
 	var sim:=Mission.new()
 	sim.resources.clear()
-	check(sim.bay_frame==0 and sim.bay_goal==0 and not sim.build(49) and sim.bay_goal==0,"no bay opening on load or rejected order")
+	check(sim.bay_frame==0 and sim.bay_goal==0 and not sim.construction.build(49) and sim.bay_goal==0,"no bay opening on load or rejected order")
 	sim.production=15
-	check(sim.build(49) and sim.bay_frame==0 and sim.bay_goal==15,"Explorer signals flagship bay")
+	check(sim.construction.build(49) and sim.bay_frame==0 and sim.bay_goal==15,"Explorer signals flagship bay")
 	var frames:=true
 	for tick in range(1,31):
 		sim.tick(Mission.STEP_DT)
 		frames=frames and sim.bay_frame==15-absi(15-tick)
 	check(frames and sim.shuttles.is_empty() and sim.bay_goal==0,"build animation 0..15..0 without shuttle")
 	sim.production=15
-	check(not sim.build(57,sim.mother.pos) and sim.bay_goal==0,"blocked placement leaves bay closed")
-	check(sim.build(57,Vector2(407,336)) and sim.bay_goal==15,"Missile Base opens bay")
+	check(not sim.construction.build(57,sim.mother.pos) and sim.bay_goal==0,"blocked placement leaves bay closed")
+	check(sim.construction.build(57,Vector2(407,336)) and sim.bay_goal==15,"Missile Base opens bay")
 	sim.tick(21*Mission.STEP_DT)
 	sim.production=15
-	check(sim.bay_frame==9 and sim.build(49) and sim.bay_frame==9,"repeat order preserves closing frame")
+	check(sim.bay_frame==9 and sim.construction.build(49) and sim.bay_frame==9,"repeat order preserves closing frame")
 	sim.tick(Mission.STEP_DT)
 	check(sim.bay_frame==10,"repeat order reverses closing direction")
 	sim.tick(1.0)
 	sim.mother.readiness=Mission.State.READY
 	sim.mineral_rng.seed=17
-	sim.drop_item(sim.mother.pos+Vector2(132,0),106,3)
+	sim.mining.drop_item(sim.mother.pos+Vector2(132,0),106,3)
 	sim.tick(8*Mission.STEP_DT)
 	check(sim.shuttles.size()==1 and not sim.shuttles[0].cargo and sim.bay_frame==7,"shuttle launches at frame 7")
 	sim.production=15
-	check(sim.build(49),"build while shuttle is away")
+	check(sim.construction.build(49),"build while shuttle is away")
 	sim.tick(8*Mission.STEP_DT)
 	check(sim.shuttles.size()==1 and not sim.shuttles[0].cargo and sim.bay_frame==15,"outbound shuttle does not erase build animation")
 	var stock:int=sim.stock[106]
@@ -1367,49 +1394,49 @@ func test_build_bay():
 func test_production():
 	var sim:=Mission.new()
 	check(sim.stock[106]==40 and sim.stock[103]==35 and sim.production==0,"BASIC production and resources")
-	check(not sim.build(49) and not sim.build(0),"cold production and missing treaty")
+	check(not sim.construction.build(49) and not sim.construction.build(0),"cold production and missing treaty")
 	sim.tick(494*Mission.STEP_DT)
-	check(sim.production==14 and not sim.build(49),"one tick short of full charge")
+	check(sim.production==14 and not sim.construction.build(49),"one tick short of full charge")
 	sim.tick(Mission.STEP_DT)
 	var crystal:=sim.crystals
-	check(sim.production==15 and sim.build(49) and sim.explorers.size()==5,"Explorer exits Terran base")
-	check(sim.production==9 and sim.crystals==crystal-2 and sim.stock[106]==36 and not sim.build(49),"pay once and lock all orders")
+	check(sim.production==15 and sim.construction.build(49) and sim.explorers.size()==5,"Explorer exits Terran base")
+	check(sim.production==9 and sim.crystals==crystal-2 and sim.stock[106]==36 and not sim.construction.build(49),"pay once and lock all orders")
 	sim.tick(198*Mission.STEP_DT)
 	var snapshot:=sim.stock.duplicate()
-	check(is_equal_approx(sim.recharge_after(57),19.8) and is_equal_approx(sim.recharge_after(49),9.9),"predicted cooldown matches CD charge drain")
-	check(not sim.build(57,sim.mother.pos) and not sim.build(57,Vector2(3000,2240)) and sim.production==15 and sim.stock==snapshot,"blocked and distant sites are free")
-	check(sim.build(57,Vector2(407,336)) and sim.production==3 and sim.nav.is_point_solid(sim.cell_at(sim.last_built.pos)),"place Missile Base and reserve footprint")
+	check(is_equal_approx(sim.construction.recharge_after(57),19.8) and is_equal_approx(sim.construction.recharge_after(49),9.9),"predicted cooldown matches CD charge drain")
+	check(not sim.construction.build(57,sim.mother.pos) and not sim.construction.build(57,Vector2(3000,2240)) and sim.production==15 and sim.stock==snapshot,"blocked and distant sites are free")
+	check(sim.construction.build(57,Vector2(407,336)) and sim.production==3 and sim.nav.is_point_solid(sim.cell_at(sim.last_built.pos)),"place Missile Base and reserve footprint")
 	sim=Mission.new()
-	for i in 50: sim.study(61)
+	for i in 50: sim.training.study(61)
 	sim.production=15
-	check(not sim.build(0,Vector2(384,336)),"missing plasma")
+	check(not sim.construction.build(0,Vector2(384,336)),"missing plasma")
 	sim.stock[104]=20
-	check(sim.build(0,Vector2(384,336)) and sim.charge_period()==29 and sim.unlocked(8),"Computron Base accelerates production")
+	check(sim.construction.build(0,Vector2(384,336)) and sim.construction.charge_period()==29 and sim.construction.unlocked(8),"Computron Base accelerates production")
 	sim.tick(319*Mission.STEP_DT)
-	check(sim.build(8,Vector2(503,216)) and sim.last_built in sim.schools,"place Programming")
-	for i in 45: sim.study(58)
+	check(sim.construction.build(8,Vector2(503,216)) and sim.last_built in sim.schools,"place Programming")
+	for i in 45: sim.training.study(58)
 	sim.production=15
-	check(sim.build(10,Vector2(623,216)),"place Teleportal")
-	sim.select_unit(sim.last_built)
-	check(sim.order(sim.mother.pos) and sim.mother.pos.distance_to(sim.last_built.pos)<80 and sim.explorers[0].pos.x==719,"transfer one ship")
+	check(sim.construction.build(10,Vector2(623,216)),"place Teleportal")
+	sim.commands.select_unit(sim.last_built)
+	check(sim.commands.order(sim.mother.pos) and sim.mother.pos.distance_to(sim.last_built.pos)<80 and sim.explorers[0].pos.x==719,"transfer one ship")
 	sim.production=15
-	check(sim.build(1) and sim.last_built.mobile and sim.last_built.kind==0,"XPLR production")
+	check(sim.construction.build(1) and sim.last_built.mobile and sim.last_built.kind==0,"XPLR production")
 
 func test_terran_orders():
 	var sim:=Mission.new()
 	sim.production=15
-	check(not sim.build(50) and not sim.build(60),"new orders require academy projects")
-	for i in 45: sim.study(61)
-	check(not sim.build(60) and not sim.build(61) and not sim.build(63),"orders require Droid HQ or StatCon")
+	check(not sim.construction.build(50) and not sim.construction.build(60),"new orders require academy projects")
+	for i in 45: sim.training.study(61)
+	check(not sim.construction.build(60) and not sim.construction.build(61) and not sim.construction.build(63),"orders require Droid HQ or StatCon")
 	for id in [58,59,62]:
 		var placed:=false
 		for x in range(13,27):
 			if placed: break
 			for y in range(9,24):
 				var point:=Vector2(x*24+23,y*24)
-				if not sim.site_issue(sim.site(id,point)).is_empty(): continue
+				if not sim.construction.site_issue(sim.construction.site(id,point)).is_empty(): continue
 				sim.production=15
-				placed=sim.build(id,point)
+				placed=sim.construction.build(id,point)
 				break
 		check(placed and sim.last_built.kind==Mission.Research.kind_for(id),"Terran station %d"%id)
 	for code in Mission.MATERIALS: sim.stock[code]=100
@@ -1418,7 +1445,7 @@ func test_terran_orders():
 		var stock:=sim.stock.duplicate()
 		var count:=sim.units.size()
 		sim.bay_goal=0
-		var built:=sim.build(id)
+		var built:=sim.construction.build(id)
 		var u:=sim.last_built
 		var kind:=Mission.Research.kind_for(id)
 		check(built and sim.units.size()==count+1 and u.kind==kind and u.mobile and u.owner==0,"produce %d as mobile unit %d"%[id,kind])
@@ -1428,59 +1455,59 @@ func test_terran_orders():
 		check(u.frame.size==size and not sim.occupied(u.bounds,[u]),"free berth for %d"%kind)
 		var cost:Array=sim.data.costs[id]
 		for index in Mission.MATERIALS.size(): stock[Mission.MATERIALS[index]]-=int(cost[index])
-		check(sim.stock==stock and sim.production==15-int(cost[5]) and not sim.build(id),"charge once for %d"%kind)
-		sim.select_unit(u)
-		check(sim.order(Vector2(335,240)) and not u.course.is_empty(),"move production unit %d"%kind)
-		sim.halt()
+		check(sim.stock==stock and sim.production==15-int(cost[5]) and not sim.construction.build(id),"charge once for %d"%kind)
+		sim.commands.select_unit(u)
+		check(sim.commands.order(Vector2(335,240)) and not u.course.is_empty(),"move production unit %d"%kind)
+		sim.commands.halt()
 	check(sim.explorers.size()==5,"scout shortcut excludes specialists")
 	var trainees:=sim.units.filter(func(u): return u.mobile and u!=sim.mother)
 	for u in trainees: u.pos=sim.academy.pos+Vector2.LEFT*48
 	for i in 5:
 		sim.time+=Mission.PULSE_INTERVAL
-		sim.train()
+		sim.training.train()
 	check(trainees.all(func(u): return u.level==2),"academy trains all Terran ship classes")
 
 	var hq:=sim.owned(65)
-	sim.destroy(hq)
+	sim.commands.destroy(hq)
 	sim.production=15
 	var before:=sim.stock.duplicate()
-	check(not sim.build(61) and sim.production==15 and sim.stock==before,"no charge after HQ demolition")
+	check(not sim.construction.build(61) and sim.production==15 and sim.stock==before,"no charge after HQ demolition")
 	var station:=sim.owned(69)
 	sim.bay_goal=0
-	check(sim.build(63,station.pos+Vector2.RIGHT*120) and sim.production==0 and sim.battle.repairs.size()==1,"Controller launches from StatCon")
+	check(sim.construction.build(63,station.pos+Vector2.RIGHT*120) and sim.production==0 and sim.battle.repairs.size()==1,"Controller launches from StatCon")
 	check(sim.bay_goal==0,"Controller is not a production spawn")
 	sim=Mission.new()
-	for i in 45: sim.study(61)
+	for i in 45: sim.training.study(61)
 	sim.production=15
-	check(sim.build(59,Vector2(383,336)),"place HQ at base")
-	for i in 16: sim.release_droid(sim.owned(65),12)
+	check(sim.construction.build(59,Vector2(383,336)),"place HQ at base")
+	for i in 16: sim.construction.release_droid(sim.owned(65),12)
 	before=sim.stock.duplicate()
 	sim.production=15
-	check(not sim.build(60) and sim.stock==before and sim.production==15,"blocked droid exits do not cost anything")
+	check(not sim.construction.build(60) and sim.stock==before and sim.production==15,"blocked droid exits do not cost anything")
 
 func test_terran_fleet():
 	var sim:=Mission.new()
-	for i in 45: sim.study(61)
+	for i in 45: sim.training.study(61)
 	sim.production=15
-	check(sim.build(59,Vector2(383,336)),"Droid HQ available after research")
+	check(sim.construction.build(59,Vector2(383,336)),"Droid HQ available after research")
 	for id in [55,60,61,53]:
-		var wait:=sim.cooldown()
+		var wait:=sim.construction.cooldown()
 		sim.tick(wait-Mission.STEP_DT)
-		check(not sim.build(id),"order waits for last charge %d"%id)
+		check(not sim.construction.build(id),"order waits for last charge %d"%id)
 		sim.tick(Mission.STEP_DT)
-		check(sim.build(id),"normal cooldown allows %d"%id)
+		check(sim.construction.build(id),"normal cooldown allows %d"%id)
 	var carrier:=sim.owned(40)
 	var droid:=sim.owned(42)
 	var rocket:=sim.owned(37)
 	if not carrier or not droid or not rocket: return
 	sim.units.assign([carrier,droid,rocket])
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	carrier.pos=Vector2(286,240)
 	droid.pos=Vector2(251.5,323.5)
 	rocket.pos=Vector2(263,384)
-	sim.select_box(Rect2(200,190,170,230),false)
-	check(sim.selected.size()==3 and sim.order(Vector2(527,312)),"order mixed hulls by rectangle")
+	sim.commands.select_box(Rect2(200,190,170,230),false)
+	check(sim.selected.size()==3 and sim.commands.order(Vector2(527,312)),"order mixed hulls by rectangle")
 	var clear:=true
 	for i in 400:
 		sim.step_units()
@@ -1491,12 +1518,12 @@ func test_terran_fleet():
 	# Same passage for a single-cell droid and a four-cell carrier.
 	for y in range(Mission.GRID.y):
 		if y!=13: sim.terrain_solid[Vector2i(25,y)]=true
-	sim.rebuild_paths()
-	sim.select_unit(droid)
-	sim.order(Vector2(779.5,323.5))
+	sim.movement.rebuild_paths()
+	sim.commands.select_unit(droid)
+	sim.commands.order(Vector2(779.5,323.5))
 	for i in 200: sim.step_units()
-	sim.select_unit(carrier)
-	sim.order(Vector2(782,240))
+	sim.commands.select_unit(carrier)
+	sim.commands.order(Vector2(782,240))
 	for i in 400: sim.step_units()
 	check(droid.pos.x>720 and carrier.bounds.end.x<=600,"only droid fits one-cell opening")
 
@@ -1572,8 +1599,8 @@ func test_terran_roles():
 	var repair:=sim.spawn(34,0,scout.pos+Vector2.LEFT*96,"Tech Repair")
 	scout.hp[2]=1
 	repair.readiness=10
-	sim.select_unit(repair)
-	check(sim.order(scout.pos) and scout.hp[2]==1,"Tech Repair accepts a damaged target")
+	sim.commands.select_unit(repair)
+	check(sim.commands.order(scout.pos) and scout.hp[2]==1,"Tech Repair accepts a damaged target")
 	sim.tick(Mission.STEP_DT)
 	check(sim.battle.repairs.is_empty() and repair.readiness==10,"Tech Repair waits for alignment")
 	sim.tick(3*Mission.STEP_DT)
@@ -1582,17 +1609,17 @@ func test_terran_roles():
 	check(scout.hp[2]==10,"Tech Repair restores Tech on arrival")
 	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
 	switcher.readiness=10
-	sim.select_unit(switcher)
+	sim.commands.select_unit(switcher)
 	var old:=switcher.pos
-	check(sim.order(sim.mother.pos) and sim.mother.pos==old,"Switcher swaps allied ships")
+	check(sim.commands.order(sim.mother.pos) and sim.mother.pos==old,"Switcher swaps allied ships")
 	for kind in [36,37,38,40,42,43]:
 		sim=Mission.new()
 		var attacker:=sim.spawn(kind,0,Vector2(335,240),"attacker")
 		var target:=sim.spawn(57,0,Vector2(407,240),"Target")
 		sim.units.assign([attacker,target])
-		sim.select_unit(attacker)
+		sim.commands.select_unit(attacker)
 		sim.rng.seed=1234
-		check(sim.order(target.pos),"order %d to attack training target"%kind)
+		check(sim.commands.order(target.pos),"order %d to attack training target"%kind)
 		for i in 200:
 			sim.step_units()
 			sim.battle.update()
@@ -1608,18 +1635,18 @@ func test_solinite_timing():
 		pack.hull_frame=13
 		var fragment:=Vector2(2000,2400)
 		var wreck:=fragment+Vector2.RIGHT
-		sim.add_deposit(fragment,106,3,7)
-		sim.drop_item(wreck,106,2)
+		sim.mining.add_deposit(fragment,106,3,7)
+		sim.mining.drop_item(wreck,106,2)
 		sim.resources[wreck].period=2
-		var start:=sim.resource_frame(sim.resources[fragment])
-		var slow:=sim.resource_frame(sim.resources[wreck])
+		var start:=sim.mining.resource_frame(sim.resources[fragment])
+		var slow:=sim.mining.resource_frame(sim.resources[wreck])
 		var synced:=true
 		var minerals:=true
 		var samples:=[]
 		for code in range(102,106):
 			for period in [1,2]:
 				var p:=Vector2(code,period)
-				sim.add_deposit(p,code,2,7)
+				sim.mining.add_deposit(p,code,2,7)
 				sim.resources[p].period=period
 				samples.append(p)
 		for i in range(2*fps):
@@ -1628,10 +1655,10 @@ func test_solinite_timing():
 			var tile:=Vector2(frame%8,floori(frame/8.0))*46
 			for p:Vector2 in samples:
 				var count:=16 if p.x<104 else 8
-				minerals=minerals and sim.resource_frame(sim.resources[p])==(7+floori(tick/p.y))%count
+				minerals=minerals and sim.mining.resource_frame(sim.resources[p])==(7+floori(tick/p.y))%count
 			synced=synced and sector.art(pack).position==tile
-			synced=synced and sim.resource_frame(sim.resources[fragment])==(start+tick)%16
-			synced=synced and sim.resource_frame(sim.resources[wreck])==(slow+floori(tick/2.0))%16
+			synced=synced and sim.mining.resource_frame(sim.resources[fragment])==(start+tick)%16
+			synced=synced and sim.mining.resource_frame(sim.resources[wreck])==(slow+floori(tick/2.0))%16
 			sim.tick(1.0/fps)
 		check(minerals,"eight DOS resource clocks at %d FPS"%fps)
 		check(synced,"solinite 13,15,0 then 400 ms cycle and independent pickups at %d FPS"%fps)
@@ -1643,23 +1670,23 @@ func test_fog():
 	var point:=Vector2(2423,1680)
 	var cell:=Vector2i((point/Mission.CELL).floor())
 	var enemy:=sim.spawn(53,1,point,"")
-	sim.select_unit(scout)
+	sim.commands.select_unit(scout)
 	check(scout.stats[28]==4 and sim.is_explored(sim.cell_at(scout.pos)),"BASIC Explorer uses field sight")
 	check(not sim.is_explored(Vector2i(-1,1)) and not sim.is_explored(Mission.GRID),"fog bounds")
-	check(sim.fog_tile(cell)==1 and not sim.known_unit(enemy) and not sim.player_unit_at(point,0),"fog hides enemy and its tooltip")
-	sim.order(point)
+	check(sim.fog_tile(cell)==1 and not sim.known_unit(enemy) and not sim.commands.player_unit_at(point,0),"fog hides enemy and its tooltip")
+	sim.commands.order(point)
 	check(not sim.battle.pursuit.has(scout) and not sim.battle.targets.has(scout),"blind order cannot acquire hidden target")
-	sim.halt()
+	sim.commands.halt()
 	var before:=sim.discoveries.size()
 	scout.pos=point-Vector2(72,0)
 	sim.update_exploration()
 	check(sim.discoveries.size()-before==52,"four-cell circle from lower-left CD anchor")
-	check(sim.known_unit(enemy) and sim.player_unit_at(point,0)==enemy and sim.fog_tile(cell)==0,"reveal enemy and select it")
-	check(sim.order(point) and sim.battle.pursuit.get(scout)==enemy,"attack after reveal")
+	check(sim.known_unit(enemy) and sim.commands.player_unit_at(point,0)==enemy and sim.fog_tile(cell)==0,"reveal enemy and select it")
+	check(sim.commands.order(point) and sim.battle.pursuit.get(scout)==enemy,"attack after reveal")
 	scout.pos=Vector2(719,360)
 	sim.update_exploration()
 	check(sim.is_explored(cell) and sim.known_unit(enemy),"scouted terrain persists after departure")
-	sim.select_unit(enemy)
+	sim.commands.select_unit(enemy)
 	enemy.pos+=Vector2(500,0)
 	sim.update_exploration()
 	check(sim.selected.is_empty() and not sim.known_unit(enemy),"enemy cannot reveal terrain or be followed into fog")
@@ -1678,8 +1705,8 @@ func test_fog():
 func test_solinite():
 	var sim:=Mission.new()
 	var scout:=sim.explorers[0]
-	var pack:=sim.point_unit(Vector2(65*24+23,21*24),0)
-	var other:=sim.point_unit(Vector2(64*24+23,23*24),0)
+	var pack:=sim.commands.point_unit(Vector2(65*24+23,21*24),0)
+	var other:=sim.commands.point_unit(Vector2(64*24+23,23*24),0)
 	var cell:=sim.cell_at(pack.pos)
 	# BASIC's initial Explorer has four cells of sight. Scout the
 	# deposit first, then return to the original firing distance.
@@ -1688,9 +1715,9 @@ func test_solinite():
 	scout.pos=pack.pos+Vector2.LEFT*120
 	sim.rng.seed=1234
 	sim.tick(4)
-	check(pack.hp[0]==100 and not sim.battle.targets.has(scout) and not sim.order(pack.pos),"pack needs explicit scout order")
-	sim.select_unit(scout)
-	check(sim.order(pack.pos),"order solinite attack")
+	check(pack.hp[0]==100 and not sim.battle.targets.has(scout) and not sim.commands.order(pack.pos),"pack needs explicit scout order")
+	sim.commands.select_unit(scout)
+	check(sim.commands.order(pack.pos),"order solinite attack")
 	sim.tick(.05)
 	check(pack.hp[0]==100 and sim.packs==0,"proximity never cracks solinite")
 	var hits:=0
@@ -1713,14 +1740,16 @@ func test_solinite():
 	check(not sim.nav.is_point_solid(cell),"pack destruction releases its cells")
 	sim.tick(4)
 	check(other.hp[0]==100 and not sim.battle.pursuit.has(scout),"no retarget to next pack")
-	sim.select_unit(sim.mother)
-	sim.select_unit(scout,true)
-	check(sim.order(other.pos) and sim.mother.course.is_empty() and sim.battle.pursuit.get(scout)==other,"mixed selection sends only scouts")
-	sim.halt()
+	sim.commands.select_unit(sim.mother)
+	sim.commands.select_unit(scout,true)
+	check(sim.commands.order(other.pos) and sim.mother.course.is_empty() and sim.battle.pursuit.get(scout)==other,"mixed selection sends only scouts")
+	sim.commands.halt()
 	sim.tick(4)
 	check(other.hp[0]==100,"halt cancels solinite fire")
 
 func _initialize():
+	test_components()
+	test_hull_masks()
 	test_fog()
 	test_demolition()
 	test_destruction()
@@ -1770,16 +1799,16 @@ func _initialize():
 	check(m.find_type(73).bounds==Rect2(camera+Vector2(351,217),Vector2(144,144)),"DOS base")
 	check(m.explorers.back().bounds==Rect2(camera+Vector2(447,171),Vector2(46,46)),"DOS explorer")
 	check(m.find_type(53).bounds==Rect2(1176,601,46,46),"DOS missile base")
-	check(m.point_unit(m.academy.pos+Vector2.UP*40,6)==m.find_type(61),"Academy top")
-	check(m.point_unit(m.academy.pos+Vector2(32,-12),6)==null,"empty space beside Academy")
-	check(m.point_unit(m.academy.pos+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
+	check(m.commands.point_unit(m.academy.pos+Vector2.UP*40,6)==m.find_type(61),"Academy top")
+	check(m.commands.point_unit(m.academy.pos+Vector2(32,-12),6)==null,"empty space beside Academy")
+	check(m.commands.point_unit(m.academy.pos+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
 	m.tick(1.0/60)
 	check(m.explorers.back().xp==0,"wait for first wave")
-	check(not m.order(Mission.FINISH),"asteroid belt blocks direct path")
-	check(not m.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
-	m.select_box(Rect2(560,300,190,220),false)
+	check(not m.commands.order(Mission.FINISH),"asteroid belt blocks direct path")
+	check(not m.commands.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
+	m.commands.select_box(Rect2(560,300,190,220),false)
 	check(m.selected.size()==4,"box selection")
-	check(m.order(m.academy.pos),"order four explorers to Academy")
+	check(m.commands.order(m.academy.pos),"order four explorers to Academy")
 	run_for(125)
 	var clear:=true
 	for scout in m.explorers:

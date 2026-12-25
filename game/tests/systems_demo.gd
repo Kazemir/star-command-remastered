@@ -25,7 +25,7 @@ func demonstrate():
 	sim.contact(other,mother,PackedInt32Array([0,0,0,0,15,0,0,0]))
 	app.hud.toast("Технологии уже на нуле   ·   Щит теряет 15 единиц")
 	await create_timer(2.6).timeout
-	sim.select_unit(scout)
+	sim.commands.select_unit(scout)
 	app.hud.toast("Разведчик   ·   Опыт Академии и попаданий складывается")
 	sim.contact(other,scout,PackedInt32Array([0,0,5,0,0,0,0,0]))
 	await create_timer(1.0).timeout
@@ -35,7 +35,7 @@ func demonstrate():
 		await create_timer(0.23).timeout
 	app.hud.toast("Уровень VII   ·   Двигателю по-прежнему не хватает 5 единиц")
 	await create_timer(2.5).timeout
-	sim.select_unit(mother)
+	sim.commands.select_unit(mother)
 	app.hud.toast("Флагман нельзя захватить   ·   Проверка потери управления")
 	await create_timer(2.5).timeout
 	sim.contact(other,mother,PackedInt32Array([0,0,0,0,0,0,100,0]))

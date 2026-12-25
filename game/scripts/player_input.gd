@@ -22,7 +22,7 @@ func setup(host,ui:CanvasLayer):
 	app=host
 	hud=app.hud
 	hud.minimap.camera_requested.connect(pan_map)
-	hud.minimap.order_requested.connect(func(point:Vector2,shift:bool): sim.order(point,shift))
+	hud.minimap.order_requested.connect(func(point:Vector2,shift:bool): sim.commands.order(point,shift))
 	hud.minimap.galaxy_requested.connect(func(): app.session.show_menu("campaign",true))
 	get_window().focus_exited.connect(cancel_drag)
 	ui.add_child(cursor)
@@ -71,14 +71,14 @@ func button(action:String):
 		return
 	if action.begins_with("make"):
 		var id:=int(action.trim_prefix("make"))
-		var problem:=sim.restriction(id)
+		var problem:=sim.construction.restriction(id)
 		placing=-1
 		if not problem.is_empty():
 			hud.toast(problem)
 			app.audio.button_sound(false)
 		elif Sim.is_unit_order(id):
 			# Instant orders already play the production effect.
-			if not sim.build(id): app.audio.button_sound(false)
+			if not sim.construction.build(id): app.audio.button_sound(false)
 		else:
 			app.audio.button_sound()
 			placing=id
@@ -98,9 +98,9 @@ func button(action:String):
 		"audio": app.set_preference("sound",app.audio.muted)
 		"0":
 			var same:=sim.selected==[sim.mother]
-			sim.group(false)
+			sim.commands.group(false)
 			if same: center_selected()
-		"2": sim.halt()
+		"2": sim.commands.halt()
 		"3": hud.hint_index=(hud.hint_index+1)%sim.data.hints.size()
 		"mission": hud.hint_index=-1
 		"4":
@@ -113,12 +113,12 @@ func button(action:String):
 
 func control_group(slot:int,save:bool,add:bool):
 	if save:
-		var ok:=sim.save_group(slot)
+		var ok:=sim.commands.save_group(slot)
 		app.audio.button_sound(ok)
 		if not ok: hud.toast("Выбери свои корабли")
 		elif sim.control_groups[slot].is_empty(): hud.toast("Группа %d очищена"%(slot+1))
 		else: hud.toast("Группа %d сохранена   ·   %d"%[slot+1,sim.control_groups[slot].size()])
-	elif sim.recall_group(slot,add):
+	elif sim.commands.recall_group(slot,add):
 		placing=-1
 		follow=null
 	else:
@@ -204,7 +204,7 @@ func field_key(e:InputEventKey,code:int):
 		KEY_L:
 			if sim.last_built in sim.units and sim.last_built.owner==0:
 				placing=-1
-				sim.select_unit(sim.last_built)
+				sim.commands.select_unit(sim.last_built)
 				center_selected(code)
 		KEY_F: button("3")
 		KEY_E: button("4")
@@ -235,9 +235,9 @@ func field_click(e:InputEventMouseButton):
 		if id==MOUSE_BUTTON_LEFT:
 			if holding:
 				if dragging or pointer.distance_to(press)>3:
-					sim.select_box(Rect2(app.unproject(box().position),box().size/app.zoom),e.shift_pressed)
+					sim.commands.select_box(Rect2(app.unproject(box().position),box().size/app.zoom),e.shift_pressed)
 				else:
-					sim.select_unit(sim.player_unit_at(app.unproject(pointer),12/app.zoom),e.shift_pressed)
+					sim.commands.select_unit(sim.commands.player_unit_at(app.unproject(pointer),12/app.zoom),e.shift_pressed)
 			holding=false
 			dragging=false
 			hud.minimap.dragging=false
@@ -263,17 +263,17 @@ func field_click(e:InputEventMouseButton):
 		MOUSE_BUTTON_MIDDLE: panning=true
 		MOUSE_BUTTON_LEFT:
 			if placing>=0:
-				if sim.build(placing,point): placing=-1
+				if sim.construction.build(placing,point): placing=-1
 				else: app.audio.button_sound(false)
 			elif e.ctrl_pressed or e.meta_pressed:
-				sim.destroy(sim.player_unit_at(point,0))
-			elif e.double_click and sim.player_unit_at(point,12/app.zoom) in sim.explorers:
-				sim.group(true)
+				sim.commands.destroy(sim.commands.player_unit_at(point,0))
+			elif e.double_click and sim.commands.player_unit_at(point,12/app.zoom) in sim.explorers:
+				sim.commands.group(true)
 			else:
 				press=pointer
 				holding=true
 		MOUSE_BUTTON_RIGHT:
-			sim.order(point,e.shift_pressed)
+			sim.commands.order(point,e.shift_pressed)
 
 func over_hud() -> bool:
 	return pointer.y<Hud.TOP or pointer.y>get_viewport().get_visible_rect().size.y-Hud.BASE or hud.card.has_point(pointer)
@@ -306,5 +306,5 @@ func _process(dt):
 		else:
 			app.focus=follow.pos
 			app.update_camera()
-	app.sector.hover=null if over_hud() else sim.player_unit_at(app.unproject(pointer),12/app.zoom)
+	app.sector.hover=null if over_hud() else sim.commands.player_unit_at(app.unproject(pointer),12/app.zoom)
 	app.sector.refresh()

@@ -54,7 +54,7 @@ func clear_hostiles():
 func fly(cell:Vector2i,ship:Sim.Unit) -> bool:
 	if not check(ship!=null,"missing ship for %s"%cell): return false
 	sim.selected.assign([ship])
-	if not check(sim.order(sim.nav.get_point_position(cell)),"order to %s"%cell): return false
+	if not check(sim.commands.order(sim.nav.get_point_position(cell)),"order to %s"%cell): return false
 	for i in 4000:
 		sim.tick(Sim.STEP_DT)
 		if sim.finished or sim.jump_to or ship.course.is_empty(): break
@@ -91,10 +91,10 @@ func live_start():
 	sim.tick(2050*Sim.STEP_DT)
 	if not fly(Vector2i(40,90),sim.mother): return
 	sim.selected.assign(sim.explorers)
-	if not check(sim.order(sim.nav.get_point_position(Vector2i(31,87))),"attack solinite"): return
+	if not check(sim.commands.order(sim.nav.get_point_position(Vector2i(31,87))),"attack solinite"): return
 	if not fly(Vector2i(35,86),sim.mother): return
 	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind in [37,42]))
-	if not check(sim.order(sim.nav.get_point_position(Vector2i(39,81))),"cover solinite harvest"): return
+	if not check(sim.commands.order(sim.nav.get_point_position(Vector2i(39,81))),"cover solinite harvest"): return
 	sim.tick(3000*Sim.STEP_DT)
 	if not check(sim.packs>0,"solinite deposit broken"): return
 	if not fly(Vector2i(40,75),sim.mother): return
@@ -160,7 +160,7 @@ func build(id:int,cell:=Vector2i.ZERO) -> bool:
 	for i in 1000:
 		if sim.production==Sim.CAPACITY: break
 		sim.tick(Sim.STEP_DT)
-	return check(sim.build(id,sim.nav.get_point_position(cell)),"production order %d"%id)
+	return check(sim.construction.build(id,sim.nav.get_point_position(cell)),"production order %d"%id)
 
 func western_lock():
 	start()

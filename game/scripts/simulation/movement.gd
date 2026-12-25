@@ -1,0 +1,379 @@
+extends "component.gd"
+
+var regions := {}
+var pursuit_grids:Dictionary={}
+var nav:=AStarGrid2D.new()
+
+func setup_grid():
+	nav.region = Rect2i(Vector2i.ZERO, Sim.GRID)
+	nav.cell_size = Vector2.ONE * Sim.CELL
+	# A 46x46 ship spans two cells. Keep route endpoints on the same
+	# lattice as the DOS spawn positions, including after teleportation.
+	nav.offset = Vector2(23,0)
+	# CD 0x210FC checks the landing footprint, including on diagonals.
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
+	nav.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	nav.update()
+	for xy in sim.data.blocked: sim.terrain_solid[Vector2i(xy[0],xy[1])] = true
+
+func rebuild_paths():
+	# An anchor (x,y) uses columns x,x+1 and rows y-1,y. Leave the
+	# terrain map unchanged so the minimap still shows the physical rocks.
+	nav.fill_solid_region(nav.region,false)
+	nav.fill_solid_region(Rect2i(0,0,Sim.GRID.x,1))
+	nav.fill_solid_region(Rect2i(Sim.GRID.x-1,0,1,Sim.GRID.y))
+	for c:Vector2i in sim.terrain_solid:
+		nav.fill_solid_region(Rect2i(c.x-1,c.y,2,2).intersection(nav.region))
+	for u in sim.units:
+		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(nav,Sim.SHIP,u.bounds)
+	regions.clear()
+	pursuit_grids.clear()
+
+# Alternate hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
+func pursuit_grid(size:Vector2) -> AStarGrid2D:
+	if pursuit_grids.has(size): return pursuit_grids[size]
+	var span:=Vector2i(size/23)
+	var grid:=AStarGrid2D.new()
+	grid.region=Rect2i(Vector2i.ZERO,Sim.GRID-span+Vector2i.ONE)
+	grid.offset=Vector2(size.x/2,(span.y-1)*Sim.CELL+23-size.y/2)
+	grid.cell_size=nav.cell_size
+	grid.diagonal_mode=nav.diagonal_mode
+	grid.default_estimate_heuristic=nav.default_estimate_heuristic
+	grid.update()
+	for c:Vector2i in sim.terrain_solid:
+		grid.fill_solid_region(Rect2i(c-span+Vector2i.ONE,span).intersection(grid.region))
+	for u in sim.units:
+		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(grid,size,u.bounds)
+	pursuit_grids[size]=grid
+	return grid
+
+# Enumerate only overlapping cells. Flush edges are legal, including
+# the initial position of the mothership against the Terran base.
+func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
+	var lo:=Vector2i(((rect.position-size/2-grid.offset)/Sim.CELL).floor())+Vector2i.ONE
+	var hi:=Vector2i(((rect.end+size/2-grid.offset)/Sim.CELL).ceil())
+	for c_y in range(lo.y,hi.y):
+		for c_x in range(lo.x,hi.x):
+			var c:=Vector2i(c_x,c_y)
+			if grid.is_in_boundsv(c) and not grid.is_point_solid(c):
+				grid.set_point_solid(c)
+				if marked!=null: marked.append(c)
+
+# CD 0x210FC walks diagonally until one axis matches, then straight.
+# Use the hull grid's obstacle search only if the direct route fails.
+static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false) -> PackedVector2Array:
+	var path:=PackedVector2Array()
+	var cell:=start
+	while grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
+		path.append(grid.get_point_position(cell))
+		if cell==goal: return path
+		cell+=(goal-cell).sign()
+	return grid.get_point_path(start,goal,partial)
+
+func pursue(u:Sim.Unit,point:Vector2):
+	if u.moving: return
+	var grid:=pursuit_grid(u.frame.size)
+	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
+	var goal:=Vector2i(((point-grid.offset)/Sim.CELL).round()).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
+	var marked:Array[Vector2i]=[]
+	for other in sim.units:
+		if other==u or other.kind>=44 or other.moving: continue
+		# CD 0xB1BE plans through the player's mobile fleet. Physical
+		# contact is checked separately when committing each step.
+		if u.owner>1 and other.owner==0 and not other.payload and other.mobile: continue
+		mask_hull(grid,u.frame.size,other.bounds,marked)
+	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
+		u.course=grid_route(grid,start,goal,true)
+		if u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
+	for cell in marked: grid.set_point_solid(cell,false)
+
+const DIRECTIONS:=[Vector2i.UP,Vector2i(1,-1),Vector2i.RIGHT,Vector2i(1,1),
+	Vector2i.DOWN,Vector2i(-1,1),Vector2i.LEFT,Vector2i(-1,-1)]
+
+func region_for(start:Vector2i) -> int:
+	# Cache the flood fill so a group can choose reachable slots by a wall.
+	if not nav.is_in_boundsv(start) or nav.is_point_solid(start): return -1
+	if start in regions: return regions[start]
+	var id := regions.size()
+	var queue:Array[Vector2i]=[start]
+	regions[start]=id
+	while not queue.is_empty():
+		var c:Vector2i=queue.pop_back()
+		for dir:Vector2i in DIRECTIONS:
+			var n:=c+dir
+			if n in regions or not nav.is_in_boundsv(n) or nav.is_point_solid(n): continue
+			regions[n]=id
+			queue.append(n)
+	return id
+
+func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, approach_from:=Vector2i(-1,-1)) -> Vector2i:
+	var best := Vector2i(-1,-1)
+	var score := INF
+	var reach:=5
+	for y in range(cell.y-reach,cell.y+reach+1):
+		for x in range(cell.x-reach,cell.x+reach+1):
+			var c := Vector2i(x,y)
+			if region<0 or regions.get(c,-1)!=region: continue
+			var d := cell.distance_squared_to(c)
+			# For order 10 approach the near side of the hull on equal rings.
+			if approach_from.x>=0:
+				var delta:=(cell-c).abs()
+				d=maxi(delta.x,delta.y)*Sim.GRID.length_squared()+approach_from.distance_squared_to(c)
+			if d >= score: continue
+			var free := true
+			var ship := Rect2(nav.get_point_position(c)-Sim.SHIP/2,Sim.SHIP)
+			for v in taken:
+				if ship.intersects(v):
+					free = false
+					break
+			if free:
+				best = c
+				score = d
+	return best
+
+# Keep the original close formation. When it fills up, walk the perimeter
+# of each larger square once per order, sharing the cursor across the fleet.
+class OverflowSlots:
+	var radius:=6
+	var offset:=0
+
+	func next_cell(center:Vector2i) -> Vector2i:
+		var side:=radius*2
+		var point:=center-Vector2i(radius,radius)
+		if offset<side: point.x+=offset
+		elif offset<side*2: point+=Vector2i(side,offset-side)
+		elif offset<side*3: point+=Vector2i(side*3-offset,side)
+		else: point.y+=side*4-offset
+		offset+=1
+		if offset==side*4:
+			radius+=1
+			offset=0
+		return point
+
+func overflow_cell(goal:Vector2i,taken:Array[Rect2],region:int,slots:OverflowSlots) -> Vector2i:
+	while slots.radius<maxi(Sim.GRID.x,Sim.GRID.y):
+		var c:=slots.next_cell(goal)
+		if regions.get(c,-1)!=region: continue
+		var area:=Rect2(nav.get_point_position(c)-Sim.SHIP/2,Sim.SHIP)
+		if not taken.any(func(other): return area.intersects(other)): return c
+	return Vector2i(-1,-1)
+
+func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
+	return route(ships,target.pos,false,destinations,false,target if close_attack else null)
+
+func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false,close_target:Sim.Unit=null) -> bool:
+	var taken:Array[Rect2] = []
+	for v in sim.units:
+		if v not in group_units:
+			var dest := v.pos if v==close_target or v.course.is_empty() else v.course[-1]
+			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
+	var sent := 0
+	var goal := sim.cell_at(point)
+	if sim.sector_id and sim.mother in group_units and Rect2(Vector2.ZERO,Sim.WORLD).has_point(point):
+		goal=goal.clamp(Vector2i(0,1),Sim.GRID-Vector2i(2,1))
+	if not nav.is_in_boundsv(goal): return false
+	# The nearest hull takes the lead. Followers using Shift stop along
+	# the leader's approach, two cells apart, instead of passing it.
+	var line:=PackedVector2Array()
+	var landings:={}
+	var group_order:=group_units.duplicate()
+	group_order.sort_custom(func(a,b): return a.pos.distance_squared_to(point)<b.pos.distance_squared_to(point))
+	for u in group_order:
+		if u.frame.size!=Sim.SHIP:
+			var goal_pos:Vector2=destinations.get(u,point)
+			var path:=hull_path(u,goal_pos,taken)
+			if path.is_empty(): continue
+			taken.append(Rect2(path[-1]-u.frame.size/2,u.frame.size))
+			u.course=path
+			u.convoy=convoy
+			u.moving=false
+			u.waiting=0
+			u.previous_cell=Vector2.INF
+			sent+=1
+			continue
+		var start := sim.cell_at(u.pos)
+		var region := region_for(start)
+		if not nav.is_point_solid(goal) and regions.get(goal,-1)!=region: continue
+		var slot:=sim.cell_at(destinations[u]) if destinations.has(u) else goal
+		if convoy and line.size()>sent*2:
+			slot=sim.cell_at(line[-1-sent*2])
+		var cell:=Vector2i(-1,-1)
+		if slot!=goal or not landings.has(region):
+			cell=nearest_free(slot,taken,region,start if close_target else Vector2i(-1,-1))
+		if cell.x==-1 and sent>0 and slot==goal and region>=0:
+			if not landings.has(region): landings[region]=OverflowSlots.new()
+			cell=overflow_cell(goal,taken,region,landings[region])
+		if cell.x == -1: continue
+		var path := grid_route(nav,start,cell)
+		if path.is_empty(): continue
+		if sent==0: line=path.duplicate()
+		taken.append(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
+		# On a mid-step order finish the safe segment before turning.
+		if path.size()>1 and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+		u.course = path
+		u.convoy=convoy
+		u.moving=false
+		u.waiting=0
+		u.previous_cell=Vector2.INF
+		sent += 1
+	if not feedback: return sent>0
+	if sent == 0:
+		sim.notice.emit("Нет прохода для корабля.")
+		return false
+	sim.pulse.emit(point,Color("65ffe1"))
+	return true
+
+func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> PackedVector2Array:
+	var grid:=pursuit_grid(u.frame.size)
+	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
+	var target:=Vector2i(((goal-grid.offset)/Sim.CELL).round())
+	var marked:Array[Vector2i]=[]
+	for other in sim.units:
+		if other!=u and other.kind<44 and not other.moving: mask_hull(grid,u.frame.size,other.bounds,marked)
+	for area in taken: mask_hull(grid,u.frame.size,area,marked)
+	var path:=PackedVector2Array()
+	if grid.is_in_boundsv(start) and grid.is_in_boundsv(target) and not grid.is_point_solid(start):
+		path=grid_route(grid,start,target,partial)
+		if not path.is_empty() and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+	for cell in marked: grid.set_point_solid(cell,false)
+	return path
+
+func detour(u:Sim.Unit, blocker:Sim.Unit):
+	if u.frame.size!=Sim.SHIP:
+		# A partial detour can stop across another group member's destination.
+		var alternate:=hull_path(u,u.course[-1],[],false)
+		if not alternate.is_empty(): u.course=alternate
+		return
+	# Overlay live hulls for this one search. Never clear a terrain or
+	# station cell, or change the cached connectivity of the static map.
+	var start:=sim.cell_at(u.pos)
+	var goal:=sim.cell_at(u.course[-1])
+	var marked:Array[Vector2i]=[]
+	for other in sim.units:
+		if other!=u and other.kind<44 and not other.moving: mask_hull(nav,Sim.SHIP,other.bounds,marked)
+	var path:=PackedVector2Array()
+	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
+		path=grid_route(nav,start,goal)
+	var yield_path:=PackedVector2Array()
+	if path.is_empty() and blocker.owner==u.owner and blocker.mobile and blocker!=sim.mother and blocker.frame.size==Sim.SHIP and blocker.course.is_empty():
+		# A parked scout may seal the entire channel. Give it a reachable
+		# berth outside the incoming ship's route, without pushing it through walls.
+		var candidates:Array[Sim.Unit]=[blocker]
+		for v in sim.explorers:
+			if v!=blocker and v!=u and v.course.is_empty() and v.pos.distance_to(blocker.pos)<130:
+				candidates.append(v)
+		for scout in candidates:
+			for c in marked: nav.set_point_solid(c,false)
+			marked.clear()
+			for other in sim.units:
+				if other!=scout and other.navigating: mask_hull(nav,Sim.SHIP,other.reserved,marked)
+			yield_path=side_path(scout,u)
+			if yield_path.size()>1:
+				blocker=scout
+				break
+	for c in marked: nav.set_point_solid(c,false)
+	if path.size()>1:
+		if u.pos.is_equal_approx(path[0]): path.remove_at(0)
+		u.course=path
+	elif yield_path.size()>1:
+		yield_path.remove_at(0)
+		blocker.course=yield_path
+		blocker.moving=false
+		blocker.convoy=false
+
+func side_path(scout:Sim.Unit,leader:Sim.Unit) -> PackedVector2Array:
+	var start:=sim.cell_at(scout.pos)
+	var best:=PackedVector2Array()
+	for radius in range(1,7):
+		for x in range(-radius,radius+1):
+			for y in range(-radius,radius+1):
+				if maxi(absi(x),absi(y))!=radius: continue
+				var c:=start+Vector2i(x,y)
+				if not nav.is_in_boundsv(c) or nav.is_point_solid(c): continue
+				var berth:=Rect2(nav.get_point_position(c)-Sim.SHIP/2,Sim.SHIP)
+				var clear:=true
+				var prev:=leader.bounds
+				for pt in leader.course:
+					var next:=Rect2(pt-Sim.SHIP/2,Sim.SHIP)
+					if prev.merge(next).intersects(berth):
+						clear=false
+						break
+					prev=next
+				if not clear: continue
+				var route:=nav.get_point_path(start,c)
+				if route.size()>1 and route.size()<=radius+3 and (best.is_empty() or route.size()<best.size()):
+					best=route
+		if not best.is_empty(): break
+	return best
+
+func step_blocker(u:Sim.Unit,point:Vector2) -> Sim.Unit:
+	var sweep:=u.bounds.merge(Rect2(point-u.frame.size/2,u.frame.size))
+	for other in sim.units:
+		if other!=u and other.kind<44 and sweep.intersects(other.reserved): return other
+	return null
+
+func sidestep(u:Sim.Unit) -> bool:
+	# CD 0xB332 and 0xBEBB try straight, clockwise, counterclockwise.
+	# Droids on their final step try only the assigned cell.
+	if u.course.size()<2 and u.frame.size.x==23: return false
+	var direction:=DIRECTIONS.find(Vector2i((u.course[0]-u.pos).sign()))
+	if direction<0: return false
+	var grid:=pursuit_grid(u.frame.size)
+	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
+	var goal:=Vector2i(((u.course[-1]-grid.offset)/Sim.CELL).round())
+	if not grid.is_in_boundsv(goal) or grid.is_point_solid(goal): return false
+	for turn in [1,-1]:
+		var next:=start+Vector2i(DIRECTIONS[posmod(direction+turn,8)])
+		if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
+		var point:=grid.get_point_position(next)
+		if point==u.previous_cell or step_blocker(u,point): continue
+		var path:=grid_route(grid,next,goal)
+		if path.is_empty() or path.size()>u.course.size()+1: continue
+		u.course=path
+		return true
+	return false
+
+func move_ship(u:Sim.Unit):
+	if u.course.is_empty(): return
+	if not u.moving:
+		var other:=step_blocker(u,u.course[0])
+		if other and (u.convoy or not sidestep(u)):
+			# 0xB6B1..0xB781 counts consecutive failed steps.
+			u.waiting+=1
+			if u.waiting>=100:
+				u.waiting=0
+				u.course.clear()
+				if u.computer_pilot and sim.battle:
+					sim.battle.pursuit.erase(u)
+					sim.battle.goal_cells.erase(u)
+			elif u.waiting in [15,80]:
+				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
+					pursue(u,sim.battle.pursuit[u].pos)
+				else: detour(u,other)
+			return
+		u.previous_cell=u.pos
+		u.moving=true
+		u.waiting=0
+	var delta:=u.course[0]-u.pos
+	if delta.length_squared()>0.01:
+		u.turn_to(posmod(roundi(delta.angle()*8/PI)+4,16))
+	if not u.can_step(sim.rng.randi()): return
+	# DOS applies its step to each axis, including diagonal moves.
+	u.pos.x=move_toward(u.pos.x,u.course[0].x,u.step_size)
+	u.pos.y=move_toward(u.pos.y,u.course[0].y,u.step_size)
+	if u.pos.is_equal_approx(u.course[0]):
+		u.course.remove_at(0)
+		u.moving=false
+
+func update_routes(station:Sim.Unit):
+	rebuild_paths()
+	for u in sim.units:
+		if not u.navigating or u.course.is_empty(): continue
+		var previous:=u.bounds
+		for pt in u.course:
+			var next:=Rect2(pt-u.frame.size/2,u.frame.size)
+			if previous.merge(next).intersects(station.bounds):
+				u.course.clear()
+				u.moving=false
+				break
+			previous=next

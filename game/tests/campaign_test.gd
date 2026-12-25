@@ -26,7 +26,7 @@ func test_solinite():
 			sim.resources[point]=deposits[point]
 			sim.mother.pos=point+Vector2.LEFT*120
 			for i in 300:
-				sim.mine()
+				sim.mining.mine()
 				if sim.resources.is_empty() and sim.shuttles.is_empty(): break
 		check(sim.stock[106]==before+2*expected,"CAMP%d solinite delivery"%sector)
 
@@ -101,7 +101,7 @@ func test_campaign_specialists():
 	var field:=Sim.new(32)
 	field.units.clear()
 	field.terrain_solid.clear()
-	field.rebuild_paths()
+	field.movement.rebuild_paths()
 	var scout:=field.spawn(33,0,Vector2(983,480),"Scout")
 	var actor:=field.spawn(35,3,Vector2(503,480),"Alien")
 	actor.readiness=10
@@ -141,7 +141,7 @@ func test_campaign_orders():
 	var sim:=Sim.new(31)
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	var ai=sim.enemy_ai
 	var raider:=sim.spawn(14,2,Vector2(503,480),"Spreadfire")
 	var flagship:=sim.spawn(6,0,Vector2(1463,480),"Flagship")
@@ -276,7 +276,7 @@ func test_defence():
 	var sim:=Sim.new(37)
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	sim.rng.seed=1234
 	var flagship:=sim.spawn(6,2,Vector2(503,480),"")
 	var scout:=sim.spawn(33,0,Vector2(803,480),"")
@@ -296,7 +296,7 @@ func test_defence():
 		var tower:=sim.units.back() as Sim.Unit
 		check(tower.kind in [50,51,52,53] and tower.owner==2 and flagship.readiness==-250 and flagship.towers_built==i+1,"defensive tower %d"%(i+1))
 		sim.units.erase(tower)
-		sim.rebuild_paths()
+		sim.movement.rebuild_paths()
 		for tick in 259: sim.step_units()
 		sim.enemy_ai.defend(sim)
 		check(sim.units.size()==2 and flagship.readiness==9,"defence waits 260 ticks")
@@ -357,7 +357,7 @@ func test_enemy_harvest():
 	var before:=sim.stock.duplicate()
 	for tick in 1800:
 		sim.step_units()
-		sim.harvest(flagship)
+		sim.mining.harvest(flagship)
 		if sim.resources.size()<count and flagship.shuttles.is_empty(): break
 	check(flagship.pos!=flagship.home and sim.resources.size()<count and flagship.shuttles.is_empty(),"CAMP48 flies out and brings back cargo")
 	check(sim.stock==before and sim.shuttles.is_empty() and sim.bay_frame==0,"enemy delivery leaves player and HUD alone")
@@ -367,14 +367,14 @@ func test_enemy_harvest():
 	for u in sim.units:
 		if u.kind==6 and u.owner==2: flagship=u
 	flagship.readiness=10
-	for tick in 8: sim.mine()
+	for tick in 8: sim.mining.mine()
 	check(flagship.shuttles.size()==1 and flagship.readiness==-150,"CAMP58 launches locally on frame seven")
 	for tick in 150:
-		sim.mine()
+		sim.mining.mine()
 		if not flagship.shuttles.is_empty() and flagship.shuttles[0].cargo: break
 	var field:=Campaign.field_state(sim)
 	check(field.resources.size()==sim.resources.size()+1,"sector snapshot preserves enemy cargo in flight")
-	for tick in 150: sim.mine()
+	for tick in 150: sim.mining.mine()
 	check(flagship.shuttles.is_empty() and Campaign.field_state(sim).resources.size()==field.resources.size()-1,"delivered enemy cargo stays off the map")
 
 	# Match the home and pickup coordinates in the CD probe. The first
@@ -382,26 +382,26 @@ func test_enemy_harvest():
 	sim.units.assign([sim.mother,flagship])
 	sim.resources.clear()
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	flagship.home=Vector2(263,240)
 	flagship.pos=Vector2(383,264)
 	sim.time=5001.0/Sim.STEP_HZ
-	sim.add_deposit(Vector2(394,254),106,2,0)
-	sim.add_deposit(Vector2(154,204),106,3,0)
+	sim.mining.add_deposit(Vector2(394,254),106,2,0)
+	sim.mining.add_deposit(Vector2(154,204),106,3,0)
 	sim.enemy_ai.seek_resource(sim,flagship,0)
 	check(not flagship.course.is_empty() and flagship.course[-1]==Vector2(143,192),"equal home distances favour the last pickup")
 
 	# Both bays can dispatch, but the first craft to arrive takes the item.
 	sim.resources.clear()
 	sim.mother.pos=Vector2(527,264)
-	sim.add_deposit(Vector2(419,264),106,2,0)
+	sim.mining.add_deposit(Vector2(419,264),106,2,0)
 	for u in sim.units:
 		u.readiness=10
 		u.bay_frame=7
-		sim.try_launch(u)
+		sim.mining.try_launch(u)
 	check(sim.shuttles.size()==1 and flagship.shuttles.size()==1,"both sides can launch toward one deposit")
 	before=sim.stock.duplicate()
-	for tick in 150: sim.mine()
+	for tick in 150: sim.mining.mine()
 	check(sim.stock==before and sim.resources.is_empty() and sim.shuttles.is_empty() and flagship.shuttles.is_empty(),"enemy wins the short flight without a duplicate pickup")
 
 func test_slots():
@@ -472,11 +472,11 @@ func _init():
 	scout.pos=before
 	var reachable:=false
 	for exit_cell in sim.gates:
-		if sim.order(sim.nav.get_point_position(exit_cell)):
+		if sim.commands.order(sim.nav.get_point_position(exit_cell)):
 			reachable=true
 			break
 	check(reachable,"a gate is accessible from spawn")
-	sim.halt()
+	sim.commands.halt()
 	var flags:=sim.units.filter(func(u): return u.objective)
 	check(flags.size()==2 and sim.completed.is_empty(),"mega base has two mission components")
 	var lethal:=PackedInt32Array([10000,0,0,0,0,0,0,0])
@@ -498,14 +498,14 @@ func _init():
 	var original:=sim.units.size()
 	var gate:=Vector2i(0,37)
 	sim.mother.pos=sim.nav.get_point_position(gate+Vector2i(3,0))
-	check(sim.order(sim.nav.get_point_position(gate)),"order through west gate")
+	check(sim.commands.order(sim.nav.get_point_position(gate)),"order through west gate")
 	sim.tick(5)
 	check(sim.jump_to==31,"movement triggers jump")
 	if sim.jump_to:
 		sim.selected.assign([sim.explorers[0],sim.mother])
-		sim.save_group(3)
+		sim.commands.save_group(3)
 		var next:=c.jump(sim)
-		check(not next.recall_group(3),"new sector has independent groups")
+		check(not next.commands.recall_group(3),"new sector has independent groups")
 		check(next.cell_at(next.mother.pos)==Vector2i(155,37),"arrival retains row")
 		check(next.stock[103]==sim.stock[103] and next.mother.hp[1]==sim.mother.hp[1] and next.terran.waves==sim.terran.waves,"carry player state")
 		next.stock[103]=0
@@ -516,8 +516,8 @@ func _init():
 		next=loaded.restore()
 		check(next.completed==[32],"completed sectors persist")
 		check(next.campaign_stats[2]==2,"destroyed stations persist after loading")
-		next.produce(33,0,Vector2(100,100),"Explorer")
-		next.produce(53,0,Vector2(190,100),"Base")
+		next.construction.produce(33,0,Vector2(100,100),"Explorer")
+		next.construction.produce(53,0,Vector2(190,100),"Base")
 		check(next.campaign_stats[3]==1 and next.campaign_stats[4]==1,"new ships and stations counted")
 		next=loaded.restore()
 		check(next.campaign_stats[3]==0 and next.campaign_stats[4]==0,"restart restores counters")
@@ -525,9 +525,9 @@ func _init():
 		next.mother.pos=next.nav.get_point_position(Vector2i(158,37))
 		next.check_gates()
 		var back:=loaded.jump(next)
-		check(back.recall_group(3) and back.selected==[back.explorers[0],back.mother],"restore sector group after disk reload and return")
+		check(back.commands.recall_group(3) and back.selected==[back.explorers[0],back.mother],"restore sector group after disk reload and return")
 		loaded.checkpoint.fields[32].erase("groups")
-		check(not loaded.restore().recall_group(3),"older saves start with empty groups")
+		check(not loaded.restore().commands.recall_group(3),"older saves start with empty groups")
 		check(back.units.size()==original and back.discoveries.size()>=sim.discoveries.size(),"return to explored HQ")
 		check(back.cell_at(back.mother.pos)==Vector2i(3,37) and loaded.checkpoint.visited==[32,31],"no duplicate visit")
 	DirAccess.remove_absolute(c.path)
@@ -543,9 +543,9 @@ func test_upgrades():
 	var sim:=game.restore()
 	var u:=sim.mother
 	check(u.step_size==3 and u.stats[10]==480 and u.stats[28]==16 and u.sight_radius==16,"flagship speed, range and vision")
-	var period:=sim.charge_period()
+	var period:=sim.construction.charge_period()
 	sim.completed.erase(77)
-	check(sim.charge_period()==period+6,"six ticks saved per production segment")
+	check(sim.construction.charge_period()==period+6,"six ticks saved per production segment")
 	u.hp=PackedInt32Array([85,65,57,0])
 	u.maximum=PackedInt32Array([90,74,68,85])
 	u.readiness=-100
@@ -558,10 +558,10 @@ func test_upgrades():
 	sim.resources.clear()
 	sim.battle.shots.clear()
 	var target:=sim.spawn(53,2,u.pos+Vector2(220,0),"Target")
-	sim.mine()
+	sim.mining.mine()
 	var shots:Array=sim.battle.shots
 	check(u.can_attack and shots.size()==2 and shots.all(func(s): return s.source==u and s.target==target and s.model==37),"two guided flagship missiles")
-	sim.mine()
+	sim.mining.mine()
 	check(sim.battle.shots.size()==2 and u.readiness<0,"shared recharge prevents repeated fire")
 	for i in 70: sim.battle.fly()
 	check(target.hp[0]<target.maximum[0] and u.xp==0,"flagship missiles damage target without earning XP")
@@ -579,19 +579,19 @@ func test_upgrades():
 func test_rewards():
 	var sim:=Sim.new(32)
 	var p:=Vector2(200,100)
-	var existing:=sim.produce(33,0,p,"Explorer")
+	var existing:=sim.construction.produce(33,0,p,"Explorer")
 	for race in 4:
 		sim.completed.append([24,42,22,43][race])
 		for index in [0,7,9,10]:
 			var kind:int=race*11+index
-			var recruit:=sim.produce(kind,0,p,"Recruit")
+			var recruit:=sim.construction.produce(kind,0,p,"Recruit")
 			check(recruit.level==4 and recruit.stats==PackedInt32Array(sim.ship_stats[kind][3]) and recruit.hp==recruit.maximum,"recruit IV %d"%kind)
-		check(sim.produce(11*race,2,p,"Enemy").level==1 and sim.produce(70+race,0,p,"Base").level==1,"recruit restrictions %d"%race)
+		check(sim.construction.produce(11*race,2,p,"Enemy").level==1 and sim.construction.produce(70+race,0,p,"Base").level==1,"recruit restrictions %d"%race)
 		sim.completed.append([45,41,25,44][race])
 		for kind in [race*11,50+race]:
 			for owner in [0,2]:
 				sim.resources.clear()
-				sim.drop_salvage(sim.spawn(kind,owner,p,"Wreck"))
+				sim.mining.drop_salvage(sim.spawn(kind,owner,p,"Wreck"))
 				var totals:={}
 				for deposit in sim.resources.values(): totals[deposit.code]=deposit.quantity
 				var code:int=[104,102,105,103][race]
@@ -602,10 +602,10 @@ func test_rewards():
 	var far:=Vector2(1500,1100)
 	sim.terrain_solid.clear()
 	sim.units.assign([launcher,cargo])
-	check(sim.launcher_order(launcher,cargo.pos,cargo) and not sim.launcher_order(launcher,far,null),"launcher has normal range")
+	check(sim.commands.launcher_order(launcher,cargo.pos,cargo) and not sim.commands.launcher_order(launcher,far,null),"launcher has normal range")
 	sim.completed.append(20)
-	check(sim.launcher_order(launcher,far,null) and cargo.pos.distance_to(far)<20,"unlimited launch")
-	check(not sim.launcher_order(launcher,cargo.pos,cargo),"cannot remotely load droid")
+	check(sim.commands.launcher_order(launcher,far,null) and cargo.pos.distance_to(far)<20,"unlimited launch")
+	check(not sim.commands.launcher_order(launcher,cargo.pos,cargo),"cannot remotely load droid")
 	sim.completed.append_array([12,23,31,32,34,35,58,68])
 	for kind in [50,51,52,53]:
 		for owner in [0,3]:
@@ -661,7 +661,7 @@ func test_campaign_losses():
 	check(prototype.alive and prototype.owner==0 and prototype.hp[3]==prototype.maximum[3] and field.goal_reached(),"capture Mass Driver prototype")
 	check(field.resources.size()==count and not field.battle.destruction.active() and field.campaign_stats[2]==0,"capture creates no wreck")
 	field.resources.clear()
-	field.destroy(prototype)
+	field.commands.destroy(prototype)
 	var loot:={}
 	for item in field.resources.values(): loot[item.code]=item.quantity
 	check(loot=={106:2,102:1},"tag -4 retains ordinary Nomad salvage after capture")

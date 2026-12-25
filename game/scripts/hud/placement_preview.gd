@@ -30,9 +30,9 @@ func _draw():
 		draw_rect(Rect2(mouse-Vector2.ONE*reach,Vector2.ONE*reach*2),Hud.CYAN if id==47 else Hud.AMBER,false,2)
 		center(ability+" · ЛКМ — запуск    ПКМ — отмена",$Ability.get_rect(),16,Hud.AMBER,true)
 		return
-	var area:=sim.site(id,app.unproject(mouse))
-	problem=sim.restriction(id)
-	if problem.is_empty(): problem=sim.site_issue(area,id)
+	var area:=sim.construction.site(id,app.unproject(mouse))
+	problem=sim.construction.restriction(id)
+	if problem.is_empty(): problem=sim.construction.site_issue(area,id)
 	var col:=Hud.CYAN if problem.is_empty() else Hud.TINTS[0]
 	var rect:=Rect2(app.project(area.position),area.size*app.zoom)
 	var bounds:Rect2=$Playfield.get_rect()

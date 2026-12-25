@@ -38,7 +38,7 @@ func _init(size:=1, mobile_enemy:=false, stations:=false):
 		sim.spawn(55,0,Vector2(423,192),"Bomb")
 		sim.spawn(68,0,Vector2(71,312),"Repair Matrix").readiness=Sim.State.READY
 	sim.selected.assign(sim.explorers)
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 
 func start():
 	if ended: return
@@ -46,7 +46,7 @@ func start():
 	running=true
 
 func halt():
-	sim.halt()
+	sim.commands.halt()
 
 func attack():
 	# Preserve vertical order so ships do not block each other crossing lanes.
@@ -61,21 +61,21 @@ func attack():
 		center.y=clampf(center.y,120,FIELD.y-120)
 		for i in line.size():
 			destinations[line[i]]=center+Vector2(0,(2*i-line.size()+1)*Sim.CELL)
-		sim.order(center,false,destinations)
+		sim.commands.order(center,false,destinations)
 	else:
-		sim.halt()
+		sim.commands.halt()
 	for u in sim.selected: battle.focus(u,opponent)
 	running=true
 
 func command(point:Vector2):
 	if ended or sim.selected.is_empty(): return
 	if sim.selected[0].kind==68:
-		if sim.order(point): running=true
+		if sim.commands.order(point): running=true
 		return
 	if opponent.bounds.grow(6).has_point(point):
 		attack()
 	else:
-		if sim.order(point.clamp(Vector2(71,72),FIELD-Vector2(71,72))):
+		if sim.commands.order(point.clamp(Vector2(71,72),FIELD-Vector2(71,72))):
 			for u in sim.selected: battle.forget(u)
 		running=true
 

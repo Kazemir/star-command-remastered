@@ -42,8 +42,8 @@ func order_rect(slot:int) -> Rect2:
 func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 	faction=race
 	charge=sim.production
-	cooldown=sim.cooldown()
-	period=sim.charge_period()*Sim.STEP_DT
+	cooldown=sim.construction.cooldown()
+	period=sim.construction.charge_period()*Sim.STEP_DT
 	placing=order
 	hovered=-1
 	race_hover=-1
@@ -62,9 +62,9 @@ func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 		rect.position+=position
 		buttons["make"+str(id)]=rect
 		if rect.has_point(pointer): hovered=id
-		if sim.unlocked(id):
+		if sim.construction.unlocked(id):
 			unlocked|=1<<slot
-			if sim.restriction(id).is_empty(): available|=1<<slot
+			if sim.construction.restriction(id).is_empty(): available|=1<<slot
 	queue_redraw()
 
 func caption(value:String,area:Rect2,px:int,color:Color):

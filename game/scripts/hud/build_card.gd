@@ -33,8 +33,8 @@ func present(id:int,sim:Sim,catalog:Array,anchor:Vector2):
 	var level:=sim.recruit_level(Sim.Research.kind_for(id))
 	fill(id,level,catalog,sim.ship_stats,sim.completed,sim.data.costs)
 	stock=sim.stock
-	recharge="    ·    Пауза   %.1f с"%sim.recharge_after(id)
-	restriction=sim.restriction(id)
+	recharge="    ·    Пауза   %.1f с"%sim.construction.recharge_after(id)
+	restriction=sim.construction.restriction(id)
 	position=anchor-size
 	show()
 	queue_redraw()

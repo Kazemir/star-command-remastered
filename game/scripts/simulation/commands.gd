@@ -1,0 +1,253 @@
+extends "component.gd"
+
+# CD 0x2E051 checks the tile beneath the cursor, including partial edges.
+func player_unit_at(point:Vector2,tolerance:float) -> Sim.Unit:
+	if sim.fog_enabled and not sim.is_explored(Vector2i((point/Sim.CELL).floor())): return null
+	var u:=point_unit(point,tolerance)
+	return u if u and sim.known_unit(u) else null
+
+func point_unit(point:Vector2, tolerance:float) -> Sim.Unit:
+	var closest: Sim.Unit
+	var distance := INF
+	for u in sim.units:
+		var d := point.distance_to(u.pos)
+		if (u.bounds.has_point(point) or d < tolerance) and d < distance:
+			distance = d
+			closest = u
+	return closest
+
+# CD 0x2E124, 0x2E822 and 0x2DBA1. The first selected hull speaks
+# for the group. One counter covers all races, selections and orders.
+enum Reply { SELECT, MOVE, TARGET }
+var reply_count:=0
+var voice_rng:=RandomNumberGenerator.new()
+
+func respond_to_player(action:Reply):
+	if sim.selected.is_empty(): return
+	var speaker:=sim.selected[0]
+	if speaker.owner!=0 or not speaker.alive or speaker.kind==Sim.PACK: return
+	if speaker.kind>=58:
+		if action==Reply.SELECT: sim.sound.emit(0) # fx-061
+		return
+	var race:=floori(speaker.kind/11.0) if speaker.kind<44 else (speaker.kind-50)%4
+	if speaker.kind==6: race=3 # BASIC starting race, independent of production tab
+	var fx:=69+11*race
+	reply_count=(reply_count+1)%11
+	if action==Reply.SELECT:
+		fx+=3 if reply_count==0 else voice_rng.randi_range(0,2)
+	else:
+		fx+=7 if reply_count==0 else 4
+		# 0x2E752 fixes the special Terran flagship move to fx-109.
+		if reply_count!=0 or speaker.kind!=6 or action!=Reply.MOVE:
+			fx+=voice_rng.randi_range(0,2)
+	sim.voice.emit(fx)
+
+func select_unit(u:Sim.Unit, add:bool=false):
+	if not add: sim.selected.clear()
+	if not u: return
+	if u.kind==55 and u.owner==0:
+		sim.battle.detonate(u)
+		return
+	if add and u in sim.selected: sim.selected.erase(u)
+	else:
+		if not u.mobile: sim.selected.clear()
+		elif not sim.selected.is_empty() and not sim.selected[0].mobile: sim.selected.clear()
+		sim.selected.append(u)
+	if not add: respond_to_player(Reply.SELECT)
+
+func select_box(box:Rect2, add:bool):
+	if not add or (not sim.selected.is_empty() and not sim.selected[0].mobile): sim.selected.clear()
+	for u in sim.units:
+		if u.mobile and box.has_point(u.pos) and u not in sim.selected: sim.selected.append(u)
+	if not add: respond_to_player(Reply.SELECT)
+
+func group(scouts:bool):
+	if scouts: sim.selected.assign(sim.explorers)
+	else: sim.selected.assign([sim.mother])
+	respond_to_player(Reply.SELECT)
+
+# Keep selection order for the lead ship and its voice. No DOS slot size cap.
+func save_group(slot:int) -> bool:
+	var ships:=sim.selected.filter(func(u): return u.mobile)
+	if ships.is_empty() and not sim.selected.is_empty(): return false
+	sim.control_groups[slot]=ships
+	return true
+
+func recall_group(slot:int,add:=false) -> bool:
+	var ships:=sim.control_groups[slot]
+	if ships.is_empty(): return false
+	if not add:
+		sim.selected.assign(ships)
+	else:
+		var seen:={}
+		sim.selected=sim.selected.filter(func(u): return u.mobile)
+		for u in sim.selected: seen[u]=true
+		for u in ships:
+			if not seen.has(u): sim.selected.append(u)
+	respond_to_player(Reply.SELECT)
+	return true
+
+func remove_from_groups(u:Sim.Unit):
+	for ships in sim.control_groups: ships.erase(u)
+
+func halt():
+	# CD 0x30167 checks ownership before issuing order 7.
+	for u in sim.selected:
+		if u.owner!=0: continue
+		if sim.battle: sim.battle.forget(u)
+		u.course.clear()
+		u.moving=false
+	respond_to_player(Reply.TARGET)
+
+# CD 0xE2A8 accepts a friendly class-3 unit. The loaded droid keeps its
+# level and damage, but does not occupy a second cell or acquire targets.
+func launcher_order(launcher:Sim.Unit,point:Vector2,droid:Sim.Unit) -> bool:
+	var delta:=(point-launcher.pos).abs()
+	# CD 0x2DD76 checks a loaded launcher before bypassing the range check.
+	var unlimited:=launcher.payload!=null and 20 in sim.completed
+	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point) or (not unlimited and maxf(delta.x,delta.y)>=launcher.stats[10]):
+		sim.notice.emit("Вне радиуса Droid Launcher")
+		return false
+	if not launcher.payload:
+		if not droid or droid.owner!=launcher.owner or droid.frame.size!=Vector2(23,23):
+			sim.notice.emit("Выбери своего дроида")
+			return false
+		sim.battle.forget(droid)
+		droid.course.clear()
+		droid.moving=false
+		sim.battle.show_droid(launcher,droid)
+		if sim.last_built==droid: sim.last_built=null
+		remove_from_groups(droid)
+		sim.units.erase(droid)
+		launcher.payload=droid
+	else:
+		var cargo:=launcher.payload
+		var grid:=sim.movement.pursuit_grid(cargo.frame.size)
+		var dest:=grid.get_point_position(Vector2i(((point-grid.offset)/Sim.CELL).round()).clamp(Vector2i.ZERO,Sim.GRID-Vector2i.ONE))
+		var area:=Rect2(dest-cargo.frame.size/2,cargo.frame.size)
+		if sim.occupied(area):
+			sim.notice.emit("Место занято")
+			return false
+		launcher.payload=null
+		cargo.pos=dest
+		sim.units.append(cargo)
+		sim.battle.show_droid(launcher,cargo)
+	sim.sound.emit(55)
+	return true
+
+func order(point:Vector2, shift:=false, destinations:Dictionary={}) -> bool:
+	var target:=player_unit_at(point,0) if sim.battle else null
+	if not issue_order(point,shift,destinations,target): return false
+	respond_to_player(Reply.TARGET if target else Reply.MOVE)
+	return true
+
+func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit) -> bool:
+	if sim.selected.size()==1 and sim.selected[0].kind==54 and sim.selected[0].owner==0:
+		return transfer(sim.selected[0],enemy)
+	if sim.selected.size()==1 and sim.selected[0].kind==68 and sim.selected[0].owner==0:
+		var station:=sim.selected[0]
+		if station not in sim.units or not station.alive or sim.finished: return false
+		if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
+		if sim.mother:
+			var problem:=sim.construction.payment_issue(47)
+			if not problem.is_empty():
+				sim.notice.emit(problem)
+				return false
+			sim.construction.pay(47)
+		elif not station.spend_charge(): return false # The duel has no economy.
+		sim.battle.launch_station_charge(station,point)
+		sim.sound.emit(Sim.ABILITY_SOUNDS[2])
+		return true
+	if sim.selected.is_empty() or not sim.selected[0].mobile:
+		sim.notice.emit("Выбери корабль или группу")
+		return false
+	if sim.selected.size()==1 and sim.selected[0].kind==13 and (sim.selected[0].payload or (enemy and enemy.owner==0 and enemy.frame.size.x==23)):
+		return launcher_order(sim.selected[0],point,enemy)
+	var group_units:=sim.selected
+	if enemy and enemy.kind==Sim.PACK:
+		# A mixed box selection may include the unarmed flagship.
+		group_units=sim.selected.filter(func(u): return u.kind in Sim.SCOUTS)
+		if group_units.is_empty():
+			sim.notice.emit("Для раскола солинита выбери разведчика")
+			return false
+	if enemy and enemy.owner==0 and sim.selected.size()==1:
+		var actor:=sim.selected[0]
+		if actor.kind==35 and enemy!=actor: return switch_places(actor,enemy)
+		if actor.kind in Sim.REPAIRS and enemy!=actor: return sim.battle.request_repair(actor,enemy)
+	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==57) and (sim.sector_id!=0 or enemy.kind!=54)
+	if attack:
+		group_units=group_units.filter(func(u): return u.can_attack and sim.battle.can_target(u,enemy))
+		if group_units.is_empty():
+			if sim.selected.any(func(u): return u.can_attack):
+				sim.notice.emit("Корабли не могут атаковать эту цель")
+				return false
+			attack=false
+			group_units=sim.selected
+	if not attack:
+		if not sim.movement.route(group_units,point,shift,destinations,true): return false
+		for u in group_units: sim.battle.forget(u)
+		return true
+	# Keep ships already in range on their current cell. Otherwise the first
+	# movement tick reserves a new cell before combat can stop them.
+	var approach:Array[Sim.Unit]=[]
+	for u in group_units:
+		if not shift and sim.battle.in_range(u,enemy):
+			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+		else: approach.append(u)
+	if not approach.is_empty() and not sim.movement.attack_route(approach,enemy,shift,destinations):
+		# A wall can prevent closing without preventing a shot.
+		if not group_units.any(func(u): return sim.battle.in_range(u,enemy)):
+			sim.notice.emit("Нет прохода для корабля.")
+			return false
+		for u in approach:
+			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+	for u in group_units: sim.battle.focus(u,enemy,shift)
+	sim.pulse.emit(enemy.pos,Color("65ffe1"))
+	return true
+
+# CD 0x2DEF0: Ctrl-click on a friendly structure queues command 6.
+# 0x180E9 subtracts 200 from shields. No attack, XP or blast damage.
+func destroy(u:Sim.Unit):
+	if not u or u not in sim.units or u.kind<50 or u.owner!=0 or not u.alive: return
+	sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+
+func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
+	if not sim.battle.in_range(actor,other) or actor.readiness<Sim.State.READY:
+		sim.notice.emit("Switcher должен быть готов и находиться в радиусе цели")
+		return false
+	var a:=Rect2(actor.pos-other.frame.size/2,other.frame.size)
+	var b:=Rect2(other.pos-actor.frame.size/2,actor.frame.size)
+	if a.intersects(b) or sim.occupied(a,[actor,other]) or sim.occupied(b,[actor,other]):
+		sim.notice.emit("Недостаточно места для обмена")
+		return false
+	actor.spend_charge()
+	for u in [actor,other]:
+		sim.battle.forget(u)
+		u.course.clear()
+		u.moving=false
+	sim.battle.show_swap(actor.bounds,other.bounds)
+	actor.pos=b.get_center()
+	other.pos=a.get_center()
+	if other.kind>=50: sim.movement.update_routes(other)
+	sim.sound.emit(31)
+	return true
+
+func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:
+	if not u or not u.mobile: return false
+	var dest:=sim.construction.berth(portal,u.frame.size)
+	if dest==Vector2.INF:
+		sim.notice.emit("Нет места у телепорта")
+		return false
+	sim.battle.forget(u)
+	u.course.clear()
+	u.moving=false
+	u.waiting=0
+	if u==sim.mother:
+		for craft in sim.shuttles:
+			if craft.cargo: sim.resources[craft.sample]=craft.cargo
+		sim.shuttles.clear()
+	var departure:=u.bounds
+	u.pos=dest
+	sim.battle.show_transfer(departure,u.bounds)
+	sim.sound.emit(2)
+	return true

@@ -126,7 +126,7 @@ static func field_state(sim:Sim) -> Dictionary:
 	var deposits:=[]
 	for p in sim.resources:
 		var item:=sim.resources[p]
-		deposits.append([p,item.code,item.quantity,sim.resource_frame(item)])
+		deposits.append([p,item.code,item.quantity,sim.mining.resource_frame(item)])
 	for u in sim.units:
 		for craft in u.shuttles:
 			if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
@@ -194,11 +194,11 @@ func restore() -> Sim:
 				if index>=0 and index<sim.units.size() and sim.units[index].mobile:
 					sim.control_groups[slot].append(sim.units[index])
 		sim.resources.clear()
-		for item in field.resources: sim.add_deposit(item[0],item[1],item[2],item[3])
+		for item in field.resources: sim.mining.add_deposit(item[0],item[1],item[2],item[3])
 		sim.discoveries=field.fog.duplicate()
 		sim.explored.fill(0)
 		for index in sim.discoveries: sim.explored[index]=1
-		sim.rebuild_paths()
+		sim.movement.rebuild_paths()
 	# A station or a parked ship can occupy the normal entry on a return trip.
 	var start:=sim.cell_at(sim.mother.pos)
 	var blocked:Array[Rect2]=[]

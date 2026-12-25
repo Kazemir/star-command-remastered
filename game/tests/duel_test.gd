@@ -158,8 +158,8 @@ func test_charges():
 	var sim:=duel.sim
 	var probe:=FlightProbe.new(sim)
 	var matrix:=sim.owned(68)
-	sim.select_unit(matrix)
-	check(sim.order(Vector2(230,260)) and not sim.order(Vector2(230,260)),"duel Matrix has a local cooldown")
+	sim.commands.select_unit(matrix)
+	check(sim.commands.order(Vector2(230,260)) and not sim.commands.order(Vector2(230,260)),"duel Matrix has a local cooldown")
 	for kind in [68,69]:
 		var station:=sim.spawn(kind,0,Vector2(80,200),"")
 		var origin:=station.pos+Vector2(23,-47)

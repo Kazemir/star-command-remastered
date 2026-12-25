@@ -52,7 +52,7 @@ func seek_resource(sim:Sim,flagship:Sim.Unit,draw:int):
 	if nearest==Vector2.INF: return
 	var cell:=Vector2i((nearest-sim.nav.offset)/Sim.CELL)
 	flagship.computer_pilot=true
-	sim.pursue(flagship,Vector2(cell)*Sim.CELL+sim.nav.offset)
+	sim.movement.pursue(flagship,Vector2(cell)*Sim.CELL+sim.nav.offset)
 
 # CD 0xDAB7: a ready computer flagship tries one site by the first
 # player hull in range. The six successful builds are a lifetime limit.
@@ -78,8 +78,8 @@ func build_tower(sim:Sim,flagship:Sim.Unit,cell:Vector2i,race:int):
 	var point:=sim.nav.get_point_position(cell) if sim.nav.is_in_boundsv(cell) else Vector2.INF
 	if point==Vector2.INF or sim.nav.is_point_solid(cell): return
 	if sim.occupied(Rect2(point-Sim.SHIP/2,Sim.SHIP)): return
-	var tower:=sim.produce(50+race,flagship.owner,point,Sim.Research.PANEL[58+race][9])
-	sim.update_routes(tower)
+	var tower:=sim.construction.produce(50+race,flagship.owner,point,Sim.Research.PANEL[58+race][9])
+	sim.movement.update_routes(tower)
 	flagship.towers_built+=1
 	flagship.readiness=-250
 	# 0xDBE4 spends the shared meter without an affordability check.
@@ -120,12 +120,12 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 				var id:=race*16+op
 				var kind:=Sim.Research.kind_for(id)
 				var sprite:Array=sim.data.sprites[str(kind)]
-				var point:=sim.factory_exit(factory,Vector2(sprite[1],sprite[2]))
+				var point:=sim.construction.factory_exit(factory,Vector2(sprite[1],sprite[2]))
 				# CD tests the exit before affordability. Missing/blocked
 				# factories lose this command, a charging one retries.
 				if point!=Vector2.INF:
 					if side.charge<Sim.CAPACITY: return
-					var ship:=sim.produce(kind,owner,point,Sim.Research.PANEL[58+race][op])
+					var ship:=sim.construction.produce(kind,owner,point,Sim.Research.PANEL[58+race][op])
 					ship.campaign_tag=group
 					ship.rally=Vector2i(x,y)
 					ship.refresh_order=true
@@ -209,4 +209,4 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 			sim.battle.goal_cells[u]=sim.cell_at(point)
 	else:
 		sim.battle.targets.erase(u)
-	sim.pursue(u,point)
+	sim.movement.pursue(u,point)

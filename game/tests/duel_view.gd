@@ -66,7 +66,7 @@ func handle(e:InputEvent):
 			KEY_G: action("size")
 			KEY_V: reset(duel.count,duel.opponent.kind!=33,duel.support)
 			KEY_B: reset(duel.count,duel.opponent.kind==33,not duel.support)
-			KEY_2: sim.group(true)
+			KEY_2: sim.commands.group(true)
 			KEY_X: duel.halt()
 	if e is InputEventMouse: mouse=e.position
 	if not e is InputEventMouseButton: return
@@ -75,14 +75,14 @@ func handle(e:InputEvent):
 			selecting=false
 			var rect:=marquee()
 			if rect.size.length()>3:
-				sim.select_box(Rect2((rect.position-origin)/scale_factor,rect.size/scale_factor),e.shift_pressed)
+				sim.commands.select_box(Rect2((rect.position-origin)/scale_factor,rect.size/scale_factor),e.shift_pressed)
 			else:
-				var u:=sim.point_unit((mouse-origin)/scale_factor,3)
+				var u:=sim.commands.point_unit((mouse-origin)/scale_factor,3)
 				if u and u.owner==0 and u.kind in [55,68]:
-					sim.select_unit(u)
+					sim.commands.select_unit(u)
 					if u.kind==55: duel.running=true
-				elif u and u.mobile: sim.select_unit(u,e.shift_pressed)
-				else: sim.group(true)
+				elif u and u.mobile: sim.commands.select_unit(u,e.shift_pressed)
+				else: sim.commands.group(true)
 		return
 	if e.button_index==MOUSE_BUTTON_LEFT:
 		var key:=button_at(mouse)
@@ -96,7 +96,7 @@ func handle(e:InputEvent):
 		duel.command(world)
 	elif e.button_index==MOUSE_BUTTON_LEFT:
 		if e.ctrl_pressed or e.meta_pressed:
-			sim.destroy(sim.point_unit(world,0))
+			sim.commands.destroy(sim.commands.point_unit(world,0))
 			return
 		start_point=mouse
 		selecting=true
@@ -114,7 +114,7 @@ func draw_field():
 	draw_rect(field,LINE,false,1)
 	for p:Vector2 in sim.resources:
 		var entry:Sim.Deposit=sim.resources[p]
-		var frame:Rect2=Deposits.mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
+		var frame:Rect2=Deposits.mineral_frame(entry.code,entry.quantity-1,sim.mining.resource_frame(entry))
 		draw_texture_rect_region(app.sector.resources.minerals,Rect2(p-Vector2(11,11),Vector2(23,23)),frame)
 	for u in sim.units:
 		var col:=CYAN if u.owner==0 else END

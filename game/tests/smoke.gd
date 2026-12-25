@@ -172,7 +172,7 @@ func check_descriptions():
 		var stats:Dictionary=card.stats
 		if id==62: controller=lines
 		if id==57: damage=stats["Урон щиту"]
-		complete=complete and card.cost==model.data.costs[id] and card.restriction==model.restriction(id)
+		complete=complete and card.cost==model.data.costs[id] and card.restriction==model.construction.restriction(id)
 		complete=complete and not lines.is_empty() and lines.size()<=3
 		complete=complete and stats.is_empty()==(id%16==15)
 		complete=complete and str(model.Research.kind_for(id)) in model.data.sprites
@@ -699,9 +699,9 @@ func run(scene):
 			var path:String=app.audio.sounds[m.UNIT_BUILT_SOUND+i].stream.resource_path
 			check(path.ends_with("fx-%03d.wav"%[60,66,22,34,46][i]),"production clip %d"%i)
 		check(app.audio.voices.size()==40 and app.audio.voices.values().all(func(clip): return clip and clip.get_length()>0),"40 original radio clips")
-		m.group(false)
+		m.commands.group(false)
 		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.voices[102],app.audio.voices[103],app.audio.voices[104]],"flagship selection voice")
-		m.halt()
+		m.commands.halt()
 		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.voices[106],app.audio.voices[107],app.audio.voices[108]],"command replaces selection voice")
 		ui.stop()
 		click(app.hud.buttons["pause"].get_center())
@@ -713,7 +713,7 @@ func run(scene):
 		await step(0)
 		key(KEY_M)
 		check(app.audio.muted and app.audio.score.stream_paused and not app.audio.radio.playing,"mute again")
-		m.select_unit(m.explorers[0])
+		m.commands.select_unit(m.explorers[0])
 		check(not app.audio.radio.playing,"selection stays muted")
 		click(app.hud.buttons["race3"].get_center())
 		check(not ui.playing,"buttons stay muted")
@@ -769,8 +769,8 @@ func run(scene):
 	await step(0)
 	await snap("initial")
 	await check_minimap(m)
-	var dark=m.point_unit(m.BLOCKADE,1)
-	check(dark and not app.hud.minimap.on_radar(dark) and not m.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
+	var dark=m.commands.point_unit(m.BLOCKADE,1)
+	check(dark and not app.hud.minimap.on_radar(dark) and not m.commands.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
 	check(app.sector.fog.displayed==m.discoveries.size() and app.sector.fog.fog_mask.get_pixel(0,0).r>0 and app.sector.fog.fog_mask.get_pixelv(m.cell_at(m.mother.pos)).r==0,"fog covers unknown space only")
 	await drag_selection(app.project(Vector2(755,530)),app.project(Vector2(679,310)),false,"marquee")
 	check(m.selected.size()==3 and not app.controls.dragging,"reverse box selects three scouts")
@@ -926,8 +926,8 @@ func run(scene):
 	click(app.project(station.pos),MOUSE_BUTTON_LEFT,false,true)
 	check(station not in m.units and m.resources.size()==before_drops+2,"Ctrl-click leaves two pickups at Missile Base")
 	# Place four ships in the open corridor and drive the real mouse handlers.
-	var pack=m.point_unit(Vector2(1583,504),0)
-	check(m.player_unit_at(pack.pos,0)==null,"unknown solinite cannot be inspected")
+	var pack=m.commands.point_unit(Vector2(1583,504),0)
+	check(m.commands.player_unit_at(pack.pos,0)==null,"unknown solinite cannot be inspected")
 	app.focus=pack.pos+Vector2.LEFT*70
 	app.update_camera()
 	for i in 4:
@@ -982,7 +982,7 @@ func terran_panel(m):
 			if spot!=Vector2.ZERO: break
 			for y in range(12,20):
 				var point:=Vector2(23+24*x,24*y)
-				if m.site_issue(m.site(id,point)).is_empty():
+				if m.construction.site_issue(m.construction.site(id,point)).is_empty():
 					spot=point
 					break
 		app.controls.pointer=app.project(spot)
@@ -1018,7 +1018,7 @@ func other_panels(m):
 		m.units.clear()
 		m.units.append(m.mother)
 		m.mother.pos=Vector2(1007,816)
-		m.rebuild_paths()
+		m.movement.rebuild_paths()
 		m.research[58+race].slots.assign(range(16))
 		click(app.hud.buttons["race"+str(race)].get_center())
 		await step(0)

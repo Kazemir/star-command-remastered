@@ -11,7 +11,7 @@ static func mineral_frame(code:int, variant:int, tick:int) -> Rect2:
 	return Rect2(index%16*23,floori(index/16.0)*23,23,23)
 
 func draw_mineral(canvas:CanvasItem,entry:Sim.Deposit,pos:Vector2):
-	var src:=mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
+	var src:=mineral_frame(entry.code,entry.quantity-1,sim.mining.resource_frame(entry))
 	canvas.draw_texture_rect_region(minerals,Rect2(pos-Vector2(11,11),src.size),src)
 
 func _draw():

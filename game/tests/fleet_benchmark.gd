@@ -19,7 +19,7 @@ func measure(count:int):
 	sim.schools.clear()
 	sim.resources.clear()
 	sim.terrain_solid.clear()
-	sim.rebuild_paths()
+	sim.movement.rebuild_paths()
 	sim.rng.seed=1234
 	sim.battle.idle_rng.seed=1234
 	for i in count:
@@ -27,9 +27,9 @@ func measure(count:int):
 		var ship:=sim.spawn(33,0,position,"Explorer")
 		sim.selected.append(ship)
 		sim.explorers.append(ship)
-	sim.region_for(sim.cell_at(sim.selected[0].pos))
+	sim.movement.region_for(sim.cell_at(sim.selected[0].pos))
 	var start:=Time.get_ticks_usec()
-	var sent:=sim.order(Vector2(2303,1440))
+	var sent:=sim.commands.order(Vector2(2303,1440))
 	var order_us:=Time.get_ticks_usec()-start
 	assert(sent and sim.selected.all(func(u): return not u.course.is_empty()))
 	var movement:=0

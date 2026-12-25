@@ -285,9 +285,9 @@ func follow(u:Sim.Unit):
 	if u.owner!=0 and u.kind not in [0,EXPLORER]:
 		if u.moving or u.repath_delay>0: return
 		if u.course.is_empty() and goal_cells.has(u) and sim.rng.randi()%30!=0: return
-		sim.pursue(u,v.pos)
+		sim.movement.pursue(u,v.pos)
 		goal_cells[u]=cell
-	elif sim.attack_route([u],v,u.close_attack): goal_cells[u]=cell
+	elif sim.movement.attack_route([u],v,u.close_attack): goal_cells[u]=cell
 
 func send_home(u:Sim.Unit):
 	targets.erase(u)
@@ -299,7 +299,7 @@ func send_home(u:Sim.Unit):
 		if u.course.size()>1: u.course.resize(1)
 		return
 	u.course.clear()
-	if not u.pos.is_equal_approx(u.home): sim.pursue(u,u.home)
+	if not u.pos.is_equal_approx(u.home): sim.movement.pursue(u,u.home)
 
 # CD 0xCDB2: one return order per recharge from rank IV onward.
 func check_retreat(u:Sim.Unit):

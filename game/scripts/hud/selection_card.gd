@@ -73,11 +73,11 @@ func status_for(u:Sim.Unit) -> String:
 	elif not u.course.is_empty():
 		status="В колонне" if u.convoy else "В пути"
 		if not u.moving and u.waiting!=0: status="Ждёт прохода"
-	elif sim.can_train(u):
+	elif sim.training.can_train(u):
 		status="Обучение"
 		if u==sim.mother:
 			for school in sim.schools:
-				if sim.eligible(u,school):
+				if sim.training.eligible(u,school):
 					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
 					break
 	elif u.kind==54: status="ПКМ по своему кораблю"
@@ -94,7 +94,7 @@ func rank_for(u:Sim.Unit) -> String:
 	if u.threshold>0:
 		var rank:String=Hud.RANKS[u.level-1]
 		if u.level<Sim.State.MAX_LEVEL:
-			var limit:=Sim.State.SCHOOL_XP if sim.can_train(u) else u.threshold
+			var limit:=Sim.State.SCHOOL_XP if sim.training.can_train(u) else u.threshold
 			rank+="    %d/%d XP"%[u.xp,limit]
 		return rank
 	return ""
