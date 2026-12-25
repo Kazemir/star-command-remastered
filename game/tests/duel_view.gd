@@ -9,6 +9,20 @@ var scale_factor:float
 var selecting:=false
 var start_point:Vector2
 
+func text(s:String,pos:Vector2,sz:int,c:Color=WHITE,heavy:=false,width:float=-1,align:=HORIZONTAL_ALIGNMENT_LEFT):
+	draw_string(bold if heavy else regular,pos,s,align,width,sz,c)
+
+func center(s:String,area:Rect2,sz:int,c:Color=WHITE,heavy:=false):
+	text(s,Vector2(area.position.x,area.get_center().y+sz*.34),sz,c,heavy,area.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+
+func panel(r:Rect2,fill:Color,edge:Color=LINE):
+	draw_rect(r,fill)
+	draw_rect(r,edge,false,1)
+
+func meter(p:Vector2,w:float,k:float,col:Color):
+	draw_rect(Rect2(p,Vector2(w,5)),Color("243849"))
+	draw_rect(Rect2(p,Vector2(w*clampf(k,0,1),5)),col)
+
 func marquee() -> Rect2:
 	var end:=mouse.clamp(origin,origin+Duel.FIELD*scale_factor)
 	return Rect2(start_point,end-start_point).abs()

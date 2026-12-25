@@ -6,6 +6,11 @@
 [ext_resource type="PackedScene" path="res://scenes/hud/selection_card.tscn" id="4"]
 [ext_resource type="PackedScene" path="res://scenes/hud/minimap.tscn" id="5"]
 [ext_resource type="PackedScene" path="res://scenes/hud/top_bar.tscn" id="6"]
+[ext_resource type="PackedScene" path="res://scenes/hud/command_bar.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://scenes/hud/mission_hint.tscn" id="8"]
+[ext_resource type="PackedScene" path="res://scenes/hud/notification.tscn" id="9"]
+[ext_resource type="PackedScene" path="res://scenes/hud/pause_menu.tscn" id="10"]
+[ext_resource type="PackedScene" path="res://scenes/hud/placement_preview.tscn" id="11"]
 
 [node name="HUD" type="Node2D"]
 script = ExtResource("1")
@@ -21,6 +26,14 @@ layout_mode = 1
 anchor_right = 1.0
 offset_right = 0.0
 
+[node name="MissionHint" parent="Layout" instance=ExtResource("8")]
+layout_mode = 1
+visible = false
+offset_left = 22.0
+offset_top = 82.0
+offset_right = 388.0
+offset_bottom = 204.0
+
 [node name="BottomBar" type="ColorRect" parent="Layout"]
 layout_mode = 1
 anchor_top = 1.0
@@ -29,6 +42,14 @@ anchor_bottom = 1.0
 offset_top = -166.0
 mouse_filter = 2
 color = Color(0.03137255, 0.0745098, 0.12156863, 1)
+
+[node name="Divider" type="ColorRect" parent="Layout/BottomBar"]
+layout_mode = 1
+anchor_right = 1.0
+offset_top = -1.0
+offset_bottom = 1.0
+mouse_filter = 2
+color = Color(0.16470589, 0.25882354, 0.3372549, 1)
 
 [node name="Minimap" parent="Layout" instance=ExtResource("5")]
 layout_mode = 1
@@ -62,3 +83,43 @@ offset_bottom = -5.0
 [node name="BuildCard" parent="Layout" instance=ExtResource("3")]
 visible = false
 layout_mode = 0
+
+[node name="CommandBar" parent="Layout" instance=ExtResource("7")]
+layout_mode = 1
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -770.0
+offset_top = -157.0
+offset_right = -16.0
+offset_bottom = -127.0
+
+[node name="PlacementPreview" parent="Layout" instance=ExtResource("11")]
+layout_mode = 1
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_right = 0.0
+offset_bottom = 0.0
+
+[node name="Notification" parent="Layout" instance=ExtResource("9")]
+layout_mode = 1
+visible = false
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -220.0
+offset_right = 200.0
+offset_bottom = -182.0
+grow_horizontal = 2
+
+[node name="PauseMenu" parent="Layout" instance=ExtResource("10")]
+layout_mode = 1
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_right = 0.0
+offset_bottom = 0.0

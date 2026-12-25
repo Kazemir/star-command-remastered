@@ -22,6 +22,7 @@ var race_hover:=-1
 var charge_hover:=false
 var placing:=-1
 var cooldown:=0.0
+var period:=0.0
 var unlocked:=0xffff
 var available:=0xffff
 var bold:=FontVariation.new()
@@ -42,6 +43,7 @@ func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 	faction=race
 	charge=sim.production
 	cooldown=sim.cooldown()
+	period=sim.charge_period()*Sim.STEP_DT
 	placing=order
 	hovered=-1
 	race_hover=-1
@@ -94,3 +96,12 @@ func _draw():
 		if available & (1<<slot):
 			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),Hud.CYAN)
 		if hot or placing==id: draw_rect(rect,Hud.AMBER if hot else Hud.CYAN,false,2)
+	if race_hover>=0:
+		draw_tip($FactionTip.get_rect(),Hud.FACTION_NAMES[race_hover])
+	elif charge_hover:
+		draw_tip($ChargeTip.get_rect(),"Производство   %d / 15     +1 за %.2f с"%[charge,period])
+
+func draw_tip(area:Rect2,value:String):
+	draw_rect(area,Hud.BG)
+	draw_rect(area,Hud.LINE,false,1)
+	caption(value,area,16,Hud.CYAN)

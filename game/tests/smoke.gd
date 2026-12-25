@@ -333,6 +333,8 @@ func check_title():
 	key(KEY_ESCAPE)
 	await step(0)
 	await snap("pause-menu")
+	check(app.hud.pause_menu.is_visible_in_tree() and app.hud.buttons.size()==4 and app.hud.buttons.has_all(["resume","home","settings","restart"]),"only pause commands accept clicks")
+	check(app.hud.buttons.home==app.hud.pause_menu.get_node("Home").get_global_rect(),"pause menu button alignment")
 	click(app.hud.buttons.settings.get_center())
 	await step(0)
 	check(app.paused and menu.visible and menu.page=="settings","settings from pause")
@@ -609,6 +611,16 @@ func run(scene):
 	await check_startup()
 	await check_title()
 	await check_top_bar(m)
+	var prior_pointer:Vector2=app.pointer
+	app.pointer=app.view_center()
+	var notice=app.hud.notification
+	app.hud.toast("Проверка уведомления",3.0)
+	await step(0)
+	check(notice.is_visible_in_tree() and notice.caption=="Проверка уведомления" and is_equal_approx(notice.get_global_rect().get_center().x,get_viewport().get_visible_rect().size.x*.5),"centered HUD notification")
+	notice.remaining=0
+	app.pointer=prior_pointer
+	await step(0)
+	check(not notice.visible or notice.caption!="Проверка уведомления","expired HUD notification")
 	app.cursor_phase=0.0
 	var frames:=[]
 	for i in 9:
@@ -756,6 +768,9 @@ func run(scene):
 	click(app.hud.buttons.group2.get_center())
 	check(m.selected.size()==5,"HUD records and recalls group")
 	await snap("groups")
+	var commands=app.hud.command_bar
+	check(commands.hovered_group==2 and commands.buttons.group2==commands.groups[2].get_global_rect(),"group tooltip and hit area follow slot three")
+	check(commands.buttons.size()==8 and not commands.buttons.has("1"),"four commands and four control groups")
 	key(KEY_ENTER)
 	await snap_dos_view()
 	await step(2)
@@ -775,7 +790,7 @@ func run(scene):
 	await step(0)
 	await snap("academy")
 	check(selection.hovered_system==-1 and selection.rank_for(m.academy).is_empty(),"academy has no ship rank or active subsystem tip")
-	app.hud.left=0
+	app.hud.notification.remaining=0
 	var center:Vector2=app.view_center()
 	click(center,MOUSE_BUTTON_WHEEL_UP)
 	check(app.zoom>1.8,"zoom")
@@ -801,9 +816,10 @@ func run(scene):
 	await step(0)
 	check(app.hud.hint_index==0 and m.selected==m.explorers,"optional hint preserves selection")
 	await snap("hint")
+	check(app.hud.mission_hint.visible and app.hud.buttons.mission==app.hud.mission_hint.get_global_rect() and app.hud.mission_hint.message==m.data.hints[0].text,"mission hint text and dismissal area")
 	click(app.hud.card.get_center())
 	await step(0)
-	check(app.hud.hint_index==-1,"dismiss hint")
+	check(app.hud.hint_index==-1 and not app.hud.mission_hint.visible and not app.hud.buttons.has("mission"),"dismiss hint")
 	key(KEY_ENTER)
 	await step(0)
 	var production=app.hud.production
@@ -839,13 +855,18 @@ func run(scene):
 	key(KEY_ESCAPE)
 	check(app.placing==-1 and not app.paused,"cancel without pausing")
 	click(app.hud.buttons["make57"].get_center())
+	app.pointer=app.project(m.mother.pos)
+	await step(0)
+	check(app.hud.placement.visible and not app.hud.placement.problem.is_empty(),"placement warns about occupied flagship position")
 	app.pointer=app.project(Vector2(407,336))
 	await step(0)
+	check(app.hud.placement.is_visible_in_tree() and app.hud.placement.order==57 and app.hud.placement.problem.is_empty(),"valid station preview")
 	check(not app.hud.build_card.visible,"hide build card during placement")
 	await snap("placement")
 	click(app.project(Vector2(407,336)))
 	check(m.last_built!=null and m.last_built.kind==53 and app.placing==-1,"confirm station")
 	await step(20)
+	check(not app.hud.placement.visible,"hide preview after construction")
 	click(app.hud.buttons["make49"].get_center())
 	key(KEY_L)
 	await step(0)
@@ -954,7 +975,7 @@ func terran_panel(m):
 	m.selected.assign(fleet)
 	await step(1)
 	m.production=15
-	app.hud.left=0
+	app.hud.notification.remaining=0
 	app.pointer=Vector2(200,120)
 	await step(0)
 	await snap("terran-fleet")

@@ -25,12 +25,15 @@ var regular: Font
 var bold: FontVariation
 var buttons := {}
 @onready var minimap=get_node_or_null("Layout/Minimap")
-var msg := ""
-var left := 0.0
+@onready var command_bar=get_node_or_null("Layout/CommandBar")
+@onready var mission_hint=get_node_or_null("Layout/MissionHint")
+@onready var notification=get_node_or_null("Layout/Notification")
+@onready var placement=get_node_or_null("Layout/PlacementPreview")
+@onready var pause_menu=get_node_or_null("Layout/PauseMenu")
 var hint_index:=-1
-var card := Rect2()
-var clock := 0.0
-var mouse := Vector2.ZERO
+var card:Rect2:
+	get: return mission_hint.get_global_rect() if mission_hint.visible else Rect2()
+var mouse:=Vector2.ZERO
 
 func setup(parent):
 	app=parent
@@ -48,169 +51,47 @@ func layout_hud():
 	var viewport_size:=get_viewport_rect().size
 	$Layout.size=viewport_size
 	production.offset_left=-minf(810,viewport_size.x-686)-16
+	command_bar.offset_left=production.offset_left
 
-func toast(s:String):
-	msg=s
-	left=3.0
-
-func text(s:String,pos:Vector2,sz:int,c:Color=WHITE,heavy:=false,width:float=-1,align:=HORIZONTAL_ALIGNMENT_LEFT):
-	draw_string(bold if heavy else regular,pos,s,align,width,sz,c)
-
-func center(s:String,area:Rect2,sz:int,c:Color=WHITE,heavy:=false):
-	text(s,Vector2(area.position.x,area.get_center().y+sz*.34),sz,c,heavy,area.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-
-func panel(r:Rect2,fill:Color,edge:Color=LINE):
-	draw_rect(r,fill)
-	draw_rect(r,edge,false,1)
-
-func meter(p:Vector2,w:float,k:float,col:Color):
-	draw_rect(Rect2(p,Vector2(w,5)),Color("243849"))
-	draw_rect(Rect2(p,Vector2(w*clampf(k,0,1),5)),col)
-
-func hint():
-	card=Rect2()
-	if hint_index<0: return
-	var entry:Dictionary=sim.data.hints[hint_index]
-	var lines:Array[String]=[""]
-	for word in entry.text.split(" "):
-		var line: String=(lines[-1]+" "+word).strip_edges()
-		if regular.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x>330:
-			lines.append(word)
-		else: lines[-1]=line
-	card=Rect2(22,TOP+22,366,80+21*lines.size())
-	buttons["mission"]=card
-	panel(card,Color("081725f5"),LINE)
-	var p:=card.position+Vector2(18,30)
-	text(entry.title,p,19,WHITE,true)
-	for i in lines.size(): text(lines[i],p+Vector2(0,29+i*21),15,DIM)
-	text("F — дальше     ·     ЛКМ — скрыть",p+Vector2(0,33+21*lines.size()),13,AMBER,true)
+func toast(value:String,duration:=3.0):
+	notification.notify_player(value,duration)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
 const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
 
-func commands(w:float,y:float):
-	var width:float=production.size.x
-	var start:float=production.position.x
-	var x:=start
-	var step:=(width-268)/COMMANDS.size()
-	for key:String in COMMANDS:
-		var a:=Rect2(x,y+9,step-5,30)
-		x+=step
-		buttons[key]=a
-		var active:=key=="0" and sim.selected==[sim.mother]
-		var col:=CYAN if active or a.has_point(mouse) else DIM
-		panel(a,Color("143238") if active else PANEL,col if a.has_point(mouse) else LINE)
-		center("F   Задание" if sim.sector_id and key=="3" else COMMANDS[key],a,14,col,true)
-	for slot in Sim.GROUP_COUNT:
-		var ships:=sim.control_groups[slot]
-		var rect:=Rect2(x+8+slot*65,y+9,60,30)
-		buttons["group%d"%slot]=rect
-		var active:=not ships.is_empty() and sim.selected==ships
-		var hover:=rect.has_point(mouse)
-		var edge:=CYAN if active or hover else LINE
-		panel(rect,Color("143238") if active else PANEL,edge)
-		center(str(slot+1),Rect2(rect.position,Vector2(22,30)),14,CYAN,true)
-		var count:="+" if ships.is_empty() else str(ships.size())
-		center(count,Rect2(rect.position+Vector2(21,0),Vector2(38,30)),12 if count.length()>3 else 14,DIM if ships.is_empty() else WHITE)
-		if hover:
-			var tip:=Rect2(w-502,y-48,480,38)
-			panel(tip,BG)
-			var hint:="ЛКМ — выбрать   ·   Shift — добавить   ·   Ctrl / ⌘ — заменить"
-			if ships.is_empty(): hint="ЛКМ — записать выделение   ·   Ctrl / ⌘ + %d"%(slot+1)
-			center(hint,tip,14,WHITE)
+func update_panels():
+	top_bar.present(sim,app.faction,app.muted,mouse)
+	minimap.present(sim,app.world_rect())
+	selection_card.present(sim,app.sector,traits,mouse)
+	command_bar.present(sim,mouse)
 	production.update_state(sim,app.faction,app.placing,mouse)
+	buttons.merge(top_bar.buttons)
+	buttons.merge(command_bar.buttons)
 	buttons.merge(production.buttons)
-	var y0:float=production.position.y
-	var hovered:int=production.hovered
-	var race_hover:int=production.race_hover
-	if hovered>=0 and not app.paused and not sim.finished:
-		build_card.present(hovered,sim,traits,Vector2(start+width-6,y0-57))
-		return
-	build_card.hide()
-	if race_hover>=0:
-		var box:=Rect2(start+40,y0-105,250,42)
-		panel(box,BG)
-		center(FACTION_NAMES[race_hover],box,16,CYAN,true)
-	elif production.charge_hover:
-		var box:=Rect2(start-55,y0-105,342,42)
-		panel(box,BG)
-		center("Производство   %d / 15     +1 за %.2f с"%[sim.production,sim.charge_period()*Sim.STEP_DT],box,16,CYAN,true)
-	elif app.placing>=0 and not app.over_hud(): preview(y)
 
-func preview(y:float):
-	var id:int=app.placing
-	if id%16==15 and id!=15:
-		var ability:String=Sim.Research.PANEL[58+floori(id/16.0)][15]
-		var reach:float=50*app.zoom
-		draw_rect(Rect2(mouse-Vector2.ONE*reach,Vector2.ONE*reach*2),CYAN if id==47 else AMBER,false,2)
-		center(ability+" · ЛКМ — запуск    ПКМ — отмена",Rect2(0,y-54,get_viewport_rect().size.x,38),16,AMBER,true)
-		return
-	var area:=sim.site(id,app.unproject(mouse))
-	var problem:=sim.restriction(id)
-	if problem.is_empty(): problem=sim.site_issue(area,id)
-	var col:=CYAN if problem.is_empty() else TINTS[0]
-	var rect:=Rect2(app.project(area.position),area.size*app.zoom)
-	var bounds:=Rect2(0,TOP,get_viewport_rect().size.x,y-TOP)
-	var reach:float=sim.mother.stats[10]*app.zoom
-	var zone:=Rect2(app.project(sim.mother.pos)-Vector2.ONE*reach,Vector2.ONE*2*reach)
-	if id==15: zone=Rect2()
-	if zone.intersects(bounds): draw_rect(zone.intersection(bounds),Color(CYAN,.05))
-	for edge in [zone.position,zone.end]:
-		if not zone.intersects(bounds): break
-		if edge.x>=0 and edge.x<=bounds.end.x:
-			draw_line(Vector2(edge.x,maxf(TOP,zone.position.y)),Vector2(edge.x,minf(y,zone.end.y)),Color(CYAN,.45))
-		if edge.y>=TOP and edge.y<=y:
-			draw_line(Vector2(zone.position.x,edge.y),Vector2(zone.end.x,edge.y),Color(CYAN,.45))
-	var sprite:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
-	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
-	var sheet:Texture2D=app.sector.atlas
-	var kind:int=Sim.Research.kind_for(id)
-	if kind in Sim.PADS: sheet=app.sector.carriers
-	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
-	if kind>=50 and kind<=53: sheet=app.sector.turrets
-	if Sim.is_facility(kind): sheet=app.sector.facilities
-	if kind in Sim.STATION_FRAMES:
-		sheet=app.sector.stations
-		src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])
-	var hull:=src
-	var clip:=rect.intersection(bounds)
-	src.position+=(clip.position-rect.position)/app.zoom
-	src.size=clip.size/app.zoom
-	draw_texture_rect_region(sheet,clip,src,Color(col,.8))
-	app.sector.draw_head(self,sheet,kind,0,hull,rect,bounds,Color(col,.8))
-	draw_rect(clip,Color(col,.12))
-	draw_rect(clip,col,false,2)
-	var tip:=Rect2((bounds.size.x-550)/2,y-54,550,38)
-	panel(tip,BG)
-	var action:="ЛКМ — переместить Foldspacer" if id==15 else "ЛКМ — построить"
-	center((problem if problem else action)+"    ·    ПКМ или Esc — отмена",tip,16,col,true)
-
-func dialog(sz:Vector2):
-	var done:=sim.finished
-	draw_rect(Rect2(Vector2.ZERO,sz),Color("030918ce"))
-	var box:=Rect2(sz/2-Vector2(276,226),Vector2(552,452))
-	panel(box,BG,LINE)
-	var p:=box.position
-	text("STAR COMMAND     /     СЕКТОР %d"%sim.sector_id if sim.sector_id else "STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
-	var title:="Флагман потерян" if done else "Пауза"
-	text(title,p+Vector2(32,92),34,WHITE,true)
-	var rows:=["ЛКМ или рамка — выбор    ·    ПКМ — приказ","1–4 — группы    ·    Shift + 1–4 — добавить","Ctrl или ⌘ + 1–4 — записать выделение","Enter — флагман    ·    X — стоп","WASD — камера    ·    Колесо — масштаб","Пробел — следить    ·    M — звук    ·    Esc — пауза"]
-	if done: rows=["Материнский корабль уничтожен."]
-	for i in rows.size(): text(rows[i],p+Vector2(34,141+31*i),17,DIM)
-	var a:=Rect2(p+Vector2(32,309),Vector2(232,49))
-	var b:=Rect2(p+Vector2(284,309),Vector2(232,49))
-	buttons["restart"]=a
-	panel(a,PANEL,CYAN if a.has_point(mouse) else LINE)
-	center("К началу сектора" if sim.sector_id else "Начать заново",a,17,WHITE,true)
-	buttons["quit" if done else "resume"]=b
-	panel(b,CYAN.lightened(.2) if b.has_point(mouse) else CYAN)
-	center("Выйти" if done else "Продолжить",b,17,BG,true)
-	for key in ["settings","home"]:
-		var r:Rect2=(a if key=="settings" else b)
-		r.position.y+=62
-		buttons[key]=r
-		panel(r,PANEL,CYAN if r.has_point(mouse) else LINE)
-		center("Настройки" if key=="settings" else "Главное меню",r,17,WHITE,true)
+func update_overlays(y:float):
+	if hint_index>=0 and not sim.finished:
+		mission_hint.present(sim.data.hints[hint_index])
+		buttons.mission=card
+	else:
+		mission_hint.hide()
+	var blocked:bool=app.paused or sim.finished
+	if production.hovered>=0 and not blocked:
+		var anchor:Vector2=production.position+Vector2(production.size.x-6,-57)
+		build_card.present(production.hovered,sim,traits,anchor)
+	else:
+		build_card.hide()
+	if not blocked and app.placing>=0 and not app.over_hud():
+		placement.present(app)
+	else:
+		placement.hide()
+	notification.present(app.sector.hover,blocked or app.dragging or app.placing>=0 or mouse.y>=y)
+	if blocked: buttons.clear()
+	if (app.paused and not sim.finished) or (sim.finished and not sim.sector_id and not sim.battle.destruction.active()):
+		pause_menu.present(sim,mouse)
+		buttons.merge(pause_menu.buttons)
+	else:
+		pause_menu.hide()
 
 func draw_marquee(area:Rect2):
 	# A single physical pixel, even at fractional viewport scales.
@@ -222,24 +103,9 @@ func _draw():
 	var sz:=get_viewport_rect().size
 	mouse=app.pointer
 	var y:=sz.y-BASE
-	top_bar.present(sim,app.faction,app.muted,mouse)
-	buttons.merge(top_bar.buttons)
-	if not sim.finished: hint()
-	draw_line(Vector2(0,y),Vector2(sz.x,y),LINE,2)
-	minimap.present(sim,app.world_rect())
-	selection_card.present(sim,app.sector,traits,mouse)
-	commands(sz.x,y)
-	if app.dragging:
-		draw_marquee(app.box())
-	if (left>0 or app.sector.hover) and not app.dragging and not sim.finished and not app.paused and app.placing<0 and mouse.y<y:
-		var s:= msg if left>0 else str(app.sector.hover.title)
-		var w:=regular.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36
-		var area:=Rect2((sz.x-w)/2,y-54,w,38)
-		panel(area,Color("08131ff5"))
-		center(s,area,16,AMBER if left>0 else WHITE)
-	if app.paused or sim.finished:
-		buttons.clear()
-		if not sim.finished or (not sim.sector_id and not sim.battle.destruction.active()): dialog(sz)
+	update_panels()
+	update_overlays(y)
+	if app.dragging: draw_marquee(app.box())
 
 func button_at(pos:Vector2) -> String:
 	for k in buttons:
@@ -247,6 +113,5 @@ func button_at(pos:Vector2) -> String:
 	return ""
 
 func _process(dt):
-	clock+=dt
-	left=maxf(0,left-dt)
+	if notification: notification.remaining=maxf(0,notification.remaining-dt)
 	queue_redraw()

@@ -43,13 +43,6 @@ func present(sim:Sim,race:int,silent:bool,mouse:Vector2):
 	technology_hover=$Technology.get_rect().has_point(pointer)
 	queue_redraw()
 
-func panel(box:Rect2,fill:Color,edge:=Hud.LINE):
-	draw_rect(box,fill)
-	draw_rect(box,edge,false,1)
-
-func center(value:String,box:Rect2,px:int,color:Color,heavy:=false):
-	text(value,box.position+Vector2(0,box.size.y*.5+px*.34),px,color,heavy,box.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-
 func poly(points:Array, col:Color):
 	draw_polyline(PackedVector2Array(points),col,2,true)
 

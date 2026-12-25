@@ -113,8 +113,7 @@ func _ready():
 	add_child(score)
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
-	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза")
-	hud.left=6
+	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза",6.0)
 	var testing:="--smoke-test" in OS.get_cmdline_user_args() and ResourceLoader.exists("res://tests/smoke.gd")
 	var base:="user://campaign.save"
 	if testing:
@@ -173,7 +172,7 @@ func switch_field(model:Sim):
 	hud.sim=sim
 	hud.buttons.clear()
 	hud.hint_index=-1
-	hud.left=0
+	hud.notification.remaining=0
 	sim.voice.connect(play_voice)
 	sim.notice.connect(hud.toast)
 	sim.sound.connect(play_sound)
@@ -455,7 +454,7 @@ func button(action:String):
 		else:
 			button_sound()
 			placing=id
-			hud.left=0
+			hud.notification.remaining=0
 			follow=null
 		return
 	if action in ["0","2","4"]: placing=-1

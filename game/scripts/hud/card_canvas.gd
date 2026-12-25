@@ -19,3 +19,10 @@ func bullets(lines:Array,point:Vector2,px:int,spacing:int):
 		draw_circle(point+Vector2(4,-px*.34),2.6,Hud.AMBER)
 		text(line,point+Vector2(15,0),px,Hud.WHITE)
 		point.y+=spacing
+
+func panel(box:Rect2,fill:Color,edge:=Hud.LINE):
+	draw_rect(box,fill)
+	draw_rect(box,edge,false,1)
+
+func center(value:String,box:Rect2,px:int,color:Color,heavy:=false):
+	text(value,box.position+Vector2(0,box.size.y*.5+px*.34),px,color,heavy,box.size.x,HORIZONTAL_ALIGNMENT_CENTER)
