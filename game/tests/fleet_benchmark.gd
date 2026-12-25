@@ -5,7 +5,7 @@ const Sim=preload("res://scripts/mission.gd")
 const TICKS:=30
 
 func _initialize():
-	for count in [50,150,300,600]:
+	for count in [50,100,150,300,600]:
 		measure(count)
 	quit()
 
@@ -32,6 +32,9 @@ func measure(count:int):
 	var sent:=sim.commands.order(Vector2(2303,1440))
 	var order_us:=Time.get_ticks_usec()-start
 	assert(sent and sim.selected.all(func(u): return not u.course.is_empty()))
+	var peak_us:=0
+	var peak_tick:=0
+	var digest:=0
 	var movement:=0
 	var combat:=0
 	var sight:=0
@@ -45,9 +48,16 @@ func measure(count:int):
 		var revealed:=Time.get_ticks_usec()
 		sim.battle.update()
 		var end:=Time.get_ticks_usec()
+		if end-start>peak_us:
+			peak_us=end-start
+			peak_tick=tick+1
+		# Compare the entire run, including detours. Keep this outside the timings.
+		for ship in sim.units:
+			digest=hash([digest,ship.pos,ship.course,ship.waiting,ship.moving])
 		movement+=moved-start
 		sight+=revealed-moved
 		combat+=end-revealed
 	var divisor:=1000.0*TICKS
 	print("%d ships | order %.2f ms | per tick: movement %.2f ms, sight %.2f ms, combat %.2f ms, subtotal %.2f ms" % [
 		count,order_us/1000.0,movement/divisor,sight/divisor,combat/divisor,(movement+sight+combat)/divisor])
+	print("Peak %.2f ms at tick %d | trajectory checksum %d" % [peak_us/1000.0,peak_tick,digest])
