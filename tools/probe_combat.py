@@ -1684,3 +1684,51 @@ put(stack,0x320000)
 run(0x1c2a1,0x320000,eax=world,edx=ship)
 assert (get(ship),get(ship+4),get(ship+0x3c),get(ship+0x40),get(ship+0x164))==(0,0,108,84,1)
 print("CD campaign: raid, regroup, periodic refresh and lost contact OK")
+
+# CD 0x2C7D4: four clickable slots on the right. Follow the actual dispatch
+# table, then recall via the keyboard state read by 0x411C9.
+selection=0x13db4
+def selected_ids():
+    return [get(selection+4*i) for i in range(50) if get(selection+4*i)]
+
+for slot,(start,end) in enumerate([(0x3081c,0x30918),(0x30918,0x30a14),
+                                   (0x30a14,0x30b10),(0x30b10,0x30c0c)]):
+    first=ship+slot*0x400
+    put(selection,first,target,*([0]*98))
+    radio.clear()
+    run(get(0x2c280+4*(22+slot+3)),0x2d2b8)
+    assert radio==[62]
+    for shift in [0,0x2a,0x36]:
+        put(selection,target,impact,0)
+        cpu.mem_write(0x4454,bytes(128))
+        cpu.mem_write(0x4454+0x3b+slot,b'\1')
+        if shift: cpu.mem_write(0x4454+shift,b'\1')
+        run(start,end)
+        assert selected_ids()==([target,impact,first] if shift else [first,target])
+print("CD groups: four HUD slots, F1-F4 recall, both Shift keys merge without duplicates")
+
+# Stop at command dispatch. The first selection belongs to the opponent.
+cpu.mem_write(0x4454,bytes(128))
+put(0xce8b8,0)
+put(0xd06bf,0)
+put(0x1b920,0)
+cpu.mem_write(0xd06be,b'\0')
+put(selection,target,ship,*([0]*98))
+for unit,owner,serial in [(target,3,111),(ship,0,222)]:
+    put(unit+0xc,owner,0,33)
+    put(unit+0xdc,serial)
+run(0x30125,0x30188)
+assert cpu.reg_read(x.UC_X86_REG_EBX)==7 and cpu.reg_read(x.UC_X86_REG_ECX)==222
+put(selection,target,0)
+run(0x30125,0x301a6)
+put(selection,ship,0)
+put(0x99300,240,120)
+for shift in [0,0x2a,0x36]:
+    cpu.mem_write(0x4454,bytes(128))
+    if shift: cpu.mem_write(0x4454+shift,b'\1')
+    run(0x2d855,0x2d8f6 if shift else 0x2d976,esi=target)
+    assert cpu.reg_read(x.UC_X86_REG_EBX)==(10 if shift else 1)
+    assert get(stack-4)==111
+    run(0x2e4bd,0x2e571 if shift else 0x2e60d,esi=0)
+    assert cpu.reg_read(x.UC_X86_REG_EBX)==(9 if shift else 0)
+print("CD orders: friendly halt only, separate Shift move and Shift attack")
