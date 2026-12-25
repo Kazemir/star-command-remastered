@@ -2,7 +2,7 @@
 
 [Бэклог переноса](docs/backlog.md) · Приоритеты, незавершённые механики и открытые вопросы для сверки с CD.
 
-## Обучение и одиночная кампания для Godot 4.8
+## Star Command • Remastered для Godot 4.8
 
 На этом Mac открой [Start Basic.command](Start%20Basic.command) двойным щелчком в Finder. Для редактирования импортируй [game/project.godot](game/project.godot) в Godot и нажми F5. В главном меню выбери «Обучение» для запуска BASIC. Для одиночной игры открой «Кампания» → «Начать кампанию». Сетевые карты пока недоступны.
 
@@ -229,8 +229,8 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 "$GODOT" --headless --path game --script res://tests/mission_test.gd
 "$GODOT" --path game -- --smoke-test
 mkdir -p build
-"$GODOT" --headless --path game --export-pack macOS ../build/BasicTraining.pck
-"$GODOT" --main-pack "$PWD/build/BasicTraining.pck"
+"$GODOT" --headless --path game --export-pack macOS ../build/StarCommandRemastered.pck
+"$GODOT" --main-pack "$PWD/build/StarCommandRemastered.pck"
 ```
 
 Первый тест проверяет модель, второй проверяет команды с событиями мыши и клавиатуры в окне. Он ускоряет ожидание и сохраняет снимки в системном временном каталоге. Пакету PCK нужен Godot 4.8. В `game/export_presets.cfg` подготовлены профили macOS и Web. Для самостоятельного приложения и веб-сборки потребуются шаблоны экспорта той же версии.
