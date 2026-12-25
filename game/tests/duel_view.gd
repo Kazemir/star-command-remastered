@@ -100,7 +100,7 @@ func draw_field():
 	draw_rect(field,LINE,false,1)
 	for p:Vector2 in sim.resources:
 		var entry:Sim.Deposit=sim.resources[p]
-		var frame:Rect2=app.sector.mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
+		var frame:Rect2=Sector.mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
 		draw_texture_rect_region(app.sector.minerals,Rect2(p-Vector2(11,11),Vector2(23,23)),frame)
 	for u in sim.units:
 		var col:=CYAN if u.owner==0 else END

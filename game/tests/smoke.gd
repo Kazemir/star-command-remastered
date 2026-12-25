@@ -122,9 +122,16 @@ func check_descriptions():
 	var model=app.sim
 	var complete:=true
 	var fits:=true
+	var card=hud.build_card
+	var controller:Array
+	var damage:String
 	for id in 64:
-		var lines:Array=hud.build_traits(id)
-		var stats:Dictionary=hud.build_stats(id)
+		card.present(id,model,hud.traits,Vector2(1400,720))
+		var lines:Array=card.lines
+		var stats:Dictionary=card.stats
+		if id==62: controller=lines
+		if id==57: damage=stats["Урон щиту"]
+		complete=complete and card.cost==model.data.costs[id] and card.restriction==model.restriction(id)
 		complete=complete and not lines.is_empty() and lines.size()<=3
 		complete=complete and stats.is_empty()==(id%16==15)
 		complete=complete and str(model.Research.kind_for(id)) in model.data.sprites
@@ -140,7 +147,8 @@ func check_descriptions():
 	check(fits,"description text fits both panels")
 	check(hud.unit_traits(6,1)==["Добывает ресурсы","Строит сооружения"],"mothership roles")
 	check(hud.unit_traits(33,7).size()==3 and hud.unit_traits(33,1).size()==2,"traits follow ship level")
-	check(hud.build_traits(63)!=hud.build_traits(62) and hud.build_stats(57)["Урон щиту"]=="1–2","Controller and Missile Base details")
+	check(card.lines!=controller and damage=="1–2","Controller and Missile Base details")
+	card.hide()
 
 func check_startup():
 	check(app.movie_id=="logo" and app.movie.is_playing() and app.movie.volume_db<=-80,"CD logo starts muted")
@@ -342,7 +350,9 @@ func check_title():
 	app.sim.completed.append_array([43,48])
 	app.sim.apply_upgrades()
 	await step(0)
-	check(app.hud.build_stats(49)["Щит"]==str(int(app.sim.ship_stats[33][3][0])),"campaign tooltip uses recruit IV")
+	app.hud.build_card.present(49,app.sim,app.hud.traits,Vector2(1400,720))
+	app.hud.build_card.hide()
+	check(app.hud.build_card.stats["Щит"]==str(int(app.sim.ship_stats[33][3][0])),"campaign tooltip uses recruit IV")
 	check(app.sim.mother.armed_flagship,"campaign flagship has missiles")
 	click(app.hud.mini.get_center(),MOUSE_BUTTON_RIGHT)
 	await step(0)
@@ -753,6 +763,8 @@ func run(scene):
 	for id in [48,49,56,63]:
 		app.pointer=app.hud.buttons["make"+str(id)].get_center()
 		await step(0)
+		var tip=app.hud.build_card
+		check(tip.is_visible_in_tree() and tip.order==id and screen.encloses(tip.get_global_rect()) and tip.get_global_rect().end.y<panel_rect.position.y,"visible build card %d"%id)
 		await snap("details"+str(id))
 	app.pointer=app.hud.buttons["make57"].get_center()
 	await step(0)
@@ -765,6 +777,7 @@ func run(scene):
 	click(app.hud.buttons["make57"].get_center())
 	app.pointer=app.project(Vector2(407,336))
 	await step(0)
+	check(not app.hud.build_card.visible,"hide build card during placement")
 	await snap("placement")
 	click(app.project(Vector2(407,336)))
 	check(m.last_built!=null and m.last_built.kind==53 and app.placing==-1,"confirm station")

@@ -278,7 +278,7 @@ func draw_selection(bounds:Rect2):
 		var pos:=bounds.position+corner*(bounds.size-patch)
 		draw_texture_rect_region(selection,Rect2(pos,patch),Rect2(corner*patch,patch))
 
-func mineral_frame(code:int, variant:int, tick:int) -> Rect2:
+static func mineral_frame(code:int, variant:int, tick:int) -> Rect2:
 	var index:=0
 	match code:
 		102,103: index=(code-102)*48+variant*16+tick%16
