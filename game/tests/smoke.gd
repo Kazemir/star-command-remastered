@@ -44,7 +44,7 @@ func snap_dos_view():
 	app.camera.zoom=Vector2.ONE*app.zoom
 	app.camera.position=Vector2(504,347)+(get_viewport().get_visible_rect().size/2-app.view_center())*scale
 	app.camera.force_update_scroll()
-	app.sector.zoom=app.zoom
+	app.sector.effects.zoom=app.zoom
 	await step(0)
 	var center:=Vector2i((app.view_center()*scale).round())
 	await snap("native",Rect2i(center-Vector2i(240,180),Vector2i(480,360)))
@@ -142,16 +142,16 @@ func check_minimap(m):
 func check_sprites(m):
 	var frame:int=m.bay_frame
 	m.bay_frame=0
-	check(app.sector.art(m.mother)==m.mother.frame,"idle mothership")
+	check(app.sector.units.art(m.mother)==m.mother.frame,"idle mothership")
 	m.bay_frame=7
-	check(app.sector.art(m.mother).position.x==322,"open bay")
+	check(app.sector.units.art(m.mother).position.x==322,"open bay")
 	m.bay_frame=15
-	check(app.sector.art(m.mother).position.x==690,"delivery flash")
+	check(app.sector.units.art(m.mother).position.x==690,"delivery flash")
 	m.bay_frame=frame
 	var valid:=true
 	for u in m.units:
-		var sheet:=Rect2(Vector2.ZERO,app.sector.sheet_for(u).get_size())
-		valid=valid and sheet.encloses(app.sector.art(u))
+		var sheet:=Rect2(Vector2.ZERO,app.sector.units.sheet_for(u).get_size())
+		valid=valid and sheet.encloses(app.sector.units.art(u))
 	check(valid,"all starting sprites fit the sheet")
 
 func check_descriptions():
@@ -223,7 +223,7 @@ func check_startup():
 		app.score.stop() # Restore the silent startup state for the title tests.
 
 func check_flagships():
-	var sector=app.sector
+	var sector=app.sector.units
 	var m=app.sim
 	var stats=m.mother.stats.duplicate()
 	var prefs=app.prefs.values.duplicate()
@@ -380,7 +380,7 @@ func check_title():
 	key(KEY_ENTER)
 	await step(0)
 	check(app.sim.sector_id==32 and not menu.visible and not app.paused,"launch solo campaign")
-	check(app.sector.flagship_model==6 and app.sector.sheet_for(app.sim.mother)==app.sector.SECRET_HULLS,"credits choice follows campaign")
+	check(app.sector.units.flagship_model==6 and app.sector.units.sheet_for(app.sim.mother)==app.sector.units.SECRET_HULLS,"credits choice follows campaign")
 	app.choose_flagship(0)
 	var move:=InputEventMouseMotion.new()
 	move.position=app.view_center()
@@ -449,6 +449,9 @@ func check_title():
 	key(KEY_ESCAPE)
 	await step(0)
 	check(not menu.visible and app.sector.visible and app.sim.time==0,"resume on arrival")
+	var field=app.sector
+	check(field.units.sim==app.sim and field.resources.sim==app.sim and field.effects.sim==app.sim and field.fog.sim==app.sim,"render layers follow jump to sector 31")
+	check(field.get_node("Terrain").get_index()<field.resources.get_index() and field.resources.get_index()<field.units.get_index() and field.units.get_index()<field.effects.get_index() and field.effects.get_index()<field.fog.get_index(),"terrain, resources, units, effects and fog in draw order")
 	await snap("arrival")
 	var entry:Vector2=app.sim.mother.pos
 	await check_defeat(0,31,true)
@@ -750,7 +753,7 @@ func run(scene):
 	await check_minimap(m)
 	var dark=m.point_unit(m.BLOCKADE,1)
 	check(dark and not app.hud.minimap.on_radar(dark) and not m.player_unit_at(dark.pos,0),"hidden blockade on radar and battlefield")
-	check(app.sector.displayed==m.discoveries.size() and app.sector.fog_mask.get_pixel(0,0).r>0 and app.sector.fog_mask.get_pixelv(m.cell_at(m.mother.pos)).r==0,"fog covers unknown space only")
+	check(app.sector.fog.displayed==m.discoveries.size() and app.sector.fog.fog_mask.get_pixel(0,0).r>0 and app.sector.fog.fog_mask.get_pixelv(m.cell_at(m.mother.pos)).r==0,"fog covers unknown space only")
 	await drag_selection(app.project(Vector2(755,530)),app.project(Vector2(679,310)),false,"marquee")
 	check(m.selected.size()==3 and not app.dragging,"reverse box selects three scouts")
 	await drag_selection(app.project(Vector2(571,300)),app.project(Vector2(627,366)),true)
@@ -794,6 +797,8 @@ func run(scene):
 	var center:Vector2=app.view_center()
 	click(center,MOUSE_BUTTON_WHEEL_UP)
 	check(app.zoom>1.8,"zoom")
+	var sample:=center+Vector2(120,-55)
+	check(app.project(app.unproject(sample)).is_equal_approx(sample) and app.world_rect().get_center().is_equal_approx(app.focus),"camera maps world and screen after zoom")
 	click(center,MOUSE_BUTTON_WHEEL_DOWN)
 	check(not app.hud.buttons.has("1") and app.hud.buttons.has_all(["0","2","3","4"]),"four commands without scout button")
 	key(KEY_R)
@@ -914,7 +919,7 @@ func run(scene):
 		u.readiness=m.State.READY
 	m.update_exploration()
 	await step(0)
-	check(app.sector.displayed==m.discoveries.size() and app.hud.minimap.on_radar(pack),"radar cell revealed with scouts")
+	check(app.sector.fog.displayed==m.discoveries.size() and app.hud.minimap.on_radar(pack),"radar cell revealed with scouts")
 	click(app.project(pack.pos))
 	await step(0)
 	check(m.selected==[pack],"inspect intact solinite")

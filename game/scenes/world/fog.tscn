@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fog.gd" id="1"]
+[ext_resource type="Shader" path="res://scripts/fog.gdshader" id="2"]
+[ext_resource type="Texture2D" path="res://assets/textures/fog.png" id="3"]
+
+[sub_resource type="ShaderMaterial" id="Fog"]
+shader = ExtResource("2")
+shader_parameter/atlas = ExtResource("3")
+
+[node name="Fog" type="Sprite2D"]
+script = ExtResource("1")
+centered = false
+material = SubResource("Fog")

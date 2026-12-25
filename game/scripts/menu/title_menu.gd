@@ -106,9 +106,9 @@ func _draw():
 	elif page=="credits":
 		var dim:=Vector2(640,480)*minf((size.y-124)/480,(size.x-60)/640)
 		draw_texture_rect(CREDITS,Rect2((size-dim)*.5-Vector2(0,34),dim),false)
-		var model:int=app.sector.flagship_model
+		var model:int=app.sector.units.flagship_model
 		if model:
-			draw_texture_rect_region(app.sector.SECRET_HULLS,Rect2(size.x*.5-176,size.y-81,46,46),Rect2(0,46*(model-1),46,46))
+			draw_texture_rect_region(app.sector.units.SECRET_HULLS,Rect2(size.x*.5-176,size.y-81,46,46),Rect2(0,46*(model-1),46,46))
 		action_button("back",Rect2(size.x*.5-110,size.y-82,220,48),"Назад    Esc")
 	else:
 		var box:=Rect2(size*.5-Vector2(272,120),Vector2(544,240))

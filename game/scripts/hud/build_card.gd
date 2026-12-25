@@ -114,7 +114,7 @@ func draw_cost():
 	for i in Sim.MATERIALS.size():
 		if cost[i]==0: continue
 		var code:int=Sim.MATERIALS[i]
-		var src:=Hud.Sector.mineral_frame(code,2,0)
+		var src:=Hud.Deposits.mineral_frame(code,2,0)
 		draw_texture_rect_region(MINERALS,Rect2(p+Vector2(dx,6),Vector2(26,26)),src)
 		var missing:bool=stock.has(code) and stock[code]<cost[i]
 		text(str(int(cost[i])),p+Vector2(dx+30,25),16,Hud.TINTS[0] if missing else Hud.WHITE,true)

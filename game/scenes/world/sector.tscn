@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/sector.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/world/terrain.tscn" id="Terrain"]
+[ext_resource type="PackedScene" path="res://scenes/world/resources.tscn" id="Resources"]
+[ext_resource type="PackedScene" path="res://scenes/world/units.tscn" id="Units"]
+[ext_resource type="PackedScene" path="res://scenes/world/effects.tscn" id="Effects"]
+[ext_resource type="PackedScene" path="res://scenes/world/fog.tscn" id="Fog"]
+
+[node name="Sector" type="Node2D"]
+texture_filter = 1
+script = ExtResource("1")
+
+[node name="Terrain" parent="." instance=ExtResource("Terrain")]
+
+[node name="Resources" parent="." instance=ExtResource("Resources")]
+
+[node name="Units" parent="." instance=ExtResource("Units")]
+
+[node name="Effects" parent="." instance=ExtResource("Effects")]
+
+[node name="Fog" parent="." instance=ExtResource("Fog")]

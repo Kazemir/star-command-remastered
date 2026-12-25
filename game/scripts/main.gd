@@ -1,6 +1,8 @@
 extends Node
 
 const Sim = preload("mission.gd")
+const Field=preload("res://scenes/world/sector.tscn")
+const FieldCamera=preload("world/field_camera.gd")
 const Sector = preload("sector.gd")
 const Hud = preload("hud.gd")
 var test_view
@@ -17,10 +19,9 @@ var campaign_sim:Sim:
 var movie:VideoStreamPlayer
 var movie_id:=""
 var basic_started:=false
-var sector := Sector.new()
+var sector:Sector=Field.instantiate()
 var hud:Hud=preload("res://scenes/hud/hud.tscn").instantiate()
-var camera := Camera2D.new()
-var sky := ColorRect.new()
+@onready var camera:FieldCamera=$FieldCamera
 var pointer := Vector2.ZERO
 var cursor:=Sprite2D.new()
 var cursor_phase:=0.0
@@ -35,10 +36,14 @@ var started:=false
 var muted:bool:
 	get: return not prefs.values.sound
 var remembered:={"music":80,"effects":80}
-var zoom := 1.8
-var focus := Vector2(504,364)
-var basic_focus:=focus
-var basic_zoom:=zoom
+var zoom:float:
+	get: return camera.magnification
+	set(value): camera.magnification=value
+var focus:Vector2:
+	get: return camera.focus
+	set(value): camera.focus=value
+@onready var basic_focus:=focus
+@onready var basic_zoom:=zoom
 var sounds:Array[AudioStreamPlayer] = []
 var ui_sound:=AudioStreamPlayer.new()
 var radio:=AudioStreamPlayer.new()
@@ -51,18 +56,9 @@ var placing:=-1
 
 func _ready():
 	DisplayServer.window_set_min_size(Vector2i(960,600))
-	var backdrop := CanvasLayer.new()
-	backdrop.layer = -2
-	add_child(backdrop)
-	backdrop.add_child(sky)
-	sky.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sky.material=ShaderMaterial.new()
-	sky.material.shader=preload("space.gdshader")
 	add_child(sector)
 	sector.setup(sim)
-	sector.flagship_model=get_tree().get_meta("flagship_model",0)
-	add_child(camera)
+	sector.units.flagship_model=get_tree().get_meta("flagship_model",0)
 	var ui:=CanvasLayer.new()
 	add_child(ui)
 	ui.add_child(hud)
@@ -142,7 +138,7 @@ func show_menu(page:="home",from_pause:=false):
 	hud.hide()
 	hud.set_process(false)
 	sector.hide()
-	sky.material.set_shader_parameter("camera",Vector2.ZERO)
+	camera.menu_background()
 	apply_audio()
 
 func show_training():
@@ -165,10 +161,10 @@ func switch_field(model:Sim):
 	sector.hide()
 	sector.queue_free()
 	sim=model
-	sector=Sector.new()
+	sector=Field.instantiate()
 	add_child(sector)
 	sector.setup(sim)
-	sector.flagship_model=get_tree().get_meta("flagship_model",0)
+	sector.units.flagship_model=get_tree().get_meta("flagship_model",0)
 	hud.sim=sim
 	hud.buttons.clear()
 	hud.hint_index=-1
@@ -372,26 +368,20 @@ func stop_audio():
 	for player in sounds: player.stop()
 
 func view_center() -> Vector2:
-	return (get_viewport().get_visible_rect().size+Vector2(0,Hud.TOP-Hud.BASE))*.5
+	return camera.view_center()
 
 func world_rect() -> Rect2:
-	var s:Vector2=(get_viewport().get_visible_rect().size-Vector2(0,Hud.TOP+Hud.BASE))/zoom
-	return Rect2(focus-s*.5,s)
+	return camera.world_rect()
 
 func update_camera():
-	var edge:=world_rect().size*.5
-	focus=focus.clamp(edge,Sim.WORLD-edge)
-	camera.zoom=Vector2.ONE*zoom
-	camera.position=focus+Vector2(0,(Hud.BASE-Hud.TOP)*.5/zoom)
-	camera.force_update_scroll()
-	sector.zoom=zoom
-	sky.material.set_shader_parameter("camera",focus)
+	camera.update_camera()
+	sector.effects.zoom=zoom
 
 func project(point:Vector2) -> Vector2:
-	return view_center()+(point-focus)*zoom
+	return camera.project(point)
 
 func unproject(point:Vector2) -> Vector2:
-	return focus+(point-view_center())/zoom
+	return camera.unproject(point)
 
 func box() -> Rect2:
 	var size:=get_viewport().get_visible_rect().size
@@ -404,11 +394,7 @@ func pan_map(point:Vector2):
 	update_camera()
 
 func change_zoom(amount:float):
-	var old := unproject(pointer)
-	var size:=get_viewport().get_visible_rect().size
-	var minimum:=maxf(size.x/Sim.WORLD.x,(size.y-Hud.BASE-Hud.TOP)/Sim.WORLD.y)
-	zoom=clampf(zoom*amount,maxf(.53,minimum),3.7)
-	focus+=old-unproject(pointer)
+	camera.zoom_at(pointer,amount)
 	follow=null
 	update_camera()
 
@@ -424,7 +410,7 @@ func pause_game():
 func choose_flagship(model:int):
 	# A BASIC restart reloads the scene. The choice lasts for the game session.
 	get_tree().set_meta("flagship_model",model)
-	sector.flagship_model=model
+	sector.units.flagship_model=model
 	if model and not muted and prefs.values.effects:
 		ui_sound.stream=sounds[Sim.UNIT_BUILT_SOUND].stream
 		ui_sound.play()
@@ -665,7 +651,7 @@ func _physics_process(dt):
 			sim.reward_at=-1
 			show_report(sim.sector_id,true)
 		elif sim.jump_to: jump()
-	if sim.finished: sector.queue_redraw()
+	if sim.finished: sector.refresh()
 
 func update_cursor(dt:float,demolish:bool):
 	# CD 0x3EDC and 0x4B54 share a ping-pong counter across the three rows.
@@ -693,7 +679,7 @@ func _process(dt):
 			focus=follow.pos
 			update_camera()
 	sector.hover=null if over_hud() else sim.player_unit_at(unproject(pointer),12/zoom)
-	sector.queue_redraw()
+	sector.refresh()
 
 func smoke_test():
 	var tester=load("res://tests/smoke.gd").new()

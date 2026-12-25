@@ -70,7 +70,7 @@ func draw_resources():
 	for i in resources.size():
 		var code:=102+i
 		var p:Vector2=resources[i].position
-		var src:=Hud.Sector.mineral_frame(code,2,0)
+		var src:=Hud.Deposits.mineral_frame(code,2,0)
 		draw_texture_rect_region(MINERALS,Rect2(p+Vector2(0,14),Vector2(32,32)),src)
 		text(resource_count(i),p+Vector2(33,37),18,Hud.WHITE,true)
 		if hovered_resource==i:

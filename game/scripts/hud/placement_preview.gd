@@ -48,21 +48,21 @@ func _draw():
 			draw_line(Vector2(zone.position.x,edge.y),Vector2(zone.end.x,edge.y),Color(Hud.CYAN,.45))
 	var sprite:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
-	var sheet:Texture2D=app.sector.atlas
+	var sheet:Texture2D=app.sector.units.atlas
 	var kind:int=Sim.Research.kind_for(id)
-	if kind in Sim.PADS: sheet=app.sector.carriers
-	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.swivels
-	if kind>=50 and kind<=53: sheet=app.sector.turrets
-	if Sim.is_facility(kind): sheet=app.sector.facilities
+	if kind in Sim.PADS: sheet=app.sector.units.carriers
+	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.units.swivels
+	if kind>=50 and kind<=53: sheet=app.sector.units.turrets
+	if Sim.is_facility(kind): sheet=app.sector.units.facilities
 	if kind in Sim.STATION_FRAMES:
-		sheet=app.sector.stations
+		sheet=app.sector.units.stations
 		src.position.x=46*(roundi(sim.time*Sim.STEP_HZ)%Sim.STATION_FRAMES[kind])
 	var hull:=src
 	var clip:=rect.intersection(bounds)
 	src.position+=(clip.position-rect.position)/app.zoom
 	src.size=clip.size/app.zoom
 	draw_texture_rect_region(sheet,clip,src,Color(col,.8))
-	app.sector.draw_head(self,sheet,kind,0,hull,rect,bounds,Color(col,.8))
+	app.sector.units.draw_head(self,sheet,kind,0,hull,rect,bounds,Color(col,.8))
 	draw_rect(clip,Color(col,.12))
 	draw_rect(clip,col,false,2)
 	draw_tip(col)

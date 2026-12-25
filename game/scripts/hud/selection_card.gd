@@ -4,7 +4,7 @@ extends "card_canvas.gd"
 const SYSTEMS:=["Щит","Двигатель","Технологии","Управление"]
 @onready var gauges:=[$Shield,$Engine,$Technology,$Control]
 var sim:Sim
-var sector:Hud.Sector
+var sector:Hud.Units
 var traits:Array
 var hovered_system:=-1
 var preview_frame:Rect2
@@ -19,7 +19,7 @@ func _ready():
 		preview_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/ship_stats.json"))[6][0]
 		traits=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/traits.json"))
 
-func present(model:Sim,world:Hud.Sector,catalog:Array,pointer:Vector2):
+func present(model:Sim,world:Hud.Units,catalog:Array,pointer:Vector2):
 	sim=model
 	sector=world
 	traits=catalog

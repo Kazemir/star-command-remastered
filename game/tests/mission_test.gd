@@ -408,7 +408,7 @@ func test_shuttle_rules():
 	check(sim.stock==before and sim.shuttles.is_empty(),"overlapping flights credit each cargo once")
 
 func test_all_panels():
-	var sector:=preload("res://scripts/sector.gd").new()
+	var sector:=preload("res://scripts/world/units.gd").new()
 	for race in 4:
 		var sim:=Mission.new()
 		sector.sim=sim
@@ -1029,7 +1029,7 @@ func test_transit():
 
 func test_station_animation():
 	var sim:=Mission.new()
-	var view:=preload("res://scripts/sector.gd").new()
+	var view:=preload("res://scripts/world/units.gd").new()
 	view.sim=sim
 	var atlas:=Rect2(Vector2.ZERO,view.stations.get_size())
 	for kind in [54,55,56,57]:
@@ -1062,7 +1062,7 @@ func test_station_timing():
 
 func test_ship_heads():
 	var sim:=Mission.new()
-	var view:=preload("res://scripts/sector.gd").new()
+	var view:=preload("res://scripts/world/units.gd").new()
 	view.sim=sim
 	var atlas:=Rect2(Vector2.ZERO,view.swivels.get_size())
 	var valid:=true
@@ -1600,7 +1600,7 @@ func test_terran_roles():
 		check(attacker.xp>0,"unit %d scores a hit"%kind)
 
 func test_solinite_timing():
-	var sector:=preload("res://scripts/sector.gd").new()
+	var sector:=preload("res://scripts/world/units.gd").new()
 	for fps in [20,30,60,144]:
 		var sim:=Mission.new()
 		sector.sim=sim

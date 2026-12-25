@@ -114,27 +114,27 @@ func draw_field():
 	draw_rect(field,LINE,false,1)
 	for p:Vector2 in sim.resources:
 		var entry:Sim.Deposit=sim.resources[p]
-		var frame:Rect2=Sector.mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
-		draw_texture_rect_region(app.sector.minerals,Rect2(p-Vector2(11,11),Vector2(23,23)),frame)
+		var frame:Rect2=Deposits.mineral_frame(entry.code,entry.quantity-1,sim.resource_frame(entry))
+		draw_texture_rect_region(app.sector.resources.minerals,Rect2(p-Vector2(11,11),Vector2(23,23)),frame)
 	for u in sim.units:
 		var col:=CYAN if u.owner==0 else END
 		var p:=u.pos
 		if not u.course.is_empty():
 			draw_dashed_line(p,u.course[-1],Color(CYAN,.5),1,4)
 			draw_arc(u.course[-1],5,0,TAU,18,CYAN,1)
-		var src:Rect2=app.sector.art(u)
+		var src:Rect2=app.sector.units.art(u)
 		var flip:=not u.is_turret and not u.has_head and u.pads.is_empty() and wrapf(u.heading,-PI,PI)<0
 		draw_set_transform(origin+p*scale_factor,0,Vector2(-1 if flip else 1,1)*scale_factor)
 		var dest:=Rect2(-u.frame.size*.5,u.frame.size)
-		var sheet:Texture2D=app.sector.sheet_for(u)
+		var sheet:Texture2D=app.sector.units.sheet_for(u)
 		draw_texture_rect_region(sheet,dest,src)
-		app.sector.draw_head(self,sheet,u.kind,u.head_dir,src,dest)
-		app.sector.draw_deck(self,u,dest)
+		app.sector.units.draw_head(self,sheet,u.kind,u.head_dir,src,dest)
+		app.sector.units.draw_deck(self,u,dest)
 		draw_set_transform(origin,0,Vector2.ONE*scale_factor)
 		if u in sim.selected:
 			for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
-				draw_texture_rect_region(app.sector.selection,Rect2(u.bounds.position+corner*(u.frame.size-Vector2(5,5)),Vector2(5,5)),Rect2(corner*5,Vector2(5,5)))
-		app.sector.draw_waves(self,u,sim.time)
+				draw_texture_rect_region(app.sector.effects.selection,Rect2(u.bounds.position+corner*(u.frame.size-Vector2(5,5)),Vector2(5,5)),Rect2(corner*5,Vector2(5,5)))
+		app.sector.units.draw_waves(self,u,sim.time)
 		draw_rect(Rect2(p+Vector2(-20,-u.frame.size.y/2-2),Vector2(40,2)),LINE)
 		draw_rect(Rect2(p+Vector2(-20,-u.frame.size.y/2-2),Vector2(40.0*u.hp[0]/maxi(1,u.maximum[0]),2)),col)
 	duel.battle.draw_effects(self,effects,origin,scale_factor)

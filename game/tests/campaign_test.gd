@@ -33,13 +33,14 @@ func test_solinite():
 const SECTOR_ART:={10:12,13:5,20:20,23:2,30:6,31:2,32:2,34:2,35:8,48:38,53:5,57:5,66:24,77:18}
 
 func test_sector_art(field:Sim):
-	var view:=preload("res://scripts/sector.gd").new()
+	var view:=preload("res://scripts/world/units.gd").new()
 	view.sim=field
 	# Four 5x5 blocks form a single background, including the gaps between modules.
 	var group:=field.sector_id in [13,23,30,31,32,34,35,53,57]
 	if group or field.sector_id in [21,38]:
-		view.make_grid()
-		var hull:=view.get_node_or_null("SectorHull") as TileMapLayer
+		var terrain=preload("res://scenes/world/terrain.tscn").instantiate()
+		terrain.setup(field)
+		var hull:=terrain.get_node_or_null("SectorHull") as TileMapLayer
 		if group:
 			var complete:=hull!=null and hull.get_used_cells().size()==100 and hull.get_used_rect().size==Vector2i(10,10)
 			if complete:
@@ -49,6 +50,7 @@ func test_sector_art(field:Sim):
 			check(complete,"MAP hull under modules %d"%field.sector_id)
 		else:
 			check(hull==null,"hyperlock stays on terrain %d"%field.sector_id)
+		terrain.free()
 	var bounds:=Rect2(Vector2.ZERO,view.shipsc.get_size())
 	var seen:=0
 	var valid:=true

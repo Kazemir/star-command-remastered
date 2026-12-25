@@ -1,5 +1,6 @@
 extends Node2D
-const Sector=preload("sector.gd")
+const Units=preload("world/units.gd")
+const Deposits=preload("world/resources.gd")
 const Sim = preload("mission.gd")
 const BG := Color("08131f")
 const PANEL := Color("101f30")
@@ -62,7 +63,7 @@ const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
 func update_panels():
 	top_bar.present(sim,app.faction,app.muted,mouse)
 	minimap.present(sim,app.world_rect())
-	selection_card.present(sim,app.sector,traits,mouse)
+	selection_card.present(sim,app.sector.units,traits,mouse)
 	command_bar.present(sim,mouse)
 	production.update_state(sim,app.faction,app.placing,mouse)
 	buttons.merge(top_bar.buttons)
