@@ -15,6 +15,7 @@ const COMMANDS := {"0":"Enter  Флагман","2":"X   Стоп","3":"F   По�
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
 const INDUSTRY=preload("res://assets/textures/production.png")
 var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/traits.json"))
+@onready var selection_card=get_node_or_null("Layout/SelectionCard")
 @onready var build_card=get_node_or_null("Layout/BuildCard")
 @onready var production=get_node_or_null("Layout/Production")
 var app
@@ -77,12 +78,6 @@ func icon(id:String,p:Vector2,c:Color):
 	match id:
 		"0": chevron(p,13,c)
 		"2": draw_rect(Rect2(p-Vector2(9,9),Vector2(18,18)),c,false,2.4)
-		"3":
-			draw_arc(p,10,0,TAU,32,c,2,true)
-			for i in 4:
-				var v:=Vector2.RIGHT.rotated(i*PI/2)
-				draw_line(p+v*7,p+v*15,c,2)
-			draw_circle(p,2,c)
 		"4":
 			for i in 3: draw_arc(p,12-i*4,PI*.33*i,PI*.33*i+TAU*.79,21,c,2,true)
 		"audio":
@@ -175,101 +170,8 @@ func minimap(y:float):
 	var view:Rect2 = app.world_rect().intersection(Rect2(Vector2.ZERO,Sim.WORLD))
 	draw_rect(Rect2(mini.position+mini.size*view.position/Sim.WORLD,mini.size*view.size/Sim.WORLD),WHITE,false,1.1)
 
-func draw_portrait(unit, box:Rect2):
-	var src:Rect2 = app.sector.art(unit)
-	var size := src.size * minf(box.size.x/src.size.x,box.size.y/src.size.y)
-	var dest:=Rect2(box.get_center()-size/2,size)
-	var sheet:Texture2D=app.sector.sheet_for(unit)
-	draw_texture_rect_region(sheet,dest,src)
-	app.sector.draw_head(self,sheet,unit.kind,unit.head_dir,src,dest)
-	app.sector.draw_deck(self,unit,dest)
-
 const RANKS := ["I","II","III","IV","V","VI","VII"]
-const SYSTEMS := ["Щит","Двигатель","Технологии","Управление"]
 const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
-
-func gauges(u:Sim.Unit,y:float):
-	for i in 4:
-		var x:=368.0+(i%2)*148
-		var line:=y+117+floori(i/2.0)*30
-		var fraction:=float(u.hp[i])/maxi(1,u.maximum[i])
-		text(SYSTEMS[i],Vector2(x,line),12,DIM)
-		text("%d/%d"%[u.hp[i],u.maximum[i]],Vector2(x+79,line),12,WHITE,true,55,HORIZONTAL_ALIGNMENT_RIGHT)
-		meter(Vector2(x,line+6),134,fraction,TINTS[i])
-		if (u.is_flagship or u.threshold>0) and Rect2(x,line-15,134,29).has_point(mouse):
-			var tips:=["При нуле корабль погибает.",
-				"Шанс шага   ~%d%%"%roundi(100.0/u.divisor(Sim.State.System.ENGINE)),
-				"Готовность шаттла" if u.is_flagship else "Готовность действия",
-				"При нуле флагман погибает." if u.is_flagship else "При нуле возможен захват."]
-			if i==2:
-				tips[2]+="   ·   ~%d%% за такт"%roundi(100.0/u.divisor(Sim.State.System.TECH))
-			var area:=Rect2(350,y-52,333,37)
-			panel(area,BG)
-			center(tips[i],area,14,TINTS[i],true)
-
-func selected_panel(y:float):
-	var pic:=Rect2(224,y+(10 if sim.selected.size()==1 else 22),122,122)
-	panel(pic,Color("071120"))
-	for i in 7:
-		var pos:=pic.position+Vector2.ONE*(i*16+12)
-		draw_line(Vector2(pos.x,pic.position.y),Vector2(pos.x,pic.end.y),Color("102436"))
-		draw_line(Vector2(pic.position.x,pos.y),Vector2(pic.end.x,pos.y),Color("102436"))
-	if sim.selected.is_empty():
-		icon("3",pic.get_center(),DIM)
-		text("Выбери корабль",Vector2(368,y+67),22,WHITE,true)
-		text("ЛКМ или рамка выделения",Vector2(368,y+98),16,DIM)
-		return
-	var u:=sim.selected[0]
-	draw_portrait(u,pic.grow(-11))
-	var many := sim.selected.size()>1
-	var title:= "Группа  × %d"%sim.selected.size() if many else u.title
-	if many:
-		text("УДАРНАЯ ГРУППА",Vector2(368,y+39),13,CYAN,true)
-		text(title,Vector2(368,y+71),22,WHITE,true)
-		for i in mini(5,sim.selected.size()):
-			var unit:=sim.selected[i]
-			draw_portrait(unit,Rect2(368+i*56,y+86,37,37))
-			if unit.threshold>0:
-				text(RANKS[unit.level-1],Vector2(403+i*56,y+129),12,AMBER,true)
-		return
-	if u.kind==Sim.PACK:
-		text(title,Vector2(368,y+40),19,WHITE,true)
-		text("Прочность   %d / %d"%[u.hp[0],u.maximum[0]],Vector2(368,y+75),15,AMBER,true)
-		meter(Vector2(368,y+85),280,float(u.hp[0])/u.maximum[0],AMBER)
-		text("ПКМ — атаковать разведчиками",Vector2(368,y+124),15,DIM)
-		return
-	var status:="На позиции" if u.mobile else "Станция"
-	if u.owner!=0: status="Другая фракция"
-	elif not u.course.is_empty():
-		status="В колонне" if u.convoy else "В пути"
-		if not u.moving and u.waiting!=0: status="Ждёт прохода"
-	elif sim.can_train(u):
-		status="Обучение"
-		if u==sim.mother:
-			for school in sim.schools:
-				if sim.eligible(u,school):
-					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
-					break
-	elif u.kind==54: status="ПКМ по своему кораблю"
-	elif u.kind in Sim.REPAIRS: status="ПКМ · Починить"
-	elif u.kind==13: status="ПКМ · Высадить дроида" if u.payload else "ПКМ · Принять дроида"
-	elif u.kind==35: status="ПКМ · Обменять"
-	elif u.kind>=50: status="Ctrl + ЛКМ · Снести"
-	elif u==sim.mother and (sim.bay_goal==Sim.BAY_LAUNCH or not sim.shuttles.is_empty()):
-		status="Возврат с грузом" if not sim.shuttles.is_empty() and sim.shuttles[0].cargo else "Сбор ресурсов"
-		if sim.shuttles.size()>1: status="Шаттлов в полёте — %d"%sim.shuttles.size()
-	if u.threshold>0:
-		var rank:String=RANKS[u.level-1]
-		if u.level<Sim.State.MAX_LEVEL:
-			var limit:=Sim.State.SCHOOL_XP if sim.can_train(u) else u.threshold
-			rank+="    %d/%d XP"%[u.xp,limit]
-		text(rank,Vector2(528,y+26),13,AMBER,true,124,HORIZONTAL_ALIGNMENT_RIGHT)
-	text(title,Vector2(368,y+27),19,WHITE,true)
-	center(status,Rect2(207,y+134,159,23),13,CYAN,true)
-	var lines:=unit_traits(u.kind,u.level)
-	if u.armed_flagship: lines=lines+["Две самонаводящиеся ракеты"]
-	bullets(lines,Vector2(368,y+67-9.5*(lines.size()-1)),14,19)
-	gauges(u,y)
 
 func commands(w:float,y:float):
 	var width:float=production.size.x
@@ -319,16 +221,6 @@ func commands(w:float,y:float):
 		panel(box,BG)
 		center("Производство   %d / 15     +1 за %.2f с"%[sim.production,sim.charge_period()*Sim.STEP_DT],box,16,CYAN,true)
 	elif app.placing>=0 and not app.over_hud(): preview(y)
-
-func unit_traits(kind:int,level:int) -> Array:
-	if traits[kind].is_empty(): return []
-	return traits[kind][level-1]
-
-func bullets(lines:Array,p:Vector2,size:int,spacing:int):
-	for line in lines:
-		draw_circle(p+Vector2(4,-size*.34),2.6,AMBER)
-		text(line,p+Vector2(15,0),size,WHITE)
-		p.y+=spacing
 
 func preview(y:float):
 	var id:int=app.placing
@@ -419,7 +311,7 @@ func _draw():
 	if not sim.finished: hint()
 	draw_line(Vector2(0,y),Vector2(sz.x,y),LINE,2)
 	minimap(y)
-	selected_panel(y)
+	selection_card.present(sim,app.sector,traits,mouse)
 	commands(sz.x,y)
 	if app.dragging:
 		draw_marquee(app.box())

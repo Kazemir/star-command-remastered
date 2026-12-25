@@ -145,8 +145,8 @@ func check_descriptions():
 				fits=fits and hud.regular.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x<284
 	check(complete,"64 build descriptions and distinct ability rows")
 	check(fits,"description text fits both panels")
-	check(hud.unit_traits(6,1)==["Добывает ресурсы","Строит сооружения"],"mothership roles")
-	check(hud.unit_traits(33,7).size()==3 and hud.unit_traits(33,1).size()==2,"traits follow ship level")
+	check(hud.selection_card.unit_traits(6,1)==["Добывает ресурсы","Строит сооружения"],"mothership roles")
+	check(hud.selection_card.unit_traits(33,7).size()==3 and hud.selection_card.unit_traits(33,1).size()==2,"traits follow ship level")
 	check(card.lines!=controller and damage=="1–2","Controller and Missile Base details")
 	card.hide()
 
@@ -713,10 +713,21 @@ func run(scene):
 	await snap_dos_view()
 	await step(2)
 	await snap("shuttle")
+	var selection=app.hud.selection_card
+	var bounds:Rect2=selection.get_global_rect()
+	check(bounds.position.x>app.hud.mini.end.x and bounds.end.x<app.hud.production.position.x and bounds.end.y==get_viewport().get_visible_rect().end.y,"selection card fits between radar and orders")
+	var previous_pointer:Vector2=app.pointer
+	for index in 4:
+		app.pointer=selection.gauges[index].get_global_rect().get_center()
+		await step(0)
+		check(selection.hovered_system==index,"flagship subsystem hover %d"%index)
+	check(selection.tooltip(m.mother,2).contains("шаттла") and selection.tooltip(m.explorers[0],2).contains("действия"),"different tech tips for flagship and scouts")
+	app.pointer=previous_pointer
 	click(app.project(m.academy.pos+Vector2.UP*33))
 	check(m.selected==[m.find_type(61)],"select tall Academy")
 	await step(0)
 	await snap("academy")
+	check(selection.hovered_system==-1 and selection.rank_for(m.academy).is_empty(),"academy has no ship rank or active subsystem tip")
 	app.hud.left=0
 	var center:Vector2=app.view_center()
 	click(center,MOUSE_BUTTON_WHEEL_UP)
@@ -787,6 +798,7 @@ func run(scene):
 	await step(0)
 	check(m.explorers.size()==5 and m.selected==[m.last_built],"order and select latest ship")
 	await snap("factory")
+	check(selection.rank_for(m.last_built).ends_with(" XP"),"new scout shows rank and experience")
 	for code in [KEY_L,KEY_SPACE,KEY_ENTER]:
 		var subject=m.mother if code==KEY_ENTER else m.last_built
 		var origin:Vector2=subject.pos

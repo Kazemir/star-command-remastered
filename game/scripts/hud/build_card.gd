@@ -1,8 +1,6 @@
 @tool
-extends Control
+extends "card_canvas.gd"
 
-const Hud=preload("../hud.gd")
-const Sim=preload("../mission.gd")
 const MINERALS=preload("res://assets/textures/resources.png")
 
 @export_range(0,63) var preview_order:=57:
@@ -18,13 +16,9 @@ var cost:Array=[]
 var stock:Dictionary={}
 var recharge:=""
 var restriction:=""
-var bold:=FontVariation.new()
 
 func _ready():
-	bold.base_font=ThemeDB.fallback_font
-	bold.variation_embolden=.65
-	for control in get_children():
-		control.item_rect_changed.connect(queue_redraw)
+	super()
 	if Engine.is_editor_hint() or get_parent()==get_tree().root: preview()
 
 # No running battle or campaign is needed to inspect an order in the editor.
@@ -76,9 +70,6 @@ func build_stats(id:int,row:Array,completed:Array) -> Dictionary:
 			stats["Урон щиту"]=str(low) if low==high else "%d–%d"%[low,high]
 	return stats
 
-func text(value:String,point:Vector2,px:int,color:Color,heavy:=false):
-	draw_string(bold if heavy else ThemeDB.fallback_font,point,value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
-
 func _draw():
 	if order<0 or not is_node_ready(): return
 	var race:=floori(order/16.0)
@@ -97,11 +88,7 @@ func _draw():
 	var heading:Vector2=$Heading.position
 	text(Hud.FACTION_NAMES[race]+"    /    "+category,heading+Vector2(0,14),13,Hud.CYAN,true)
 	text(Sim.Research.PANEL[58+race][slot],heading+Vector2(0,42),22,Hud.WHITE,true)
-	var point:Vector2=$Traits.position+Vector2(0,13)
-	for line in lines:
-		draw_circle(point+Vector2(4,-16*.34),2.6,Hud.AMBER)
-		text(line,point+Vector2(15,0),16,Hud.WHITE)
-		point.y+=22
+	bullets(lines,$Traits.position+Vector2(0,13),16,22)
 	if not stats.is_empty():
 		var bar:Rect2=$Stats.get_rect()
 		draw_rect(bar,Hud.PANEL)
