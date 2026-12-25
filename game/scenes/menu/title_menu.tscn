@@ -1,0 +1,47 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/menu/title_menu.gd" id="1"]
+
+[ext_resource type="Texture2D" path="res://assets/textures/BACK.png" id="2"]
+[ext_resource type="Shader" path="res://scripts/menu/title.gdshader" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/menu/home.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/menu/settings.tscn" id="5"]
+
+[sub_resource type="ShaderMaterial" id="CoverMaterial"]
+shader = ExtResource("3")
+
+[node name="TitleMenu" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1")
+
+[node name="Cover" type="Sprite2D" parent="."]
+show_behind_parent = true
+material = SubResource("CoverMaterial")
+position = Vector2(986, 459)
+scale = Vector2(1.71, 1.71)
+texture = ExtResource("2")
+
+[node name="Home" parent="." instance=ExtResource("4")]
+layout_mode = 1
+
+[node name="Settings" parent="." instance=ExtResource("5")]
+visible = false
+layout_mode = 1
+
+[node name="Commander" type="LineEdit" parent="."]
+visible = false
+offset_right = 544.0
+offset_bottom = 48.0
+theme_override_font_sizes/font_size = 22
+placeholder_text = "Командир"
+max_length = 16
+
+[node name="Movie" type="VideoStreamPlayer" parent="."]
+visible = false
+mouse_filter = 2
+expand = true

@@ -217,7 +217,14 @@ func check_title():
 	await step(0)
 	await snap("settings")
 	check(menu.page=="settings" and menu.buttons.size()==9,"settings from title")
-	var track:Rect2=menu.tracks.music
+	check(menu.settings.visible and not menu.home.visible,"only settings page visible")
+	key(KEY_DOWN)
+	key(KEY_LEFT)
+	check(menu.current=="music" and app.prefs.values.music==75,"keyboard follows settings rows")
+	key(KEY_RIGHT)
+	key(KEY_UP)
+	check(menu.current=="sound" and app.prefs.values.music==80,"restore music with keyboard")
+	var track:Rect2=menu.settings.tracks.music
 	click(track.position+Vector2(track.size.x*.25,16))
 	check(app.prefs.values.music==25 and app.muted,"set music volume without unmuting")
 	key(KEY_F10)
@@ -242,6 +249,7 @@ func check_title():
 	check(app.prefs.values==app.prefs.DEFAULTS,"reset settings")
 	key(KEY_ESCAPE)
 	await step(0)
+	check(menu.home.visible and not menu.settings.visible,"return to home scene")
 	check(not menu.buttons.has("duel"),"no test duel on title")
 	click(menu.buttons.campaign.get_center())
 	await step(0)

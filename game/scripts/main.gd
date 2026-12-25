@@ -14,7 +14,7 @@ var campaign:Campaign:
 var campaign_sim:Sim:
 	get: return campaign.live
 	set(value): campaign.live=value
-var movie:=VideoStreamPlayer.new()
+var movie:VideoStreamPlayer
 var movie_id:=""
 var basic_started:=false
 var sector := Sector.new()
@@ -31,7 +31,7 @@ var panning := false
 var map_drag := false
 var paused := false
 var prefs:=preload("preferences.gd").new()
-var menu:=preload("title_menu.gd").new()
+var menu=preload("res://scenes/menu/title_menu.tscn").instantiate()
 var started:=false
 var muted:bool:
 	get: return not prefs.values.sound
@@ -70,10 +70,7 @@ func _ready():
 	hud.setup(self)
 	ui.add_child(menu)
 	menu.setup(self)
-	menu.add_child(movie)
-	movie.expand=true
-	movie.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	movie.hide()
+	movie=menu.get_node("Movie")
 	ui.add_child(cursor)
 	cursor.texture=preload("res://assets/textures/cursors.png")
 	cursor.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -309,7 +306,7 @@ func set_preference(key:String,value,save:=true):
 	if key=="fullscreen": set_fullscreen(value)
 	if key in ["effects","voices","music","sound"]: apply_audio()
 	if save: prefs.save()
-	menu.queue_redraw()
+	menu.refresh()
 	hud.queue_redraw()
 
 func reset_preferences():
@@ -318,7 +315,7 @@ func reset_preferences():
 	remembered={"effects":80,"music":80}
 	apply_audio()
 	prefs.save()
-	menu.queue_redraw()
+	menu.refresh()
 
 func apply_audio():
 	ui_sound.volume_db=prefs.volume("effects",-13)
@@ -533,7 +530,7 @@ func _input(e:InputEvent):
 				return
 			KEY_F5:
 				set_preference("speed",(prefs.values.speed+1)%3)
-				hud.toast("Скорость игры  ·  "+menu.SPEEDS[prefs.values.speed])
+				hud.toast("Скорость игры  ·  "+menu.settings.SPEEDS[prefs.values.speed])
 				return
 			KEY_F9,KEY_F10:
 				audio_channel("effects" if code==KEY_F9 else "music")
