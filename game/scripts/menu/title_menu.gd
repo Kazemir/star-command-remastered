@@ -1,22 +1,16 @@
 extends "menu_canvas.gd"
 
-const DEFEAT:=preload("res://assets/textures/CAMPLOSE.png")
-const Combat=preload("../combat.gd")
-const DEFEAT_SOUNDS:=[Combat.SMALL_LOSS_SOUND,Combat.LOSS_SOUND,Combat.LARGE_LOSS_SOUND]
-var defeat_time:=0.0
-var defeat_index:=0
-const WINNER:=preload("res://assets/textures/WIN2.png")
 # CD 0x31C0D chooses one of five tips for the DOS credits screen.
 const SECRETS:=["F1 F1 F1 F10","F3 F2 F3 F10","F2 F3 F3 F10","F4 F1 F1 F10","F4 F4 F1 F10"]
 # CD 0x32CDC also accepts a sixth model, absent from the victory tips.
 const CODES:=SECRETS+["F3 F3 F4 F10"]
-var secret:=""
 var sequence:=PackedStringArray()
 const CREDITS:=preload("res://assets/textures/CREDITS.png")
 var app
-var result
 @onready var dialog=$SlotDialog
-var report=preload("campaign_report.gd").new()
+@onready var report=$Report
+@onready var victory=$Victory
+@onready var defeat=$Defeat
 @onready var galaxy=$Galaxy
 var page:="home"
 var from_pause:=false
@@ -24,9 +18,19 @@ var from_pause:=false
 @onready var home=$Home
 @onready var settings=$Settings
 
+@onready var pages:={
+	"home":home,"settings":settings,"campaign":galaxy,
+	"new_campaign":dialog,"delete_campaign":dialog,
+	"report":report,"winner":victory,"defeat":defeat,
+}
+const MenuCanvas=preload("menu_canvas.gd")
+@onready var active_view:Control=home
+
 func setup(parent):
 	app=parent
 	resized.connect(refresh)
+	defeat.sound_requested.connect(app.play_sound)
+	defeat.confirmed.connect(return_after_defeat)
 	galaxy.back_requested.connect(back)
 	galaxy.dialog_requested.connect(open)
 	galaxy.feedback.connect(app.button_sound)
@@ -53,14 +57,11 @@ func open(which:String,selection:=""):
 	settings.finish_drag(app)
 	var previous:=page
 	page=which
-	if page=="defeat":
-		defeat_time=0.0
-		defeat_index=0
 	visible=true
-	home.visible=page=="home"
-	settings.visible=page=="settings"
-	galaxy.visible=page=="campaign"
-	dialog.visible=page in ["new_campaign","delete_campaign"]
+	if active_view: active_view.hide()
+	active_view=pages.get(page)
+	if active_view: active_view.show()
+	if page=="defeat": defeat.start()
 	if dialog.visible:
 		dialog.present(app.profiles[galaxy.slot],galaxy.slot,page=="delete_campaign")
 	sequence.clear()
@@ -70,11 +71,7 @@ func open(which:String,selection:=""):
 	if page=="campaign":
 		var keep_slot:=previous in ["new_campaign","delete_campaign"] and not from_pause
 		galaxy.present(app.profiles,galaxy.slot if keep_slot else app.active_slot,from_pause,previous!="defeat")
-	if home.visible: buttons=home.buttons
-	elif settings.visible: buttons=settings.buttons
-	elif galaxy.visible: buttons=galaxy.buttons
-	elif dialog.visible: buttons=dialog.buttons
-	else: buttons={}
+	buttons=active_view.buttons if active_view is MenuCanvas else {}
 	refresh()
 
 func items() -> Array:
@@ -85,33 +82,13 @@ func items() -> Array:
 		"exit","restart","new_campaign","delete_campaign": return ["cancel","confirm"]
 	return home.keys
 
-# CD 0x3201A: play the three effects 100 ms apart, then wait another
-# 100 ms before accepting input. This clock is independent of battle speed.
-func advance_defeat(dt:float):
-	defeat_time+=dt
-	while defeat_index<DEFEAT_SOUNDS.size() and defeat_time+0.000001>=defeat_index*0.1:
-		app.play_sound(DEFEAT_SOUNDS[defeat_index])
-		defeat_index+=1
-
-func winner():
-	var k:=minf((size.y-70.0)/480.0,size.x/640.0)
-	var p:=((size-Vector2(640,480)*k)*.5-Vector2(0,35)).round()
-	draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
-	draw_texture_rect(WINNER,Rect2(p,Vector2(640,480)*k),false)
-	var stats:PackedInt32Array=result.checkpoint.victory
-	centered(result.commander,Rect2(p+Vector2(86,231)*k,Vector2(112,14)*k),roundi(10*k),PALE)
-	for i in 5:
-		var value:="%03d"%stats[i]
-		var x:float=[260,336,412,487,562][i]
-		centered(value,Rect2(p+Vector2(x-16,231)*k,Vector2(32,14)*k),roundi(minf(10,48.0/value.length())*k),PALE)
-	centered("Секретный флагман   ·   Экран авторов   ·   "+secret,Rect2(p+Vector2(0,389)*k,Vector2(640,29)*k),roundi(11*k),GOLD)
-	var hint:="Кампания завершена" if not result.write_failed else "Не удалось сохранить результат"
-	label(hint,Vector2(p.x,size.y-32),20,PALE,true)
-	action_button("continue",Rect2(p.x+640*k-300,size.y-60,300,46),"В главное меню    Enter")
+func return_after_defeat():
+	app.show_menu("campaign")
+	app.button_sound()
 
 func _draw():
 	if not app: return
-	if not (home.visible or settings.visible or galaxy.visible or dialog.visible): buttons.clear()
+	if not active_view: buttons.clear()
 	var scale_factor:=minf(size.y/454.0,size.x*.76/640.0)
 	cover.scale=Vector2.ONE*scale_factor
 	cover.position=Vector2(size.x*.685,size.y*.51)
@@ -121,18 +98,7 @@ func _draw():
 		app.movie.size=Vector2(320,200)*minf(size.x/320,size.y/200)
 		app.movie.position=(size-app.movie.size)*.5
 		return
-	if page=="defeat":
-		draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
-		var dim:=Vector2(640,480)*minf(size.x/640,size.y/480)
-		draw_texture_rect(DEFEAT,Rect2((size-dim)*.5,dim),false)
-		return
-	if page=="winner":
-		winner()
-		return
-	if page=="report":
-		report.render(self,size)
-		return
-	if galaxy.visible or home.visible:
+	if active_view and not (dialog.visible or settings.visible):
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03070dbf"))
 	if dialog.visible or settings.visible:
@@ -214,12 +180,7 @@ func credits_key(code:int):
 
 func handle(e:InputEvent):
 	if page=="defeat":
-		if defeat_time+0.000001<0.3: return
-		var key_down:bool=e is InputEventKey and e.pressed and not e.echo
-		var click:bool=e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]
-		if key_down or click:
-			app.show_menu("campaign")
-			app.button_sound()
+		defeat.handle(e)
 		return
 	if page=="movie":
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:

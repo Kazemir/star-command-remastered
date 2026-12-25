@@ -253,13 +253,12 @@ func advance_movie(skip_intro:=false):
 		show_menu()
 
 func show_winner(profile:=campaign):
-	menu.result=profile
-	menu.secret=menu.SECRETS.pick_random()
+	menu.victory.prepare(profile,menu.SECRETS.pick_random())
 	show_menu("winner")
 
 func show_report(origin:int,reward:bool):
 	for player in sounds: player.stop()
-	menu.report.prepare(sim.sector_id,origin,reward)
+	menu.report.prepare(sim,campaign,origin,reward)
 	show_menu("report")
 
 func leave_report():
@@ -652,7 +651,7 @@ func axis(a:Key,b:Key) -> int:
 
 func _physics_process(dt):
 	if menu.visible:
-		if menu.page=="defeat": menu.advance_defeat(dt)
+		if menu.page=="defeat": menu.defeat.advance(dt)
 		return
 	dt*=prefs.rate
 	if test_view:
@@ -667,7 +666,6 @@ func _physics_process(dt):
 	elif sim.finished and sim.sector_id and not sim.battle.destruction.active():
 		for player in sounds: player.stop()
 		show_menu("defeat")
-		menu.advance_defeat(0.0)
 	elif not sim.finished:
 		if sim.reward_at>=0 and (sim.time+0.000001>=sim.reward_at or sim.jump_to):
 			sim.reward_at=-1

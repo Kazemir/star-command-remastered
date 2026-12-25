@@ -328,7 +328,7 @@ func check_title():
 	key(KEY_ENTER)
 	await step(0)
 	check(app.campaign.commander=="Вега","commander stored with campaign")
-	check(menu.visible and menu.page=="report" and not menu.report.reward and app.sim.time==0,"initial campaign briefing")
+	check(menu.visible and menu.report.visible and menu.page=="report" and not menu.report.reward and app.sim.time==0,"initial campaign briefing")
 	check(app.score.stream.loop and app.score.stream.get_length()>777 and not app.score.playing,"loop complete CD track, respect mute")
 	key(KEY_ENTER)
 	await step(0)
@@ -364,7 +364,7 @@ func check_title():
 		if menu.visible: break
 		app._physics_process(.05)
 	await step(0)
-	check(menu.visible and menu.page=="report" and menu.report.reward and 32 in hq.completed,"reward on completing HQ")
+	check(menu.visible and menu.report.visible and menu.page=="report" and menu.report.reward and 32 in hq.completed,"reward on completing HQ")
 	check(hq.campaign_stats[2]==2,"destroyed stations on report")
 	var frozen_time:float=hq.time
 	app._physics_process(3)
@@ -474,7 +474,7 @@ func check_defeat(slot:int,sector:int,mouse:bool):
 	var path:String=app.campaign.path
 	var saved:=FileAccess.get_file_as_bytes(path)
 	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
-	var clips:Array=menu.DEFEAT_SOUNDS
+	var clips:Array=menu.defeat.SOUNDS
 	for i in 3:
 		check(app.sounds[clips[i]].stream.resource_path.ends_with("fx-%d.wav"%(114+i)),"defeat CD clip %d"%i)
 	var audible:=audio and mouse
@@ -484,14 +484,14 @@ func check_defeat(slot:int,sector:int,mouse:bool):
 	app._physics_process(.05)
 	check(lost.finished and not menu.visible and not app.sounds[clips[0]].playing,"finish flagship destruction without duplicate FX-114")
 	app._physics_process(3.0)
-	check(menu.visible and menu.page=="defeat" and menu.defeat_index==1,"CAMPLOSE opens once with first effect")
+	check(menu.visible and menu.defeat.visible and menu.page=="defeat" and menu.defeat.sound_index==1,"CAMPLOSE opens once with first effect")
 	key(KEY_ENTER)
 	check(menu.page=="defeat","ignore early confirmation")
 	for i in 3:
-		check(app.sounds[clips[i]].playing==audible and menu.defeat_index==i+1,"defeat sample %d respects mute"%i)
+		check(app.sounds[clips[i]].playing==audible and menu.defeat.sound_index==i+1,"defeat sample %d respects mute"%i)
 		app._physics_process(.1)
 	app._physics_process(.5)
-	check(menu.defeat_index==3 and menu.page=="defeat","wait for input after three effects")
+	check(menu.defeat.sound_index==3 and menu.page=="defeat","wait for input after three effects")
 	if mouse:
 		await snap("defeat")
 		click(app.view_center())
@@ -532,7 +532,7 @@ func check_finale():
 	var deadline:=Time.get_ticks_msec()+16000
 	while menu.page=="movie" and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
-	check(menu.page=="winner" and not app.movie.visible,"movie ends on the WIN2 screen")
+	check(menu.victory.visible and menu.page=="winner" and not app.movie.visible,"movie ends on the WIN2 screen")
 	await snap("winner")
 	key(KEY_ENTER)
 	await step(0)

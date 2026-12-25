@@ -9,6 +9,9 @@
 
 [ext_resource type="PackedScene" path="res://scenes/menu/galaxy.tscn" id="6"]
 [ext_resource type="PackedScene" path="res://scenes/menu/slot_dialog.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://scenes/menu/campaign_report.tscn" id="8"]
+[ext_resource type="PackedScene" path="res://scenes/menu/victory.tscn" id="9"]
+[ext_resource type="PackedScene" path="res://scenes/menu/defeat.tscn" id="10"]
 
 [sub_resource type="ShaderMaterial" id="CoverMaterial"]
 shader = ExtResource("3")
@@ -41,6 +44,18 @@ visible = false
 layout_mode = 1
 
 [node name="SlotDialog" parent="." instance=ExtResource("7")]
+visible = false
+layout_mode = 1
+
+[node name="Report" parent="." instance=ExtResource("8")]
+visible = false
+layout_mode = 1
+
+[node name="Victory" parent="." instance=ExtResource("9")]
+visible = false
+layout_mode = 1
+
+[node name="Defeat" parent="." instance=ExtResource("10")]
 visible = false
 layout_mode = 1
 
