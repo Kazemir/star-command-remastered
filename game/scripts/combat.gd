@@ -713,7 +713,8 @@ func fly_repairs():
 
 # CD 0x14551 dispatches by class, even when loot is suppressed.
 func loss_feedback(v:Sim.Unit):
-	if v.kind==Sim.PACK: return
+	# The campaign loss screen plays FX-114 as its first sample.
+	if v.kind==Sim.PACK or (sim.sector_id and v==sim.mother): return
 	if v.is_flagship or v.frame.size.x==23:
 		sim.sound.emit(SMALL_LOSS_SOUND)
 	elif v.kind>=66 or v.kind in [7,18,29,40]:

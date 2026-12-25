@@ -1812,3 +1812,35 @@ for key,start,center,skip in [(0x1c,0x310de,0x31120,0x31195),
             assert cpu.reg_read(x.UC_X86_REG_EDX)==xcell-9
             assert cpu.reg_read(x.UC_X86_REG_EBX)==23
 print("CD camera: Enter, Space and L center on held ticks only")
+
+# Campaign defeat. Isolate video, the delay routine and the post-battle
+# service. The mixer hook above records the actual sample requests.
+assert exe[0x88f24:].startswith(b'data\\camplose.pcx\0')
+assert exe[0x890c7:].startswith(b'data\\intcamp1.pcx\0')
+put(0x58896,1)
+cpu.mem_write(0xd0d46,b'\x02')
+put(0x1bcea,0)
+run(0x31f88,0x31fc5,eax=0)
+delays=[]
+def loss_service(machine,addr,size,_):
+    if addr==0x4188b:
+        assert get(machine.reg_read(x.UC_X86_REG_ESP)+4)==0xf24
+    elif addr==0x42d42:
+        delays.append((radio[-1],machine.reg_read(x.UC_X86_REG_EAX)))
+    skip_creation_service(machine,addr,size,None)
+
+for addr in (0x4188b,0x42d42,0x238c4):
+    cpu.hook_add(UC_HOOK_CODE,loss_service,begin=addr,end=addr)
+radio.clear()
+run(0x3200b,0x3206b)
+assert radio==[114,115,116] and delays==[(114,100),(115,100),(116,100)]
+for key,mouse in [(0,0),(1,0),(0,1)]:
+    cpu.mem_write(0xd8a50,bytes([key]))
+    put(0x992fc,mouse)
+    radio.clear()
+    run(0x32159,0x3258b if key or mouse else 0x320c5)
+    assert radio==([62] if key or mouse else [])
+for start in (0x2b4f9,0x2b73b):
+    put(stack+0x30,1)
+    run(start,0x2b771)
+print("CD defeat: CAMPLOSE, FX 114/115/116 spaced 100 ms, keyboard or mouse, FX 62 and campaign slots")

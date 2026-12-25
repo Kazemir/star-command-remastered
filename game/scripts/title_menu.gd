@@ -15,6 +15,11 @@ const LABELS:={
 }
 const SHORTCUTS:={"sound":"M","effects":"F9","music":"F10","speed":"F5","fullscreen":"F11"}
 const SPEEDS:=["Медленно","Обычно","Быстро"]
+const DEFEAT:=preload("res://assets/CAMPLOSE.png")
+const Combat=preload("combat.gd")
+const DEFEAT_SOUNDS:=[Combat.SMALL_LOSS_SOUND,Combat.LOSS_SOUND,Combat.LARGE_LOSS_SOUND]
+var defeat_time:=0.0
+var defeat_index:=0
 const WINNER:=preload("res://assets/WIN2.png")
 # CD 0x31C0D chooses one of five tips for the DOS credits screen.
 const SECRETS:=["F1 F1 F1 F10","F3 F2 F3 F10","F2 F3 F3 F10","F4 F1 F1 F10","F4 F4 F1 F10"]
@@ -61,6 +66,9 @@ func setup(parent):
 func open(which:String,selection:=""):
 	var previous:=page
 	page=which
+	if page=="defeat":
+		defeat_time=0.0
+		defeat_index=0
 	slot_error=""
 	name_field.visible=page=="new_campaign"
 	if name_field.visible:
@@ -76,7 +84,7 @@ func open(which:String,selection:=""):
 		galaxy.hovered=-1
 		if previous not in ["new_campaign","delete_campaign"] or from_pause:
 			galaxy.slot=app.active_slot
-		galaxy.select(self,app.profiles[galaxy.slot].current)
+		galaxy.select(self,app.profiles[galaxy.slot].current,previous!="defeat")
 	drag=""
 	buttons.clear()
 	tracks.clear()
@@ -86,7 +94,7 @@ func open(which:String,selection:=""):
 func items() -> Array:
 	match page:
 		"settings": return OPTIONS
-		"report","movie","winner": return ["continue"]
+		"report","movie","winner","defeat": return ["continue"]
 		"credits": return ["back"]
 		"exit","restart","new_campaign","delete_campaign": return ["cancel","confirm"]
 	return HOME
@@ -179,6 +187,14 @@ func settings(size:Vector2):
 	action_button("reset",Rect2(p+Vector2(40,588),Vector2(201,48)),LABELS.reset)
 	action_button("back",Rect2(p+Vector2(500,588),Vector2(206,48)),"Назад    Esc")
 
+# CD 0x3201A: play the three effects 100 ms apart, then wait another
+# 100 ms before accepting input. This clock is independent of battle speed.
+func advance_defeat(dt:float):
+	defeat_time+=dt
+	while defeat_index<DEFEAT_SOUNDS.size() and defeat_time+0.000001>=defeat_index*0.1:
+		app.play_sound(DEFEAT_SOUNDS[defeat_index])
+		defeat_index+=1
+
 func winner(size:Vector2):
 	var k:=minf((size.y-70.0)/480.0,size.x/640.0)
 	var p:=((size-Vector2(640,480)*k)*.5-Vector2(0,35)).round()
@@ -203,11 +219,16 @@ func _draw():
 	var scale_factor:=minf(size.y/454.0,size.x*.76/640.0)
 	cover.scale=Vector2.ONE*scale_factor
 	cover.position=Vector2(size.x*.685,size.y*.51)
-	cover.visible=page not in ["credits","campaign","report","movie","winner"]
+	cover.visible=page not in ["credits","campaign","report","movie","winner","defeat"]
 	if page=="movie":
 		draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
 		app.movie.size=Vector2(320,200)*minf(size.x/320,size.y/200)
 		app.movie.position=(size-app.movie.size)*.5
+		return
+	if page=="defeat":
+		draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
+		var dim:=Vector2(640,480)*minf(size.x/640,size.y/480)
+		draw_texture_rect(DEFEAT,Rect2((size-dim)*.5,dim),false)
 		return
 	if page=="winner":
 		winner(size)
@@ -340,6 +361,14 @@ func credits_key(code:int):
 		sequence.append("F%d"%(code-KEY_F1+1))
 
 func handle(e:InputEvent):
+	if page=="defeat":
+		if defeat_time+0.000001<0.3: return
+		var key_down:bool=e is InputEventKey and e.pressed and not e.echo
+		var click:bool=e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]
+		if key_down or click:
+			app.show_menu("campaign")
+			app.button_sound()
+		return
 	if page=="movie":
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
 			app.advance_movie(e.keycode==KEY_ESCAPE)

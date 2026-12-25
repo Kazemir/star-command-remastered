@@ -11,11 +11,11 @@ var hovered:=-1
 var cells:Dictionary={}
 var preview:Texture2D=load("res://assets/HYPER32.png")
 
-func select(menu,id:int):
+func select(menu,id:int,feedback:=true):
 	if selected==id: return
 	selected=id
 	preview=load("res://assets/HYPER%d.png"%id)
-	menu.app.button_sound()
+	if feedback: menu.app.button_sound()
 	menu.queue_redraw()
 
 func choose_slot(menu,index:int,remove:=false):

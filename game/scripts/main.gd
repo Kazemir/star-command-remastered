@@ -654,17 +654,23 @@ func axis(a:Key,b:Key) -> int:
 	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
 
 func _physics_process(dt):
-	if menu.visible: return
+	if menu.visible:
+		if menu.page=="defeat": menu.advance_defeat(dt)
+		return
 	dt*=prefs.rate
 	if test_view:
 		test_view.advance(dt)
 		return
 	if paused: return
-	if sim.finished and not sim.battle.destruction.active(): return
 	if sim.campaign_won: return
-	sim.tick(dt)
+	if not sim.finished or sim.battle.destruction.active(): sim.tick(dt)
+	elif not sim.sector_id: return
 	if sim.campaign_won:
 		play_ending()
+	elif sim.finished and sim.sector_id and not sim.battle.destruction.active():
+		for player in sounds: player.stop()
+		show_menu("defeat")
+		menu.advance_defeat(0.0)
 	elif not sim.finished:
 		if sim.reward_at>=0 and (sim.time+0.000001>=sim.reward_at or sim.jump_to):
 			sim.reward_at=-1

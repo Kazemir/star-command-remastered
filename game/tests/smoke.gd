@@ -386,6 +386,9 @@ func check_title():
 	await step(0)
 	check(not menu.visible and app.sector.visible and app.sim.time==0,"resume on arrival")
 	await snap("arrival")
+	var entry:Vector2=app.sim.mother.pos
+	await check_defeat(0,31,true)
+	check(app.sim.mother.pos==entry and 32 in app.sim.completed and app.sim.campaign_stats[2]==2,"retry at arrival gate keeps HQ progress")
 	key(KEY_ESCAPE)
 	await step(0)
 	click(app.hud.buttons.home.get_center())
@@ -408,6 +411,7 @@ func check_title():
 	await step(0)
 	check(app.active_slot==1 and app.campaign.commander=="Орион" and app.sim.sector_id==32,"launch second campaign by mouse")
 	key(KEY_ENTER)
+	await check_defeat(1,32,false)
 	key(KEY_ESCAPE)
 	await step(0)
 	click(app.hud.buttons.home.get_center())
@@ -456,6 +460,44 @@ func check_title():
 	click(menu.buttons.play.get_center())
 	await step(0)
 	check(not app.paused and not menu.visible and app.sim==m and m.time==0,"continue same mission")
+
+func check_defeat(slot:int,sector:int,mouse:bool):
+	var menu=app.menu
+	var path:String=app.campaign.path
+	var saved:=FileAccess.get_file_as_bytes(path)
+	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
+	var clips:Array=menu.DEFEAT_SOUNDS
+	for i in 3:
+		check(app.sounds[clips[i]].stream.resource_path.ends_with("fx-%d.wav"%(114+i)),"defeat CD clip %d"%i)
+	var audible:=audio and mouse
+	if audible: key(KEY_M)
+	var lost=app.sim
+	lost.resolve_effect(lost.mother,PackedInt32Array([10000,0,0,0,0,0,0,0]),3)
+	app._physics_process(.05)
+	check(lost.finished and not menu.visible and not app.sounds[clips[0]].playing,"finish flagship destruction without duplicate FX-114")
+	app._physics_process(3.0)
+	check(menu.visible and menu.page=="defeat" and menu.defeat_index==1,"CAMPLOSE opens once with first effect")
+	key(KEY_ENTER)
+	check(menu.page=="defeat","ignore early confirmation")
+	for i in 3:
+		check(app.sounds[clips[i]].playing==audible and menu.defeat_index==i+1,"defeat sample %d respects mute"%i)
+		app._physics_process(.1)
+	app._physics_process(.5)
+	check(menu.defeat_index==3 and menu.page=="defeat","wait for input after three effects")
+	if mouse:
+		await snap("defeat")
+		click(app.view_center())
+		if audible: check(app.ui_sound.playing and app.ui_sound.stream==app.sounds[1].stream,"defeat confirmation FX-62")
+	else: key(KEY_ESCAPE)
+	await step(0)
+	check(menu.page=="campaign" and menu.galaxy.slot==slot and menu.galaxy.selected==sector and menu.buttons.has("launch"),"defeat returns to lost campaign slot")
+	if audible: key(KEY_M)
+	key(KEY_ENTER)
+	await step(0)
+	check(app.sim!=lost and app.sim.mother.alive and app.sim.sector_id==sector and menu.page=="report","retry from sector checkpoint")
+	check(FileAccess.get_file_as_bytes(path)==saved,"defeat and retry preserve saved progress")
+	key(KEY_ENTER)
+	await step(0)
 
 func check_finale():
 	var menu=app.menu
