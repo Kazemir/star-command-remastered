@@ -14,6 +14,7 @@ const COMMANDS := {"0":"Enter  Флагман","2":"X   Стоп","3":"F   По�
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
 const INDUSTRY=preload("res://assets/textures/production.png")
 var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/traits.json"))
+@onready var production=get_node_or_null("Layout/Production")
 var app
 var sim: Sim
 var regular: Font
@@ -34,6 +35,15 @@ func setup(parent):
 	bold=FontVariation.new()
 	bold.base_font=regular
 	bold.variation_embolden=.65
+
+	if production:
+		get_viewport().size_changed.connect(layout_hud)
+		layout_hud()
+
+func layout_hud():
+	var viewport_size:=get_viewport_rect().size
+	$Layout.size=viewport_size
+	production.offset_left=-minf(810,viewport_size.x-686)-16
 
 func toast(s:String):
 	msg=s
@@ -260,8 +270,8 @@ func selected_panel(y:float):
 	gauges(u,y)
 
 func commands(w:float,y:float):
-	var width:=minf(810,w-686)
-	var start:=w-width-16
+	var width:float=production.size.x
+	var start:float=production.position.x
 	var x:=start
 	var step:=(width-268)/COMMANDS.size()
 	for key:String in COMMANDS:
@@ -289,55 +299,22 @@ func commands(w:float,y:float):
 			var hint:="ЛКМ — выбрать   ·   Shift — добавить   ·   Ctrl / ⌘ — заменить"
 			if ships.is_empty(): hint="ЛКМ — записать выделение   ·   Ctrl / ⌘ + %d"%(slot+1)
 			center(hint,tip,14,WHITE)
-	production_panel(start,y+46,width)
-
-func production_panel(x:float,y:float,width:float):
-	var lamp:=Rect2(x+4,y,92,92)
-	var level:=sim.production
-	draw_texture_rect_region(INDUSTRY,lamp,Rect2((level%4)*100,448+floori(level/4.0)*100,100,100))
-	var ready:=level==Sim.CAPACITY
-	var caption:="ГОТОВО" if ready else "%.1f с"%sim.cooldown()
-	center(caption,Rect2(x,y+94,100,21),14,CYAN if ready else AMBER,true)
-	var race:int=app.faction
-	var race_hover:=-1
-	for i in 4:
-		var index:int=[0,1,3,2][i]
-		var key:="race"+str(index)
-		var box:=Rect2(x+110+i%2*47,y+5+floori(i/2.0)*44,44,40)
-		buttons[key]=box
-		var state:=2 if index==race else (1 if box.has_point(mouse) else 0)
-		draw_texture_rect_region(INDUSTRY,box,Rect2(state*36,index*32,36,32))
-		if box.has_point(mouse):
-			race_hover=index
-			draw_rect(box,CYAN,false,2)
-	center(FACTION_NAMES[race],Rect2(x+99,y+94,112,21),13,WHITE,true)
-	var step:=(width-212)/8
-	var hovered:=-1
-	for slot in 16:
-		var id:=race*16+slot
-		var rect:=Rect2(x+210+(slot%8)*step,y+floori(slot/8.0)*56,step-4,52)
-		buttons["make"+str(id)]=rect
-		var hot:=rect.has_point(mouse)
-		if hot: hovered=id
-		var known:=sim.unlocked(id)
-		var col:=Color.WHITE if known else Color("8896a7" if hot else "39495b")
-		panel(rect,PANEL)
-		var size:=Vector2(1,.8)*minf(65,rect.size.x)
-		draw_texture_rect_region(INDUSTRY,Rect2(rect.get_center()-size/2,size),Rect2(slot%8*50,128+floori(id/8.0)*40,50,40),col)
-		if known and sim.restriction(id).is_empty():
-			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),CYAN)
-		if hot or app.placing==id: draw_rect(rect,AMBER if hot else CYAN,false,2)
+	production.update_state(sim,app.faction,app.placing,mouse)
+	buttons.merge(production.buttons)
+	var y0:float=production.position.y
+	var hovered:int=production.hovered
+	var race_hover:int=production.race_hover
 	if hovered>=0:
-		build_card(hovered,Vector2(x+width-6,y-57))
+		build_card(hovered,Vector2(start+width-6,y0-57))
 	elif race_hover>=0:
-		var box:=Rect2(x+40,y-105,250,42)
+		var box:=Rect2(start+40,y0-105,250,42)
 		panel(box,BG)
 		center(FACTION_NAMES[race_hover],box,16,CYAN,true)
-	elif lamp.has_point(mouse):
-		var box:=Rect2(x-55,y-105,342,42)
+	elif production.charge_hover:
+		var box:=Rect2(start-55,y0-105,342,42)
 		panel(box,BG)
-		center("Производство   %d / 15     +1 за %.2f с"%[level,sim.charge_period()*Sim.STEP_DT],box,16,CYAN,true)
-	elif app.placing>=0 and not app.over_hud(): preview(y-46)
+		center("Производство   %d / 15     +1 за %.2f с"%[sim.production,sim.charge_period()*Sim.STEP_DT],box,16,CYAN,true)
+	elif app.placing>=0 and not app.over_hud(): preview(y)
 
 func unit_traits(kind:int,level:int) -> Array:
 	if traits[kind].is_empty(): return []
@@ -512,7 +489,6 @@ func _draw():
 	var y:=sz.y-BASE
 	topbar(sz.x)
 	if not sim.finished: hint()
-	draw_rect(Rect2(0,y,sz.x,BASE),BG)
 	draw_line(Vector2(0,y),Vector2(sz.x,y),LINE,2)
 	minimap(y)
 	selected_panel(y)

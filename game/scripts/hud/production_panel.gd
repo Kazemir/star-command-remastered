@@ -1,0 +1,96 @@
+@tool
+extends Control
+
+const Hud=preload("../hud.gd")
+const Sim=preload("../mission.gd")
+const INDUSTRY=Hud.INDUSTRY
+
+@export_enum("Компьютроны","Кочевники","Триум","Земляне") var faction:=3:
+	set(value):
+		faction=value
+		queue_redraw()
+@export_range(0,15) var charge:=15:
+	set(value):
+		charge=value
+		queue_redraw()
+
+@onready var races:=[$Race0,$Race1,$Race2,$Race3]
+@onready var orders:Control=$Orders
+var buttons:Dictionary={}
+var hovered:=-1
+var race_hover:=-1
+var charge_hover:=false
+var placing:=-1
+var cooldown:=0.0
+var unlocked:=0xffff
+var available:=0xffff
+var bold:=FontVariation.new()
+
+func _ready():
+	bold.base_font=ThemeDB.fallback_font
+	bold.variation_embolden=.65
+	for control in get_children()+orders.get_children():
+		control.item_rect_changed.connect(queue_redraw)
+
+func order_rect(slot:int) -> Rect2:
+	var rect:Rect2=orders.get_child(slot).get_rect()
+	rect.position+=orders.position
+	return rect
+
+# The HUD routes clicks in viewport coordinates, including when a modal blocks play.
+func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
+	faction=race
+	charge=sim.production
+	cooldown=sim.cooldown()
+	placing=order
+	hovered=-1
+	race_hover=-1
+	charge_hover=$Charge.get_rect().has_point(pointer-position)
+	buttons.clear()
+	for i in races.size():
+		var box:Rect2=races[i].get_rect()
+		box.position+=position
+		buttons["race"+str(i)]=box
+		if box.has_point(pointer): race_hover=i
+	unlocked=0
+	available=0
+	for slot in 16:
+		var id:=race*16+slot
+		var rect:=order_rect(slot)
+		rect.position+=position
+		buttons["make"+str(id)]=rect
+		if rect.has_point(pointer): hovered=id
+		if sim.unlocked(id):
+			unlocked|=1<<slot
+			if sim.restriction(id).is_empty(): available|=1<<slot
+	queue_redraw()
+
+func caption(value:String,area:Rect2,px:int,color:Color):
+	var baseline:=Vector2(area.position.x,area.get_center().y+px*.34)
+	draw_string(bold,baseline,value,HORIZONTAL_ALIGNMENT_CENTER,area.size.x,px,color)
+
+func _draw():
+	if not is_node_ready(): return
+	var frame:=Rect2((charge%4)*100,448+floori(charge/4.0)*100,100,100)
+	draw_texture_rect_region(INDUSTRY,$Charge.get_rect(),frame)
+	var ready:=charge==Sim.CAPACITY
+	caption("ГОТОВО" if ready else "%.1f с"%cooldown,$Cooldown.get_rect(),14,Hud.CYAN if ready else Hud.AMBER)
+	for i in races.size():
+		var box:Rect2=races[i].get_rect()
+		var state:=2 if i==faction else (1 if i==race_hover else 0)
+		draw_texture_rect_region(INDUSTRY,box,Rect2(state*36,i*32,36,32))
+		if i==race_hover: draw_rect(box,Hud.CYAN,false,2)
+	caption(Hud.FACTION_NAMES[faction],$FactionName.get_rect(),13,Hud.WHITE)
+	for slot in 16:
+		var id:=faction*16+slot
+		var rect:=order_rect(slot)
+		var hot:=hovered==id
+		var tint:=Color.WHITE if unlocked & (1<<slot) else Color("8896a7" if hot else "39495b")
+		draw_rect(rect,Hud.PANEL)
+		draw_rect(rect,Hud.LINE,false,1)
+		var dim:=Vector2(1,.8)*minf(65,rect.size.x)
+		var src:=Rect2(slot%8*50,128+floori(id/8.0)*40,50,40)
+		draw_texture_rect_region(INDUSTRY,Rect2(rect.get_center()-dim/2,dim),src,tint)
+		if available & (1<<slot):
+			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),Hud.CYAN)
+		if hot or placing==id: draw_rect(rect,Hud.AMBER if hot else Hud.CYAN,false,2)

@@ -18,7 +18,7 @@ var movie:VideoStreamPlayer
 var movie_id:=""
 var basic_started:=false
 var sector := Sector.new()
-var hud := Hud.new()
+var hud:Hud=preload("res://scenes/hud/hud.tscn").instantiate()
 var camera := Camera2D.new()
 var sky := ColorRect.new()
 var pointer := Vector2.ZERO

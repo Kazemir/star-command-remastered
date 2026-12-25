@@ -734,10 +734,18 @@ func run(scene):
 	check(app.hud.hint_index==-1,"dismiss hint")
 	key(KEY_ENTER)
 	await step(0)
+	var production=app.hud.production
+	var panel_rect:Rect2=production.get_global_rect()
+	var screen:=get_viewport().get_visible_rect()
+	check(screen.encloses(panel_rect) and panel_rect.position.y>=screen.end.y-app.hud.BASE,"production panel inside bottom HUD")
 	for index in [1,2,0]:
 		click(app.hud.buttons["race"+str(index)].get_center())
 		await step(0)
-		check(app.faction==index and app.hud.buttons.has("make"+str(index*16+15)),"all slots in faction %d"%index)
+		var aligned:bool=app.faction==index and production.buttons.size()==20
+		for slot in 16:
+			var rect:Rect2=app.hud.buttons["make"+str(index*16+slot)]
+			aligned=aligned and panel_rect.encloses(rect) and rect==production.orders.get_child(slot).get_global_rect()
+		check(aligned,"all slots aligned in faction %d"%index)
 	await step(0)
 	check(app.faction==0 and app.hud.buttons.has("make0"),"Computron panel")
 	click(app.hud.buttons["race3"].get_center())
