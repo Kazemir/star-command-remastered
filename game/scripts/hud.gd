@@ -15,6 +15,7 @@ const COMMANDS := {"0":"Enter  Флагман","2":"X   Стоп","3":"F   По�
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
 const INDUSTRY=preload("res://assets/textures/production.png")
 var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/traits.json"))
+@onready var top_bar=get_node_or_null("Layout/TopBar")
 @onready var selection_card=get_node_or_null("Layout/SelectionCard")
 @onready var build_card=get_node_or_null("Layout/BuildCard")
 @onready var production=get_node_or_null("Layout/Production")
@@ -66,30 +67,6 @@ func meter(p:Vector2,w:float,k:float,col:Color):
 	draw_rect(Rect2(p,Vector2(w,5)),Color("243849"))
 	draw_rect(Rect2(p,Vector2(w*clampf(k,0,1),5)),col)
 
-func poly(points:Array, col:Color):
-	draw_polyline(PackedVector2Array(points),col,2,true)
-
-func chevron(p:Vector2,s:float,c:Color):
-	var pts:=PackedVector2Array([p+Vector2(0,-s),p+Vector2(s*.82,s*.64),p+Vector2(0,s*.24),p+Vector2(-s*.82,s*.64)])
-	draw_colored_polygon(pts,c)
-	poly([p+Vector2(-s*.48,s*.85),p+Vector2(0,s*.59),p+Vector2(s*.48,s*.85)],c)
-
-func icon(id:String,p:Vector2,c:Color):
-	match id:
-		"0": chevron(p,13,c)
-		"2": draw_rect(Rect2(p-Vector2(9,9),Vector2(18,18)),c,false,2.4)
-		"4":
-			for i in 3: draw_arc(p,12-i*4,PI*.33*i,PI*.33*i+TAU*.79,21,c,2,true)
-		"audio":
-			draw_colored_polygon(PackedVector2Array([p+Vector2(-11,-4),p+Vector2(-6,-4),p+Vector2(0,-9),p+Vector2(0,9),p+Vector2(-6,4),p+Vector2(-11,4)]),c)
-			if not app.muted:
-				for i in 2: draw_arc(p,6+i*4,-.92,.92,12,c,1.8,true)
-			else:
-				draw_line(p+Vector2(4,4),p+Vector2(11,-4),c,2)
-				draw_line(p+Vector2(4,-4),p+Vector2(11,4),c,2)
-		"pause":
-			for i in [-1,1]: draw_rect(Rect2(p+Vector2(i*4-2,-8),Vector2(4,16)),c)
-
 func hint():
 	card=Rect2()
 	if hint_index<0: return
@@ -107,53 +84,6 @@ func hint():
 	text(entry.title,p,19,WHITE,true)
 	for i in lines.size(): text(lines[i],p+Vector2(0,29+i*21),15,DIM)
 	text("F — дальше     ·     ЛКМ — скрыть",p+Vector2(0,33+21*lines.size()),13,AMBER,true)
-
-func topbar(w:float):
-	draw_rect(Rect2(0,0,w,TOP),BG)
-	draw_line(Vector2(0,TOP),Vector2(w,TOP),LINE,2)
-	chevron(Vector2(39,30),17,CYAN)
-	text("STAR COMMAND",Vector2(70,37),20,WHITE,true)
-	if sim.sector_id:
-		buttons["galaxy"]=Rect2(266,10,150,40)
-		panel(buttons.galaxy,PANEL,CYAN if buttons.galaxy.has_point(mouse) else LINE)
-		center("Сектор  %d"%sim.sector_id,buttons.galaxy,16,CYAN,true)
-	var x := w*.5-172
-	for code in range(102,107):
-		var src:Rect2=Sector.mineral_frame(code,2,0)
-		draw_texture_rect_region(app.sector.minerals,Rect2(x,14,32,32),src)
-		text("%02d"%sim.stock[code],Vector2(x+33,37),18,WHITE,true)
-		if Rect2(x,0,66,TOP).has_point(mouse):
-			var label:String=["Астероиды","Кристаллы","Газовые аномалии","Плазма","Солинит"][code-102]
-			var area:=Rect2(x-60,TOP+4,186,34)
-			panel(area,BG)
-			center(label,area,15)
-		x+=70
-	x += 30
-	var branch:Sim.Research=sim.research[58+app.faction]
-	text("ТЕХНОЛОГИИ   %d / %d"%[branch.completed(),branch.total()],Vector2(x,34),12,DIM,true)
-	for i in Sim.Research.WAVES:
-		draw_rect(Rect2(x+141+i*10,23,7,14),CYAN if branch.waves>i else LINE)
-	if Rect2(x,0,195,TOP).has_point(mouse):
-		var area:=Rect2(x-60,TOP+4,258,54+branch.completed()*21)
-		panel(area,BG)
-		text(FACTION_NAMES[app.faction],area.position+Vector2(12,21),15,CYAN,true)
-		var row:=0
-		for slot in branch.slots:
-			if slot not in Sim.Research.PROJECTS: continue
-			row+=1
-			text(Sim.Research.PANEL[branch.university][slot],area.position+Vector2(12,23+row*21),14)
-		var footer:="Волны   %d / 5"%branch.waves
-		if branch.treaty: footer=branch.treaty_title()
-		elif branch.completed()==branch.total(): footer="Все технологии открыты"
-		elif branch.remaining.is_empty(): footer="%s   %d / 5"%[branch.treaty_title(),branch.waves]
-		text(footer,area.position+Vector2(12,area.size.y-10),14,AMBER)
-	text("%02d:%02d"%[floori(sim.time/60),int(sim.time)%60],Vector2(w-204,36),17,WHITE,true)
-	for i in 2:
-		var key := ["audio","pause"][i] as String
-		var area :=Rect2(w-112+i*48,10,40,40)
-		buttons[key]=area
-		panel(area,PANEL.lightened(.1) if area.has_point(mouse) else PANEL)
-		icon(key,area.get_center(),CYAN if area.has_point(mouse) else WHITE)
 
 const RANKS := ["I","II","III","IV","V","VI","VII"]
 const TINTS := [Color("ff6865"),Color("f7c454"),Color("d187ef"),CYAN]
@@ -292,7 +222,8 @@ func _draw():
 	var sz:=get_viewport_rect().size
 	mouse=app.pointer
 	var y:=sz.y-BASE
-	topbar(sz.x)
+	top_bar.present(sim,app.faction,app.muted,mouse)
+	buttons.merge(top_bar.buttons)
 	if not sim.finished: hint()
 	draw_line(Vector2(0,y),Vector2(sz.x,y),LINE,2)
 	minimap.present(sim,app.world_rect())

@@ -102,6 +102,23 @@ func step(dt:int):
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+func check_top_bar(m):
+	var bar=app.hud.top_bar
+	var previous:Vector2=app.pointer
+	var screen:=get_viewport().get_visible_rect()
+	check(bar.get_global_rect()==Rect2(0,0,screen.size.x,app.hud.TOP),"top bar spans viewport")
+	check(not app.hud.buttons.has("galaxy") and bar.sector_id==0,"BASIC hides campaign button")
+	check(app.hud.buttons.audio==bar.get_node("Audio").get_global_rect() and app.hud.buttons.pause==bar.get_node("Pause").get_global_rect(),"top bar button hit areas")
+	for i in 5:
+		app.pointer=bar.resources[i].get_global_rect().get_center()
+		await step(0)
+		check(bar.hovered_resource==i and bar.resource_count(i)=="%02d"%m.stock[102+i],"stock and hover %d"%(102+i))
+	app.pointer=bar.get_node("Technology").get_global_rect().get_center()
+	await step(0)
+	check(bar.technology_hover and bar.hovered_resource==-1 and bar.branch==m.research[58+app.faction],"technology tooltip follows faction")
+	app.pointer=previous
+	await step(0)
+
 func check_minimap(m):
 	var map=app.hud.minimap
 	var area:Rect2=map.radar.get_global_rect()
@@ -375,6 +392,12 @@ func check_title():
 	app.hud.build_card.hide()
 	check(app.hud.build_card.stats["Щит"]==str(int(app.sim.ship_stats[33][3][0])),"campaign tooltip uses recruit IV")
 	check(app.sim.mother.armed_flagship,"campaign flagship has missiles")
+	check(app.hud.top_bar.sector_id==32 and app.hud.buttons.galaxy==app.hud.top_bar.get_node("Galaxy").get_global_rect(),"campaign sector button")
+	click(app.hud.buttons.galaxy.get_center())
+	await step(0)
+	check(menu.page=="campaign" and menu.visible and menu.from_pause,"galaxy from top bar")
+	key(KEY_ESCAPE)
+	await step(0)
 	click(app.hud.minimap.radar.get_global_rect().get_center(),MOUSE_BUTTON_RIGHT)
 	await step(0)
 	check(menu.page=="campaign" and menu.visible and menu.from_pause,"galaxy from radar")
@@ -585,6 +608,7 @@ func run(scene):
 	check(app.muted and not app.score.playing,"silent startup")
 	await check_startup()
 	await check_title()
+	await check_top_bar(m)
 	app.cursor_phase=0.0
 	var frames:=[]
 	for i in 9:
@@ -601,8 +625,9 @@ func run(scene):
 			check(app.cursor.frame_coords.y==int(down),"demolition modifier %d %s"%[modifier,down])
 
 	if OS.get_cmdline_user_args().has("--test-audio-toggle"):
-		key(KEY_M)
-		check(not app.muted and app.score.playing,"enable score")
+		click(app.hud.buttons.audio.get_center())
+		await step(0)
+		check(not app.muted and not app.hud.top_bar.muted and app.score.playing,"enable score from top bar")
 		key(KEY_F9)
 		app.button_sound()
 		check(not app.ui_sound.playing and app.score.playing,"F9 silences effects independently")
@@ -771,6 +796,7 @@ func run(scene):
 	await snap("order")
 	await step(125)
 	check(m.terran.treaty,"academy")
+	check(app.hud.top_bar.seconds==int(m.time) and app.hud.top_bar.branch.treaty,"top bar time and treaty after training")
 	key(KEY_F)
 	await step(0)
 	check(app.hud.hint_index==0 and m.selected==m.explorers,"optional hint preserves selection")
@@ -787,6 +813,7 @@ func run(scene):
 	for index in [1,2,0]:
 		click(app.hud.buttons["race"+str(index)].get_center())
 		await step(0)
+		check(app.hud.top_bar.branch==m.research[58+index],"top bar switches to faction %d"%index)
 		var aligned:bool=app.faction==index and production.buttons.size()==20
 		for slot in 16:
 			var rect:Rect2=app.hud.buttons["make"+str(index*16+slot)]
@@ -804,6 +831,7 @@ func run(scene):
 		await snap("details"+str(id))
 	app.pointer=app.hud.buttons["make57"].get_center()
 	await step(0)
+	check(app.hud.top_bar.resource_count(1)=="%02d"%m.stock[103],"crystal count after harvesting")
 	await snap("industry")
 	click(app.hud.buttons["make57"].get_center())
 	await step(0)
@@ -822,6 +850,7 @@ func run(scene):
 	key(KEY_L)
 	await step(0)
 	check(m.explorers.size()==5 and m.selected==[m.last_built],"order and select latest ship")
+	check(app.hud.top_bar.resource_count(1)=="%02d"%m.stock[103],"crystal count after unit order")
 	await snap("factory")
 	check(selection.rank_for(m.last_built).ends_with(" XP"),"new scout shows rank and experience")
 	for code in [KEY_L,KEY_SPACE,KEY_ENTER]:
