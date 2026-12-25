@@ -53,6 +53,7 @@ func _ready():
 	sky.material.shader=preload("space.gdshader")
 	add_child(sector)
 	sector.setup(sim)
+	sector.flagship_model=get_tree().get_meta("flagship_model",0)
 	add_child(camera)
 	var ui:=CanvasLayer.new()
 	add_child(ui)
@@ -146,6 +147,7 @@ func switch_field(model:Sim):
 	sector=Sector.new()
 	add_child(sector)
 	sector.setup(sim)
+	sector.flagship_model=get_tree().get_meta("flagship_model",0)
 	hud.sim=sim
 	hud.buttons.clear()
 	hud.hint_index=-1
@@ -386,6 +388,14 @@ func pause_game():
 	apply_audio()
 	hud.queue_redraw()
 
+func choose_flagship(model:int):
+	# A BASIC restart reloads the scene. The choice lasts for the game session.
+	get_tree().set_meta("flagship_model",model)
+	sector.flagship_model=model
+	if model and not muted and prefs.values.effects:
+		ui_sound.stream=sounds[Sim.UNIT_BUILT_SOUND].stream
+		ui_sound.play()
+
 func button_sound(accepted:=true):
 	if muted or not prefs.values.effects: return
 	# CD 0x2F395 and 0x2E9E6. A rejected action replaces the normal click.
@@ -451,6 +461,9 @@ func _input(e:InputEvent):
 	if not is_node_ready(): return
 	if e is InputEventKey and e.pressed and not e.echo:
 		var code:int=e.physical_keycode if e.physical_keycode else e.keycode
+		if menu.visible and menu.page=="credits" and code>=KEY_F1 and code<=KEY_F10:
+			menu.credits_key(code)
+			return
 		match code:
 			KEY_M:
 				button("audio")

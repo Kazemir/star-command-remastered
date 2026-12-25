@@ -6,6 +6,8 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
+const SECRET_HULLS:=preload("res://assets/secret-flagships.png")
+var flagship_model:=0
 var shipsc:=preload("res://assets/shipsc.png")
 var fleet:=preload("res://assets/fleet.png")
 var carriers:=preload("res://assets/carriers.png")
@@ -18,6 +20,7 @@ func uses_sector_art(u:Sim.Unit) -> bool:
 	return u.owner==3 and u.sector_row>=0
 
 func sheet_for(u:Sim.Unit) -> Texture2D:
+	if flagship_model and u==sim.mother: return SECRET_HULLS
 	if uses_sector_art(u): return shipsc
 	if Sim.is_facility(u.kind): return facilities
 	if u.kind in Sim.STATION_FRAMES: return stations
@@ -177,6 +180,8 @@ func refresh_fog():
 
 func art(u:Sim.Unit) -> Rect2:
 	var region := u.frame
+	if flagship_model and u==sim.mother:
+		return Rect2(46*u.bay_frame,46*(flagship_model-1),46,46)
 	if uses_sector_art(u):
 		var frame:=u.station_frame
 		if u.kind not in Sim.STATION_FRAMES:

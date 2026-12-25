@@ -18,7 +18,10 @@ const SPEEDS:=["Медленно","Обычно","Быстро"]
 const WINNER:=preload("res://assets/WIN2.png")
 # CD 0x31C0D chooses one of five tips for the DOS credits screen.
 const SECRETS:=["F1 F1 F1 F10","F3 F2 F3 F10","F2 F3 F3 F10","F4 F1 F1 F10","F4 F4 F1 F10"]
+# CD 0x32CDC also accepts a sixth model, absent from the victory tips.
+const CODES:=SECRETS+["F3 F3 F4 F10"]
 var secret:=""
+var sequence:=PackedStringArray()
 const COVER:=preload("res://assets/BACK.png")
 const CREDITS:=preload("res://assets/CREDITS.png")
 var app
@@ -48,6 +51,7 @@ func setup(parent):
 
 func open(which:String,selection:=""):
 	page=which
+	sequence.clear()
 	current=selection if selection else items()[0]
 	if page=="home" and not selection and app.started and not app.sim.finished and not app.sim.sector_id: current="play"
 	if page=="campaign":
@@ -166,7 +170,7 @@ func winner(size:Vector2):
 		var value:="%03d"%stats[i]
 		var x:float=[260,336,412,487,562][i]
 		centered(value,Rect2(p+Vector2(x-16,231)*k,Vector2(32,14)*k),roundi(minf(10,48.0/value.length())*k),PALE)
-	centered("Секретный флагман в DOS   ·   Экран авторов   ·   "+secret,Rect2(p+Vector2(0,389)*k,Vector2(640,29)*k),roundi(11*k),GOLD)
+	centered("Секретный флагман   ·   Экран авторов   ·   "+secret,Rect2(p+Vector2(0,389)*k,Vector2(640,29)*k),roundi(11*k),GOLD)
 	var hint:="Кампания завершена" if not app.campaign.write_failed else "Не удалось сохранить результат"
 	label(hint,Vector2(p.x,size.y-32),20,PALE,true)
 	action_button("continue",Rect2(p.x+640*k-300,size.y-60,300,46),"В главное меню    Enter")
@@ -203,6 +207,9 @@ func _draw():
 	elif page=="credits":
 		var dim:=Vector2(640,480)*minf((size.y-124)/480,(size.x-60)/640)
 		draw_texture_rect(CREDITS,Rect2((size-dim)*.5-Vector2(0,34),dim),false)
+		var model:int=app.sector.flagship_model
+		if model:
+			draw_texture_rect_region(app.sector.SECRET_HULLS,Rect2(size.x*.5-176,size.y-81,46,46),Rect2(0,46*(model-1),46,46))
 		action_button("back",Rect2(size.x*.5-110,size.y-82,220,48),"Назад    Esc")
 	else:
 		var box:=Rect2(size*.5-Vector2(272,120),Vector2(544,240))
@@ -269,6 +276,15 @@ func slide(x:float):
 	var track:Rect2=tracks[drag]
 	var k:=clampf((x-track.position.x)/track.size.x,0,1)
 	app.set_preference(drag,roundi(50+k*150) if drag=="camera" else roundi(k*100),false)
+
+# CD 0x32BC6..0x32D35. F10 commits exactly three keys or restores the default.
+func credits_key(code:int):
+	if code==KEY_F10:
+		app.choose_flagship(CODES.find(" ".join(sequence)+" F10")+1)
+		sequence.clear()
+		queue_redraw()
+	elif sequence.size()<10:
+		sequence.append("F%d"%(code-KEY_F1+1))
 
 func handle(e:InputEvent):
 	if page=="movie":

@@ -142,6 +142,38 @@ def write_atlas(name,pixels,palette):
            +chunk(b'tRNS',b'\0')+chunk(b'IDAT',body)+chunk(b'IEND',b''))
     (OUT/name).write_bytes(png)
 
+def flagship_sheet():
+    # CD 0x2C3DA: two columns per model, eight 23x46 halves per column.
+    data = CD/'cd/STARCOM/DATA'
+    pcx = (data/'MOTHER1.PCX').read_bytes()
+    assert pcx[:4] == bytes([10,5,1,8]) and pcx[65:68] == bytes([1,128,2])
+    assert pcx[-769] == 12 and pcx[-768:] == (CD/'palette.rgb').read_bytes()
+    stream = iter(pcx[128:-769])
+    screen = bytearray()
+    for code in stream:
+        if code >= 192:
+            screen.extend(bytes([next(stream)]) * (code & 63))
+        else:
+            screen.append(code)
+    assert len(screen) == 640*480
+
+    def half(model, frame, y):
+        start = (frame%8*47+y)*640 + (model*2+frame//8)*24
+        return screen[start:start+23]
+
+    # Validate orientation and frame order against the standard bottom-up hull.
+    standard = b''.join(half(0,f,y) for f in range(16) for y in reversed(range(46)))
+    assert standard == (data/'SHIPS0.HRM').read_bytes()[216*529:248*529]
+    pixels = []
+    for model in range(1,7):
+        for y in range(46):
+            line = bytearray()
+            for frame in range(16):
+                left = half(model,frame,y)
+                line.extend(left+left[::-1])
+            pixels.append(line)
+    write_atlas("secret-flagships.png",pixels,pcx[-768:])
+
 def turret_sheet():
     for kind in range(50,54):
         level['sprites'][str(kind)] = [(kind-50)*46,46,46]
@@ -294,6 +326,7 @@ def facility_sheet():
 pixels, offsets = campaign_sheet(CD/'cd/STARCOM/DATA')
 write_atlas('shipsc.png', pixels, (CD/'palette.rgb').read_bytes())
 prepare_galaxy(CD, OUT, copy, allowed, offsets)
+flagship_sheet()
 facility_sheet()
 turret_sheet()
 production_sheet()

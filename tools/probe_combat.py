@@ -938,6 +938,25 @@ run(0x2e124,0x2e1ce,esi=ship)
 assert not radio
 print("CD radio: selection, moves, targeted orders, base click and 11th reply OK")
 
+# Credits scan codes. F10 resets both the input count and an invalid choice.
+for keys,model in [('111',1),('323',2),('233',3),('411',4),('441',5),('334',6),
+                   ('1111',0),('591',0),('',0)]:
+    radio.clear()
+    cpu.mem_write(0xd00c0,b'\x06')
+    run(0x32b2b,0x32b32)
+    for scan in [0x3a+int(k) for k in keys]+[0x44]:
+        cpu.mem_write(0xd8a51,bytes([scan]))
+        run(0x32bc6,0x32b32)
+    assert cpu.reg_read(x.UC_X86_REG_ESI)==0
+    assert cpu.mem_read(0xd00c0,1)==bytes([model])
+    assert radio==([60] if model else [])
+    cpu.mem_write(0xd0d27,b'\0')
+    run(0x2c3c0,0x2c454)
+    for frame in range(16):
+        run(0x2c3da,0x2c420,esi=0,edi=frame)
+        assert (get(stack-8),get(stack-4))==(48*model+24*(frame//8),45+47*(frame%8))
+print("CD credits: six flagship skins, invalid codes, FX-060 and all bay frames OK")
+
 # Reuse the mixer hook for panel feedback. Stop before cursor/UI redraw.
 for start,end,fx in [(0x2e9ad,0x2e9be,62),   # base placement
                      (0x2eec1,0x2eed2,62),   # station placement

@@ -174,6 +174,30 @@ func check_startup():
 		key(KEY_M)
 		app.score.stop() # Restore the silent startup state for the title tests.
 
+func check_flagships():
+	var sector=app.sector
+	var m=app.sim
+	var stats=m.mother.stats.duplicate()
+	var prefs=app.prefs.values.duplicate()
+	var codes:=["111","323","233","411","441","334"]
+	for i in codes.size():
+		for digit in codes[i]: key(KEY_F1+int(digit)-1)
+		key(KEY_F10)
+		check(sector.flagship_model==i+1 and sector.sheet_for(m.mother)==sector.SECRET_HULLS,"secret hull %d"%(i+1))
+		for frame in 16:
+			m.bay_frame=frame
+			check(sector.art(m.mother)==Rect2(frame*46,i*46,46,46),"secret bay frame")
+	m.bay_frame=0
+	check(m.mother.stats==stats and sector.sheet_for(m.explorers[0])!=sector.SECRET_HULLS,"cosmetic flagship only")
+	await snap("secret")
+	for i in 4: key(KEY_F1)
+	key(KEY_F10)
+	check(not sector.flagship_model and sector.sheet_for(m.mother)==sector.atlas,"extra key restores normal hull")
+	key(KEY_F5)
+	key(KEY_F9)
+	key(KEY_F10)
+	check(app.prefs.values==prefs,"credits leave speed and audio untouched")
+
 func check_title():
 	var menu=app.menu
 	var m=app.sim
@@ -183,6 +207,7 @@ func check_title():
 	await step(0)
 	check(menu.page=="credits","original credits screen")
 	await snap("credits")
+	await check_flagships()
 	key(KEY_ESCAPE)
 	await step(0)
 	click(menu.buttons.settings.get_center())
@@ -266,6 +291,10 @@ func check_title():
 	click(app.hud.buttons.home.get_center())
 	await step(0)
 	check(menu.visible and menu.page=="home" and app.paused,"return to main menu with paused match")
+	click(menu.buttons.credits.get_center())
+	await step(0)
+	for k in [KEY_F3,KEY_F3,KEY_F4,KEY_F10,KEY_ESCAPE]: key(k)
+	await step(0)
 	var frozen:float=m.time
 	click(menu.buttons.campaign.get_center())
 	await step(0)
@@ -281,6 +310,8 @@ func check_title():
 	key(KEY_ENTER)
 	await step(0)
 	check(app.sim.sector_id==32 and not menu.visible and not app.paused,"launch solo campaign")
+	check(app.sector.flagship_model==6 and app.sector.sheet_for(app.sim.mother)==app.sector.SECRET_HULLS,"credits choice follows campaign")
+	app.choose_flagship(0)
 	var move:=InputEventMouseMotion.new()
 	move.position=app.view_center()
 	get_viewport().push_input(move,true)
