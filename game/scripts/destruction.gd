@@ -2,9 +2,9 @@ extends RefCounted
 
 # STARCOM.EXE 1.0, 0x13918 and 0x13B88. The four strips share a
 # lower-left anchor even though the last two are smaller.
-const LARGE:=preload("res://assets/explosions.png")
-const SMALL:=preload("res://assets/explosions-small.png")
-const PARTICLES:=preload("res://assets/particles.png")
+const LARGE:=preload("res://assets/textures/explosions.png")
+const SMALL:=preload("res://assets/textures/explosions-small.png")
+const PARTICLES:=preload("res://assets/textures/particles.png")
 const PRODUCTION_BANK:=4
 const ORDER:=[119,118,120,121]
 

@@ -6,15 +6,15 @@ var sim: Sim
 var pulses: Array = []
 var effects: Texture2D
 var atlas: Texture2D
-const SECRET_HULLS:=preload("res://assets/secret-flagships.png")
+const SECRET_HULLS:=preload("res://assets/textures/secret-flagships.png")
 var flagship_model:=0
-var shipsc:=preload("res://assets/shipsc.png")
-var fleet:=preload("res://assets/fleet.png")
-var carriers:=preload("res://assets/carriers.png")
-var swivels:=preload("res://assets/swivels.png")
-var turrets:=preload("res://assets/turrets.png")
-var facilities:=preload("res://assets/facilities.png")
-var stations:=preload("res://assets/stations.png")
+var shipsc:=preload("res://assets/textures/shipsc.png")
+var fleet:=preload("res://assets/textures/fleet.png")
+var carriers:=preload("res://assets/textures/carriers.png")
+var swivels:=preload("res://assets/textures/swivels.png")
+var turrets:=preload("res://assets/textures/turrets.png")
+var facilities:=preload("res://assets/textures/facilities.png")
+var stations:=preload("res://assets/textures/stations.png")
 
 func uses_sector_art(u:Sim.Unit) -> bool:
 	return u.owner==3 and u.sector_row>=0
@@ -35,8 +35,8 @@ var minerals: Texture2D
 var solinite: Texture2D
 var shuttle_sprite: Texture2D
 var selection: Texture2D
-const WAVES:=preload("res://assets/waves.png")
-const SMALL_WAVES:=preload("res://assets/waves-small.png")
+const WAVES:=preload("res://assets/textures/waves.png")
+const SMALL_WAVES:=preload("res://assets/textures/waves-small.png")
 var glow: GradientTexture2D
 var mini: ImageTexture
 const RADAR_SIZE:=Vector2i(120,90)
@@ -54,12 +54,12 @@ var zoom := 1.7
 func setup(model:Sim):
 	sim = model
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	effects = load("res://assets/projectiles.png")
-	atlas = load("res://assets/basic-units.png")
-	minerals = load("res://assets/resources.png")
-	solinite = load("res://assets/solinite.png")
-	shuttle_sprite = load("res://assets/shuttle.png")
-	selection = load("res://assets/selection.png")
+	effects = load("res://assets/textures/projectiles.png")
+	atlas = load("res://assets/textures/basic-units.png")
+	minerals = load("res://assets/textures/resources.png")
+	solinite = load("res://assets/textures/solinite.png")
+	shuttle_sprite = load("res://assets/textures/shuttle.png")
+	selection = load("res://assets/textures/selection.png")
 	glow = GradientTexture2D.new()
 	glow.width = 96
 	glow.height = 96
@@ -89,7 +89,7 @@ func make_grid():
 		var bank:=int(banks[i])
 		var special:=i==2
 		var source := TileSetAtlasSource.new()
-		source.texture = load(("res://assets/MAP%d.png" if special else "res://assets/TERRAIN%d.png")%bank)
+		source.texture = load(("res://assets/textures/MAP%d.png" if special else "res://assets/textures/TERRAIN%d.png")%bank)
 		source.texture_region_size = Vector2i(24,24)
 		source.use_texture_padding = false
 		rocks.tile_set.add_source(source,i+1)
@@ -146,7 +146,7 @@ func make_fog():
 	cover.texture=fog_texture
 	cover.material=ShaderMaterial.new()
 	cover.material.shader=preload("fog.gdshader")
-	cover.material.set_shader_parameter("atlas",preload("res://assets/fog.png"))
+	cover.material.set_shader_parameter("atlas",preload("res://assets/textures/fog.png"))
 	add_child(cover)
 	refresh_fog()
 

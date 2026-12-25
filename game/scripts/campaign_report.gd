@@ -2,8 +2,8 @@ extends RefCounted
 
 # CD 0x36C5E and 0x1A1D8. Keep the single commander row and the original
 # 120x90 chart. The 260x140 opening fits the inset of the HYPER briefing.
-const PANEL:=preload("res://assets/INTCAMP4.png")
-const CHART:=preload("res://assets/CAMPMAP.png")
+const PANEL:=preload("res://assets/textures/INTCAMP4.png")
+const CHART:=preload("res://assets/textures/CAMPMAP.png")
 const GREEN:=Color("69e5ae")
 const RED:=Color("ff856f")
 var previous:=0
@@ -13,7 +13,7 @@ var art:Texture2D
 func prepare(number:int,origin:int,completed:bool):
 	previous=origin
 	reward=completed
-	art=load("res://assets/HYPER%d.png"%number)
+	art=load("res://assets/textures/HYPER%d.png"%number)
 
 func draw_panel(menu,p:Vector2,sim,visited:Array):
 	# Remove the unused lieutenant line. All artwork is scaled uniformly by 2.

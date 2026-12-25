@@ -297,11 +297,11 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	for kind in Research.PANEL: research[kind]=Research.new(kind)
 	for branch:Research in research.values():
 		branch.next_slots=research[branch.next_university].slots
-	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/ship_stats.json"))
-	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/basic.json"))
+	ship_stats=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/ship_stats.json"))
+	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/basic.json"))
 	if sector_id:
-		data.merge(JSON.parse_string(FileAccess.get_file_as_string("res://assets/camp%d.json"%sector_id)),true)
-		briefing=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))[str(sector_id)]
+		data.merge(JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/camp%d.json"%sector_id)),true)
+		briefing=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/galaxy.json"))[str(sector_id)]
 		enemy_ai=load("res://scripts/enemy_ai.gd").new(data.enemy_plans)
 		find_gates()
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])

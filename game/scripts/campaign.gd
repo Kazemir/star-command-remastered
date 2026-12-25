@@ -34,7 +34,7 @@ func read():
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if not file: return
 	var state=file.get_var(false)
-	if state is Dictionary and state.get("version")==VERSION and state.has_all(["sector","entry","fields","seed","visited","completed","player"]) and FileAccess.file_exists("res://assets/camp%d.json"%state.sector):
+	if state is Dictionary and state.get("version")==VERSION and state.has_all(["sector","entry","fields","seed","visited","completed","player"]) and FileAccess.file_exists("res://assets/data/camp%d.json"%state.sector):
 		checkpoint=state
 		unreadable=false
 

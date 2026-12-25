@@ -1,20 +1,20 @@
 extends RefCounted
 
-const MAP:=preload("res://assets/CAMPMAP.png")
+const MAP:=preload("res://assets/textures/CAMPMAP.png")
 const LOCK:=Color("ff856f")
 const ROUTE:=Color("84cce6")
 const STEPS:={KEY_UP:-10,KEY_DOWN:10,KEY_LEFT:-1,KEY_RIGHT:1}
-var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))
+var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/galaxy.json"))
 var slot:=0
 var selected:=32
 var hovered:=-1
 var cells:Dictionary={}
-var preview:Texture2D=load("res://assets/HYPER32.png")
+var preview:Texture2D=load("res://assets/textures/HYPER32.png")
 
 func select(menu,id:int,feedback:=true):
 	if selected==id: return
 	selected=id
-	preview=load("res://assets/HYPER%d.png"%id)
+	preview=load("res://assets/textures/HYPER%d.png"%id)
 	if feedback: menu.app.button_sound()
 	menu.queue_redraw()
 

@@ -37,7 +37,7 @@ SECTORS = {
 }
 
 
-def prepare_galaxy(cd, out, copy, allowed, offsets):
+def prepare_galaxy(cd, output, copy, allowed, offsets):
     template = (cd / 'cd/STARCOM/DATA/GAMEA.TXT').read_text().splitlines()
     initial = list(map(int, template[1].split()))
     assert template[0].split() == ['2', '3']
@@ -77,7 +77,7 @@ def prepare_galaxy(cd, out, copy, allowed, offsets):
                                                  charge=field['parameters'][owner][5]))
         if number in offsets:
             level['sector_sprites'] = offsets[number]
-        (out / f'camp{number}.json').write_text(json.dumps(level, ensure_ascii=False, separators=(',',':')), encoding='utf-8')
+        output(f'camp{number}.json').write_text(json.dumps(level, ensure_ascii=False, separators=(',',':')), encoding='utf-8')
         edges = ((-10, rows[0], 6235), (10, rows[-1], 6240),
                  (-1, [r[0] for r in rows], 6230), (1, [r[-1] for r in rows], 6225))
         exits = {}
@@ -91,4 +91,4 @@ def prepare_galaxy(cd, out, copy, allowed, offsets):
         for dest in sector['exits']:
             if dest not in data or number not in data[dest]['exits']:
                 raise ValueError(f'Unpaired campaign gate {number} -> {dest}')
-    (out / 'galaxy.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+    output('galaxy.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')

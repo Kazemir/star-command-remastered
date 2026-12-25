@@ -13,13 +13,34 @@ from ship_info import descriptions
 ROOT = Path(__file__).resolve().parents[1]
 CD = ROOT / 'original'
 OUT = ROOT / 'game/assets'
-OUT.mkdir(exist_ok=True, parents=True)
+FOLDERS = {'.png': 'textures', '.wav': 'sounds', '.ogg': 'music', '.ogv': 'videos', '.json': 'data'}
+for folder in FOLDERS.values():
+    (OUT / folder).mkdir(exist_ok=True, parents=True)
+
+# Move the old flat cache once, keeping import settings and video UIDs.
+# Never overwrite an existing destination when upgrading a partial cache.
+for old in OUT.iterdir():
+    if not old.is_file():
+        continue
+    source = old.with_suffix('') if old.suffix in ('.import', '.uid') else old
+    if source.suffix in FOLDERS:
+        dest = OUT / FOLDERS[source.suffix] / old.name
+        if not dest.exists():
+            old.rename(dest)
+
+generated = set()
+
+def output(name):
+    relative = Path(FOLDERS[Path(name).suffix]) / name
+    generated.add(relative.as_posix())
+    return OUT / relative
+
 
 def read(path):
     return json.loads((CD / path).read_text(encoding="utf-8"))
 
 def copy(path, newname=None):
-    target = OUT / (newname or Path(path).name)
+    target = output(newname or Path(path).name)
     if not target.exists() or (CD / path).read_bytes() != target.read_bytes():
         shutil.copyfile(CD / path, target)
 
@@ -42,10 +63,10 @@ level = dict(terrain=terrain, blocked=[[x,y] for y,row in enumerate(terrain)
             resources=resources, hints=hints, sprites=read('ships/basic-units.json'))
 # Every row is in file order, including Engine before Tech.
 units = read('tables/units.json')
-(OUT / 'traits.json').write_text(json.dumps(descriptions(units),ensure_ascii=False,separators=(',',':')),encoding='utf8')
+output('traits.json').write_text(json.dumps(descriptions(units),ensure_ascii=False,separators=(',',':')),encoding='utf8')
 ships = [[level["stats"] for level in unit["levels"]] for unit in units]
 assert all(len(levels)==7 and all(len(row)==29 for row in levels) for levels in ships)
-(OUT / 'ship_stats.json').write_text(json.dumps(ships,separators=(',',':')),encoding='utf8')
+output('ship_stats.json').write_text(json.dumps(ships,separators=(',',':')),encoding='utf8')
 # PCX screens extracted from the CD. BACK has no baked-in menu buttons.
 for screen in ('BACK','CREDITS','INTCAMP4','CAMPLOSE','WIN2'):
     copy(f'screens/{screen}.png')
@@ -143,7 +164,7 @@ def write_atlas(name,pixels,palette):
     body = zlib.compress(b''.join(b'\0'+line for line in pixels))
     png = (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'PLTE',palette)
            +chunk(b'tRNS',b'\0')+chunk(b'IDAT',body)+chunk(b'IEND',b''))
-    (OUT/name).write_bytes(png)
+    output(name).write_bytes(png)
 
 def flagship_sheet():
     # CD 0x2C3DA: two columns per model, eight 23x46 halves per column.
@@ -328,7 +349,7 @@ def facility_sheet():
 
 pixels, offsets = campaign_sheet(CD/'cd/STARCOM/DATA')
 write_atlas('shipsc.png', pixels, (CD/'palette.rgb').read_bytes())
-prepare_galaxy(CD, OUT, copy, allowed, offsets)
+prepare_galaxy(CD, output, copy, allowed, offsets)
 flagship_sheet()
 facility_sheet()
 turret_sheet()
@@ -337,17 +358,17 @@ station_sheet()
 carrier_sheet()
 swivel_sheet()
 fleet_sheet()
-(OUT / 'basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+output('basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 combat_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
 assert len(missiles[115]) == 16
-(OUT/'blast.json').write_text(json.dumps(missiles[115]))
+output('blast.json').write_text(json.dumps(missiles[115]))
 for n in [60,66,22,34,46,15,1,2,3,4,9,11,13,14,23,24,25,26,27,28,5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,*range(69,112),114,115,116,117]:
     copy(f'audio/fx-{n:03}.wav')
 # 0x2BD7F and 0x3191E: keep each CD movie's frame rate and soundtrack.
 for name in ('LOGO','INTRO','TALK1','TALK2','TALK3','TALK4','TALK5','END'):
     movie = CD/'cd/STARCOM/MOVIES'/f'{name}.SMK'
-    video = OUT/('ending.ogv' if name=='END' else f'{name.lower()}.ogv')
+    video = output('ending.ogv' if name=='END' else f'{name.lower()}.ogv')
     if video.exists() and video.stat().st_mtime >= movie.stat().st_mtime:
         continue
     temp = video.with_suffix('.tmp.ogv')
@@ -355,8 +376,10 @@ for name in ('LOGO','INTRO','TALK1','TALK2','TALK3','TALK4','TALK5','END'):
                     '-c:v','libtheora','-pix_fmt','yuv420p','-q:v','10',
                     '-c:a','libvorbis','-q:a','5',str(temp)],check=True)
     temp.replace(video)
-music = OUT/'score.ogg'
+music = output('score.ogg')
 if not music.exists() or music.stat().st_mtime < (CD/'track02.wav').stat().st_mtime:
     subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-i',str(CD/'track02.wav'),
                     '-c:a','libvorbis','-q:a','4',str(music)],check=True)
+# The launcher checks exactly the outputs of this run, including dynamic banks.
+(OUT / '.asset-list').write_text('\n'.join(sorted(generated))+'\n', encoding='utf8')
 print(len(objects), 'objects,',len(resources),'resource markers,',len(hints),'hints')

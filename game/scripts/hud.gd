@@ -12,8 +12,8 @@ const TOP := 60
 const BASE := 166
 const COMMANDS := {"0":"Enter  Флагман","2":"X   Стоп","3":"F   Подсказки","4":"E   Следить"}
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
-const INDUSTRY=preload("res://assets/production.png")
-var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/traits.json"))
+const INDUSTRY=preload("res://assets/textures/production.png")
+var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/traits.json"))
 var app
 var sim: Sim
 var regular: Font

@@ -21,7 +21,7 @@ func advance(dt):
 func open(parent):
 	setup(parent)
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	effects=load("res://assets/projectiles.png")
+	effects=load("res://assets/textures/projectiles.png")
 	reset(1)
 
 func reset(size:int, mobile_enemy:=false, support:=false):

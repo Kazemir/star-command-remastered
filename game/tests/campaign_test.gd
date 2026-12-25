@@ -437,7 +437,7 @@ func _init():
 	var sim:=c.begin()
 	check(not c.write_failed and c.current==32 and sim.cell_at(sim.mother.pos)==Vector2i(8,95),"begin at HQ")
 	check(sim.mother.owner==0 and sim.stock[106]==10 and sim.stock[103]==1,"solo starting inventory")
-	var charts:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))
+	var charts:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/galaxy.json"))
 	var programs:=0
 	for id in charts:
 		var field:=Sim.new(int(id))

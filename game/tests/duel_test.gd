@@ -176,7 +176,7 @@ func test_charges():
 		check(fx.size==92 and fx.frame==1 and fx.row==fx.LARGE+(kind-66)*92,"station impact strip %d"%kind)
 		for i in 4: probe.advance_effects()
 		check(probe.flashes.is_empty(),"station impact ends after frame 4")
-	var texture:=load("res://assets/projectiles.png") as Texture2D
+	var texture:=load("res://assets/textures/projectiles.png") as Texture2D
 	var bounds:=Rect2(Vector2.ZERO,texture.get_size())
 	var fits:=true
 	for model in Duel.Combat.IMPACT:

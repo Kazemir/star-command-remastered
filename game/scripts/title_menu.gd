@@ -15,20 +15,20 @@ const LABELS:={
 }
 const SHORTCUTS:={"sound":"M","effects":"F9","music":"F10","speed":"F5","fullscreen":"F11"}
 const SPEEDS:=["Медленно","Обычно","Быстро"]
-const DEFEAT:=preload("res://assets/CAMPLOSE.png")
+const DEFEAT:=preload("res://assets/textures/CAMPLOSE.png")
 const Combat=preload("combat.gd")
 const DEFEAT_SOUNDS:=[Combat.SMALL_LOSS_SOUND,Combat.LOSS_SOUND,Combat.LARGE_LOSS_SOUND]
 var defeat_time:=0.0
 var defeat_index:=0
-const WINNER:=preload("res://assets/WIN2.png")
+const WINNER:=preload("res://assets/textures/WIN2.png")
 # CD 0x31C0D chooses one of five tips for the DOS credits screen.
 const SECRETS:=["F1 F1 F1 F10","F3 F2 F3 F10","F2 F3 F3 F10","F4 F1 F1 F10","F4 F4 F1 F10"]
 # CD 0x32CDC also accepts a sixth model, absent from the victory tips.
 const CODES:=SECRETS+["F3 F3 F4 F10"]
 var secret:=""
 var sequence:=PackedStringArray()
-const COVER:=preload("res://assets/BACK.png")
-const CREDITS:=preload("res://assets/CREDITS.png")
+const COVER:=preload("res://assets/textures/BACK.png")
+const CREDITS:=preload("res://assets/textures/CREDITS.png")
 var app
 var result
 var name_field:=LineEdit.new()

@@ -75,7 +75,7 @@ func _ready():
 	movie.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	movie.hide()
 	ui.add_child(cursor)
-	cursor.texture=preload("res://assets/cursors.png")
+	cursor.texture=preload("res://assets/textures/cursors.png")
 	cursor.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	cursor.hframes=5
 	cursor.vframes=3
@@ -89,7 +89,7 @@ func _ready():
 	update_camera()
 	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046","114","116"]:
 		var player:=AudioStreamPlayer.new()
-		player.stream=load("res://assets/fx-"+key+".wav")
+		player.stream=load("res://assets/sounds/fx-"+key+".wav")
 		player.volume_db=-13
 		add_child(player)
 		sounds.append(player)
@@ -100,13 +100,13 @@ func _ready():
 	for race in 4:
 		for variant in 10:
 			var fx:=69+race*11+variant
-			voices[fx]=load("res://assets/fx-%03d.wav"%fx)
+			voices[fx]=load("res://assets/sounds/fx-%03d.wav"%fx)
 	radio.volume_db=-9
 	add_child(radio)
 	sounds.append(radio)
 	sim.voice.connect(play_voice)
 	# CD 0x36AFE always goes back to track 02, including in campaign.
-	var track:AudioStreamOggVorbis=load("res://assets/score.ogg")
+	var track:AudioStreamOggVorbis=load("res://assets/music/score.ogg")
 	track.loop=true
 	score.stream=track
 	score.volume_db=-19
@@ -233,7 +233,7 @@ func talk_for_tick(ticks:int) -> String:
 func play_movie(id:String):
 	movie_id=id
 	show_menu("movie")
-	movie.stream=load("res://assets/%s.ogv"%id)
+	movie.stream=load("res://assets/videos/%s.ogv"%id)
 	movie.show()
 	movie.play()
 	if not movie.is_playing(): advance_movie()

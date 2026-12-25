@@ -6,10 +6,10 @@ const PURSUERS:=[0,2,3,4,5,7,9,10,11,14,15,18,20,21,22,24,25,26,27,29,31,32,EXPL
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
-const SPARKS:=preload("res://assets/sparks.png")
+const SPARKS:=preload("res://assets/textures/sparks.png")
 const LASER_COLORS:=[Color("33ffff"),Color("ff0066")] # palette 111 and 222
 const LASER_ORIGIN:=Vector2(0,-19)
-const CARRIERS:=preload("res://assets/carriers.png")
+const CARRIERS:=preload("res://assets/textures/carriers.png")
 const OMNI:=56
 const FIXED:={2:42,3:43,4:44,5:27,10:29,14:3,15:18,21:21,24:51,25:52,26:53,27:54,
 	32:23,36:32,38:34,43:38,DRIVER:17,52:24,66:46}
@@ -80,7 +80,7 @@ class Spark:
 	var variant:int
 
 class Transit:
-	const ATLAS:=preload("res://assets/transfers.png")
+	const ATLAS:=preload("res://assets/textures/transfers.png")
 	enum Strip { TELEPORTAL, SWITCHER, FOLD, DROID }
 	var first:Rect2
 	var second:Rect2
@@ -135,7 +135,7 @@ class Flash:
 	func sprite() -> Rect2:
 		return Rect2(frame*size,row,size,size)
 
-var blast:=PackedInt32Array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/blast.json")))
+var blast:=PackedInt32Array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/blast.json")))
 var repairs:Array[Shot]=[]
 var model_ref:WeakRef
 var sim:Sim:
