@@ -6,8 +6,14 @@ const Hud = preload("hud.gd")
 var test_view
 var sim := Sim.new()
 var basic:=sim
-var campaign:=preload("campaign.gd").new()
-var campaign_sim:Sim
+const Campaign=preload("campaign.gd")
+var profiles:Array[Campaign]=[]
+var active_slot:=0
+var campaign:Campaign:
+	get: return profiles[active_slot]
+var campaign_sim:Sim:
+	get: return campaign.live
+	set(value): campaign.live=value
 var movie:=VideoStreamPlayer.new()
 var movie_id:=""
 var basic_started:=false
@@ -110,10 +116,14 @@ func _ready():
 	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза")
 	hud.left=6
 	var testing:="--smoke-test" in OS.get_cmdline_user_args() and ResourceLoader.exists("res://tests/smoke.gd")
+	var base:="user://campaign.save"
 	if testing:
 		prefs.path=""
-		campaign.path=OS.get_temp_dir().path_join("scr-campaign-%d.save"%OS.get_process_id())
-	else: campaign.read()
+		base=OS.get_temp_dir().path_join("scr-campaign-%d.save"%OS.get_process_id())
+	for i in Campaign.SLOT_COUNT:
+		var profile:=Campaign.new(i,base)
+		if not testing: profile.read()
+		profiles.append(profile)
 	prefs.read()
 	var restarting:=get_tree().has_meta("restart_training")
 	if restarting: get_tree().remove_meta("restart_training")
@@ -182,12 +192,23 @@ func switch_field(model:Sim):
 		hud.hint_index=0
 		hud.toast("Ошибка записи сохранения" if campaign.write_failed else "Сектор %d   ·   ПКМ по радару — галактика"%sim.sector_id)
 
-func enter_campaign(fresh:=false):
-	if not fresh and campaign.checkpoint.has("victory"):
-		show_winner()
+func erase_campaign(slot:int) -> bool:
+	var running:=profiles[slot].live==sim
+	if not profiles[slot].erase(): return false
+	if running:
+		switch_field(basic)
+		started=basic_started
+		show_menu("campaign")
+	return true
+
+func enter_campaign(fresh:=false,slot:=active_slot,player_name:=""):
+	if profiles[slot].unreadable: return
+	if not fresh and profiles[slot].checkpoint.has("victory"):
+		show_winner(profiles[slot])
 		return
+	active_slot=slot
 	var load_field:bool=fresh or not campaign_sim or campaign_sim.finished
-	if fresh or campaign.checkpoint.is_empty(): campaign_sim=campaign.begin()
+	if fresh or campaign.checkpoint.is_empty(): campaign_sim=campaign.begin(player_name)
 	elif load_field: campaign_sim=campaign.restore()
 	if campaign_sim==sim: resume_match()
 	else: switch_field(campaign_sim)
@@ -234,7 +255,8 @@ func advance_movie(skip_intro:=false):
 	else:
 		show_menu()
 
-func show_winner():
+func show_winner(profile:=campaign):
+	menu.result=profile
 	menu.secret=menu.SECRETS.pick_random()
 	show_menu("winner")
 
@@ -491,6 +513,12 @@ func center_selected(held_key:=0):
 func _input(e:InputEvent):
 	if not is_node_ready(): return
 	if e is InputEventMouse: pointer=e.position
+	if menu.visible and menu.page=="new_campaign" and e is InputEventKey:
+		# Leave text, shortcuts and IME input to the name field.
+		if e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
+			get_viewport().set_input_as_handled()
+			menu.activate("cancel" if e.keycode==KEY_ESCAPE else "confirm")
+		return
 	var code:=0
 	if e is InputEventKey:
 		code=e.physical_keycode if e.physical_keycode else e.keycode

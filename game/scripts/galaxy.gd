@@ -5,6 +5,7 @@ const LOCK:=Color("ff856f")
 const ROUTE:=Color("84cce6")
 const STEPS:={KEY_UP:-10,KEY_DOWN:10,KEY_LEFT:-1,KEY_RIGHT:1}
 var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/galaxy.json"))
+var slot:=0
 var selected:=32
 var hovered:=-1
 var cells:Dictionary={}
@@ -17,14 +18,31 @@ func select(menu,id:int):
 	menu.app.button_sound()
 	menu.queue_redraw()
 
+func choose_slot(menu,index:int,remove:=false):
+	if menu.from_pause: return
+	slot=index
+	var profile=menu.app.profiles[slot]
+	select(menu,profile.current)
+	menu.queue_redraw()
+	if remove and (profile.unreadable or not profile.checkpoint.is_empty()):
+		menu.open("delete_campaign")
+
+func launch(menu):
+	var profile=menu.app.profiles[slot]
+	if profile.unreadable: menu.app.button_sound(false)
+	elif profile.checkpoint.is_empty(): menu.open("new_campaign")
+	else: menu.app.enter_campaign(false,slot)
+
 func handle(menu,e:InputEvent):
 	if e is InputEventKey and e.pressed and not e.echo:
 		hovered=-1
 		menu.current=""
 		if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
-			menu.app.enter_campaign()
+			launch(menu)
 			return
-		if e.keycode==KEY_ESCAPE:
+		if e.keycode>=KEY_1 and e.keycode<=KEY_4:
+			choose_slot(menu,e.keycode-KEY_1)
+		elif e.keycode==KEY_ESCAPE:
 			menu.back()
 		elif e.keycode in STEPS:
 			var dest:int=selected+STEPS[e.keycode]
@@ -43,21 +61,42 @@ func handle(menu,e:InputEvent):
 			break
 	menu.queue_redraw()
 	if not click: return
+	if menu.current.begins_with("slot"):
+		choose_slot(menu,int(menu.current.trim_prefix("slot")),e.ctrl_pressed or e.meta_pressed)
+		return
 	match menu.current:
 		"back": menu.back()
-		"launch": menu.app.enter_campaign()
+		"launch": launch(menu)
 		"fresh": menu.open("new_campaign")
 		_:
 			if hovered!=-1: select(menu,hovered)
 
 func render(menu,size:Vector2):
 	var p:=(size-Vector2(1344,630))*.5
-	var campaign=menu.app.campaign
+	var campaign=menu.app.profiles[slot]
 	var saved:bool=not campaign.checkpoint.is_empty()
-	var completed:Array=menu.app.campaign_sim.completed if menu.app.campaign_sim else campaign.checkpoint.get("completed",[])
+	var completed:Array=campaign.live.completed if campaign.live else campaign.checkpoint.get("completed",[])
 	var visited:Array=campaign.checkpoint.visited if saved else []
 	menu.label("КАМПАНИЯ",p+Vector2(0,-74),16,menu.GOLD,true)
 	menu.label("Карта галактики",p+Vector2(0,-29),36,menu.PALE,true)
+	if not menu.from_pause:
+		for i in menu.app.profiles.size():
+			var profile=menu.app.profiles[i]
+			var key:="slot%d"%i
+			var box:=Rect2(p+Vector2(342+200*i,-95),Vector2(190,64))
+			menu.buttons[key]=box
+			var hot:bool=menu.current==key
+			menu.draw_rect(box,Color("263344") if hot or slot==i else menu.INK)
+			menu.draw_rect(box,menu.GOLD if slot==i else (menu.PALE if hot else menu.LINE),false,2)
+			var subtitle:="Пусто"
+			if profile.unreadable: subtitle="Ошибка чтения"
+			elif not profile.checkpoint.is_empty():
+				subtitle="Победа" if profile.checkpoint.has("victory") else "Сектор %d"%profile.current
+			var name_text:String=profile.commander if not profile.checkpoint.is_empty() else "Новая кампания"
+			if profile.unreadable: name_text="Недоступно"
+			menu.label("%d   ·   %s"%[i+1,subtitle],box.position+Vector2(12,23),15,menu.GOLD if slot==i else menu.MUTED,true)
+			menu.label(name_text,box.position+Vector2(12,48),17,menu.PALE,false,166)
+		menu.label("1–4   Выбор слота      Ctrl или ⌘ + ЛКМ   Удалить",p+Vector2(342,-9),15,menu.MUTED)
 	menu.action_button("back",Rect2(p+Vector2(1152,-82),Vector2(192,48)),"Назад    Esc")
 	var area:=Rect2(p,Vector2(840,630))
 	menu.draw_texture_rect(MAP,area,false,Color(.8,.8,.85))
@@ -108,8 +147,9 @@ func render(menu,size:Vector2):
 	details(menu,p+Vector2(864,0),selected in completed)
 	menu.label("← ↑ ↓ →    Переходы       ЛКМ    Обзор сектора       Enter    Играть",p+Vector2(0,690),18,menu.MUTED)
 	var title:="Начать кампанию" if not saved else "Продолжить"
-	if campaign.checkpoint.has("victory"): title="Итоги"
-	elif menu.app.campaign_sim and menu.app.campaign_sim.finished: title="Повторить"
+	if campaign.unreadable: title="Ошибка чтения"
+	elif campaign.checkpoint.has("victory"): title="Итоги"
+	elif campaign.live and campaign.live.finished: title="Повторить"
 	if saved and not menu.from_pause:
 		menu.action_button("fresh",Rect2(p+Vector2(864,658),Vector2(158,52)),"Заново")
 	if menu.current=="": menu.current="launch"

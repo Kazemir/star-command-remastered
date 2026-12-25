@@ -2,7 +2,27 @@ extends RefCounted
 
 const Sim=preload("mission.gd")
 const VERSION:=1
-var path:="user://campaign.save"
+const SLOT_COUNT:=4
+const DEFAULT_NAME:="Командир"
+var path:String
+var live:Sim
+var unreadable:=false
+var commander:String:
+	get: return checkpoint.get("commander",DEFAULT_NAME)
+
+func _init(slot:=0,base:="user://campaign.save"):
+	assert(slot>=0 and slot<SLOT_COUNT)
+	# Keep the original file as slot one, without copying or renaming it.
+	path=base if slot==0 else base.get_basename()+"-%d.save"%(slot+1)
+
+func erase() -> bool:
+	if FileAccess.file_exists(path) and DirAccess.remove_absolute(path)!=OK: return false
+	checkpoint={}
+	live=null
+	unreadable=false
+	write_failed=false
+	return true
+
 var checkpoint:Dictionary={}
 var write_failed:=false
 var current:int:
@@ -10,11 +30,13 @@ var current:int:
 
 func read():
 	if not FileAccess.file_exists(path): return
+	unreadable=true
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if not file: return
 	var state=file.get_var(false)
 	if state is Dictionary and state.get("version")==VERSION and state.has_all(["sector","entry","fields","seed","visited","completed","player"]) and FileAccess.file_exists("res://assets/camp%d.json"%state.sector):
 		checkpoint=state
+		unreadable=false
 
 func save():
 	# Preserve the previous jump if the new checkpoint cannot be written.
@@ -28,8 +50,9 @@ func save():
 	file.close()
 	if error==OK: write_failed=DirAccess.rename_absolute(temp,path)!=OK
 
-func begin() -> Sim:
-	checkpoint={"version":VERSION,"sector":32,"seed":randi(),"entry":Vector2i(-1,-1),
+func begin(player_name:="") -> Sim:
+	var clean:=player_name.strip_edges().left(16)
+	checkpoint={"commander":clean if clean else DEFAULT_NAME,"version":VERSION,"sector":32,"seed":randi(),"entry":Vector2i(-1,-1),
 		"visited":[32],"completed":[],"fields":{},"player":{}}
 	var sim:=restore()
 	checkpoint.player=player_state(sim)

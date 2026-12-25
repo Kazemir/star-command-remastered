@@ -25,6 +25,9 @@ var sequence:=PackedStringArray()
 const COVER:=preload("res://assets/BACK.png")
 const CREDITS:=preload("res://assets/CREDITS.png")
 var app
+var result
+var name_field:=LineEdit.new()
+var slot_error:=""
 var report=preload("campaign_report.gd").new()
 var galaxy=preload("galaxy.gd").new()
 var page:="home"
@@ -47,16 +50,33 @@ func setup(parent):
 	cover.material=ShaderMaterial.new()
 	cover.material.shader=preload("title.gdshader")
 	add_child(cover)
+	name_field.hide()
+	name_field.max_length=16
+	name_field.placeholder_text="Командир"
+	name_field.add_theme_font_size_override("font_size",22)
+	name_field.mouse_default_cursor_shape=Control.CURSOR_ARROW
+	add_child(name_field)
 	get_viewport().size_changed.connect(queue_redraw)
 
 func open(which:String,selection:=""):
+	var previous:=page
 	page=which
+	slot_error=""
+	name_field.visible=page=="new_campaign"
+	if name_field.visible:
+		var profile=app.profiles[galaxy.slot]
+		name_field.text="" if profile.checkpoint.is_empty() else profile.commander
+		name_field.grab_focus()
+		name_field.select_all()
 	sequence.clear()
 	current=selection if selection else items()[0]
+	if name_field.visible: current="confirm"
 	if page=="home" and not selection and app.started and not app.sim.finished and not app.sim.sector_id: current="play"
 	if page=="campaign":
 		galaxy.hovered=-1
-		galaxy.select(self,app.campaign.current)
+		if previous not in ["new_campaign","delete_campaign"] or from_pause:
+			galaxy.slot=app.active_slot
+		galaxy.select(self,app.profiles[galaxy.slot].current)
 	drag=""
 	buttons.clear()
 	tracks.clear()
@@ -68,7 +88,7 @@ func items() -> Array:
 		"settings": return OPTIONS
 		"report","movie","winner": return ["continue"]
 		"credits": return ["back"]
-		"exit","restart","new_campaign": return ["cancel","confirm"]
+		"exit","restart","new_campaign","delete_campaign": return ["cancel","confirm"]
 	return HOME
 
 func label(s:String,p:Vector2,sz:int,col:Color,heavy:=false,width:=-1.0,align:=HORIZONTAL_ALIGNMENT_LEFT):
@@ -164,14 +184,14 @@ func winner(size:Vector2):
 	var p:=((size-Vector2(640,480)*k)*.5-Vector2(0,35)).round()
 	draw_rect(Rect2(Vector2.ZERO,size),Color.BLACK)
 	draw_texture_rect(WINNER,Rect2(p,Vector2(640,480)*k),false)
-	var stats:PackedInt32Array=app.campaign.checkpoint.victory
-	centered("КОМАНДИР",Rect2(p+Vector2(86,231)*k,Vector2(112,14)*k),roundi(10*k),PALE)
+	var stats:PackedInt32Array=result.checkpoint.victory
+	centered(result.commander,Rect2(p+Vector2(86,231)*k,Vector2(112,14)*k),roundi(10*k),PALE)
 	for i in 5:
 		var value:="%03d"%stats[i]
 		var x:float=[260,336,412,487,562][i]
 		centered(value,Rect2(p+Vector2(x-16,231)*k,Vector2(32,14)*k),roundi(minf(10,48.0/value.length())*k),PALE)
 	centered("Секретный флагман   ·   Экран авторов   ·   "+secret,Rect2(p+Vector2(0,389)*k,Vector2(640,29)*k),roundi(11*k),GOLD)
-	var hint:="Кампания завершена" if not app.campaign.write_failed else "Не удалось сохранить результат"
+	var hint:="Кампания завершена" if not result.write_failed else "Не удалось сохранить результат"
 	label(hint,Vector2(p.x,size.y-32),20,PALE,true)
 	action_button("continue",Rect2(p.x+640*k-300,size.y-60,300,46),"В главное меню    Enter")
 
@@ -202,7 +222,9 @@ func _draw():
 		home(size)
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),Color("03070dbf"))
-	if page=="settings":
+	if page in ["new_campaign","delete_campaign"]:
+		slot_dialog(size)
+	elif page=="settings":
 		settings(size)
 	elif page=="credits":
 		var dim:=Vector2(640,480)*minf((size.y-124)/480,(size.x-60)/640)
@@ -215,13 +237,34 @@ func _draw():
 		var box:=Rect2(size*.5-Vector2(272,120),Vector2(544,240))
 		draw_rect(box,INK)
 		draw_rect(box,LINE,false,1)
-		var fresh:=page=="new_campaign"
-		var restart:=page=="restart" or fresh
+		var restart:=page=="restart"
 		label("Начать заново?" if restart else "Выйти из игры?",box.position+Vector2(32,61),30,PALE,true)
-		label("Сохранение кампании будет заменено." if fresh else "Текущая партия будет потеряна.",box.position+Vector2(32,107),19,MUTED)
+		label("Текущая партия будет потеряна.",box.position+Vector2(32,107),19,MUTED)
 		for i in 2:
 			var key:=["cancel","confirm"][i] as String
 			action_button(key,Rect2(box.position+Vector2(32+i*248,154),Vector2(232,52)),"Начать заново" if i and restart else LABELS[key])
+
+func slot_dialog(size:Vector2):
+	var p:=(size-Vector2(608,298))*.5
+	var profile=app.profiles[galaxy.slot]
+	var deleting:=page=="delete_campaign"
+	var replacing:bool=not profile.checkpoint.is_empty()
+	var title:="Удалить кампанию?" if deleting else "Имя командира"
+	draw_rect(Rect2(p,Vector2(608,298)),INK)
+	draw_rect(Rect2(p,Vector2(608,298)),LINE,false)
+	label(title,p+Vector2(32,58),30,PALE,true)
+	var summary:="Слот %d"%(galaxy.slot+1)
+	if replacing: summary+="   ·   %s   ·   Сектор %d"%[profile.commander,profile.current]
+	label(summary,p+Vector2(32,100),19,GOLD)
+	if deleting:
+		label(slot_error if slot_error else "Весь прогресс в этом слоте будет удалён.",p+Vector2(32,163),19,PALE)
+	else:
+		name_field.position=p+Vector2(32,119)
+		name_field.size=Vector2(544,48)
+		label("Прежнее сохранение будет заменено." if replacing else "Автосохранение при переходе между секторами.",p+Vector2(32,195),17,MUTED)
+	action_button("cancel",Rect2(p+Vector2(32,220),Vector2(260,50)),"Отмена    Esc")
+	var accept:="Заменить" if replacing else "Начать"
+	action_button("confirm",Rect2(p+Vector2(316,220),Vector2(260,50)),"Удалить" if deleting else accept+"    Enter")
 
 func back():
 	if drag:
@@ -232,7 +275,7 @@ func back():
 		app.show_menu()
 	elif page=="report":
 		app.leave_report()
-	elif page=="new_campaign":
+	elif page in ["new_campaign","delete_campaign"]:
 		open("campaign")
 	elif from_pause:
 		app.show_training()
@@ -256,7 +299,17 @@ func activate(key:String):
 			if app.started and not app.sim.finished: open("exit")
 			else: app.quit_game()
 		"confirm":
-			if page=="new_campaign": app.enter_campaign(true)
+			if page=="new_campaign":
+				var player_name:=name_field.text
+				name_field.hide()
+				app.enter_campaign(true,galaxy.slot,player_name)
+			elif page=="delete_campaign":
+				if app.erase_campaign(galaxy.slot): open("campaign")
+				else:
+					slot_error="Не удалось удалить файл"
+					queue_redraw()
+					app.button_sound(false)
+					return
 			elif page=="restart": app.restart()
 			else: app.quit_game()
 		"reset": app.reset_preferences()
@@ -309,7 +362,7 @@ func handle(e:InputEvent):
 				current=list[posmod(list.find(current)+step,list.size())]
 			KEY_LEFT,KEY_RIGHT:
 				if current in OPTIONS.slice(0,7): change(current,1 if e.keycode==KEY_RIGHT else -1)
-				elif page in ["exit","restart","new_campaign"] or current in ["reset","back"] and page=="settings":
+				elif page in ["exit","restart","new_campaign","delete_campaign"] or current in ["reset","back"] and page=="settings":
 					current=list[-2] if e.keycode==KEY_LEFT else list[-1]
 			KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: activate(current)
 		queue_redraw()

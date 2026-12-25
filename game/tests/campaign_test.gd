@@ -402,7 +402,24 @@ func test_enemy_harvest():
 	for tick in 150: sim.mine()
 	check(sim.stock==before and sim.resources.is_empty() and sim.shuttles.is_empty() and flagship.shuttles.is_empty(),"enemy wins the short flight without a duplicate pickup")
 
+func test_slots():
+	var base:=OS.get_temp_dir().path_join("scr-slots-%d.save"%OS.get_process_id())
+	for i in Campaign.SLOT_COUNT:
+		var profile:=Campaign.new(i,base)
+		profile.begin("Пилот %d"%i)
+		if i==0:
+			check(profile.path==base,"slot one keeps existing path")
+			profile.checkpoint.erase("commander")
+		profile.checkpoint.player.stock[103]=10+i
+		profile.save()
+	for i in Campaign.SLOT_COUNT:
+		var loaded:=Campaign.new(i,base)
+		loaded.read()
+		check(loaded.commander==("Пилот %d"%i if i else "Командир") and loaded.restore().stock[103]==10+i,"slot %d reloads independently"%i)
+		check(loaded.erase() and not FileAccess.file_exists(loaded.path),"erase only slot %d"%i)
+
 func _init():
+	test_slots()
 	test_enemy_harvest()
 	test_defence()
 	test_campaign_specialists()
