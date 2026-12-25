@@ -86,12 +86,16 @@ func reload_game() -> bool:
 
 func live_start():
 	start()
-	# Crack the eastern solinite deposit with the starting scouts.
+	# Train at headquarters and protect the miners with the starting garrison.
+	if not fly(Vector2i(18,98),sim.mother): return
+	sim.tick(2050*Sim.STEP_DT)
 	if not fly(Vector2i(40,90),sim.mother): return
 	sim.selected.assign(sim.explorers)
 	if not check(sim.order(sim.nav.get_point_position(Vector2i(31,87))),"attack solinite"): return
 	if not fly(Vector2i(35,86),sim.mother): return
-	sim.tick(900*Sim.STEP_DT)
+	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind in [37,42]))
+	if not check(sim.order(sim.nav.get_point_position(Vector2i(39,81))),"cover solinite harvest"): return
+	sim.tick(3000*Sim.STEP_DT)
 	if not check(sim.packs>0,"solinite deposit broken"): return
 	if not fly(Vector2i(40,75),sim.mother): return
 	if not travel(42) or not reload_game() or not travel(43): return
@@ -100,17 +104,24 @@ func live_start():
 	if not fly(Vector2i(30,65),sim.mother) or not build(48,Vector2i(25,65)): return
 	for cell in [Vector2i(34,65),Vector2i(33,62),Vector2i(32,68),Vector2i(35,68)]:
 		if not build(57,cell): return
-	if not build(49) or not build(49): return
-	sim.selected.assign(sim.explorers)
-	if not check(sim.selected.size()==2 and sim.order(sim.nav.get_point_position(Vector2i(34,60))),"deploy scouts"): return
 	var kills:=sim.campaign_stats[1]
 	if not fly(Vector2i(46,60),sim.mother) or not fly(Vector2i(26,61),sim.mother): return
 	sim.tick(2000*Sim.STEP_DT)
 	if not check(sim.campaign_stats[1]>kills,"destroy pursuing droids"): return
-	for dest in [44,45,35]:
+	# Approach 35 from the west, bypassing the batteries at its southern entrance.
+	if not fly(Vector2i(58,48),sim.mother) or not fly(Vector2i(90,33),sim.mother): return
+	for dest in [44,34,35]:
 		if not travel(dest): return
 	if not reload_game(): return
-	print("Live opening reached 35 with shields ",sim.mother.hp[0])
+
+	if not build(48,Vector2i(7,45)) or not fly(Vector2i(15,33),sim.mother): return
+	for cell in [Vector2i(17,38),Vector2i(19,38),Vector2i(16,36)]:
+		if not build(57,cell): return
+	sim.tick(1200*Sim.STEP_DT)
+	for cell in [Vector2i(64,18),Vector2i(90,32),Vector2i(115,48)]:
+		if not fly(cell,sim.mother): return
+	if not travel(36) or not reload_game(): return
+	print("Live opening reached 36 with shields ",sim.mother.hp[0])
 
 func main_route():
 	start()
