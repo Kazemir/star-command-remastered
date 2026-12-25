@@ -46,7 +46,6 @@ func start():
 	running=true
 
 func halt():
-	for u in sim.selected: battle.forget(u)
 	sim.halt()
 
 func attack():

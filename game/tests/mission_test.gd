@@ -28,6 +28,23 @@ func run_for(seconds:float):
 				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
 				if station.mobile and station!=ship and ship.bounds.intersects(station.bounds): clipped=true
 
+func test_halt_ownership():
+	var sim:=Mission.new()
+	var friend:=sim.explorers[0]
+	var enemy:=sim.spawn(9,3,Vector2(100,100),"ComDroid")
+	for ship in [friend,enemy]:
+		ship.course.append(ship.pos+Vector2(24,0))
+		ship.moving=true
+		sim.battle.focus(ship,friend if ship==enemy else enemy)
+	sim.battle.cooling[enemy]=true
+	sim.select_unit(enemy)
+	sim.halt()
+	check(sim.selected==[enemy] and enemy.moving and sim.battle.cooling.has(enemy),"inspect enemy without stopping or resetting fire")
+	sim.selected.append(friend)
+	sim.halt()
+	check(sim.battle.pursuit.get(enemy)==friend and enemy.course.size()==1 and enemy.moving,"halt leaves hostile pursuit intact")
+	check(not sim.battle.pursuit.has(friend) and friend.course.is_empty() and not friend.moving,"halt friendly ship in mixed selection")
+
 func test_group():
 	var original=m
 	m=Mission.new()
@@ -1657,6 +1674,7 @@ func _initialize():
 	test_radio()
 	test_paths()
 	test_navigation_cd()
+	test_halt_ownership()
 	test_group()
 	test_harvest()
 	test_shuttle_rules()

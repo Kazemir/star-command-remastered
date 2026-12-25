@@ -628,7 +628,9 @@ func group(scouts:bool):
 	respond_to_player(Reply.SELECT)
 
 func halt():
+	# CD 0x30167 checks ownership before issuing order 7.
 	for u in selected:
+		if u.owner!=0: continue
 		if battle: battle.forget(u)
 		u.course.clear()
 		u.moving=false
