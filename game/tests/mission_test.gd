@@ -267,6 +267,40 @@ func test_hull_masks():
 					if grid.is_point_solid(cell)!=obstacle.intersects(hull): valid=false
 	check(valid,"navigation mask matches hull overlap including flush edges")
 
+func test_traffic():
+	var sim:=Mission.new()
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	var movement:=sim.movement
+	movement.rebuild_paths()
+	var a:=sim.spawn(33,0,Vector2(72,480),"")
+	var b:=sim.spawn(33,0,Vector2(144,480),"")
+	var first:=sim.spawn(33,0,Vector2(311,480),"")
+	var second:=sim.spawn(33,0,Vector2(239,480),"")
+	for i in movement.INDEX_THRESHOLD:
+		sim.spawn(33,0,Vector2(503+i*48,960),"")
+	movement.begin_step()
+	check(movement.step_blocker(b,first.pos)==first,"bucket traversal respects fleet order")
+	movement.end_step()
+	a.course.append(a.pos+Vector2(24,0))
+	b.course.append(b.pos-Vector2(24,0))
+	b.convoy=true
+	sim.step_units()
+	check(a.moving and not b.moving and b.waiting==1,"same tick sees newly reserved crossing")
+	check(movement.reservations.is_empty() and movement.buckets.is_empty(),"discard spatial index before combat")
+	var cell:=Vector2i(11,20)
+	var rock:=cell+Vector2i.UP
+	sim.nav.set_point_solid(rock)
+	first.pos=sim.nav.get_point_position(cell)+Vector2(24,0)
+	second.pos=first.pos-Vector2(48,0)
+	first.course.append(first.pos+Vector2(96,0))
+	movement.begin_step()
+	movement.detour_path(first)
+	movement.move_ship(first,2)
+	check(first.moving and sim.nav.is_point_solid(cell),"departing ship leaves neighbour's overlapping mask")
+	movement.end_step()
+	check(not sim.nav.is_point_solid(cell) and sim.nav.is_point_solid(rock),"detour cleanup preserves static terrain")
+
 func test_paths():
 	var sim:=Mission.new()
 	var origin:=Vector2i(20,14)
@@ -1750,6 +1784,7 @@ func test_solinite():
 func _initialize():
 	test_components()
 	test_hull_masks()
+	test_traffic()
 	test_fog()
 	test_demolition()
 	test_destruction()

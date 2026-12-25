@@ -49,13 +49,17 @@ func pursuit_grid(size:Vector2) -> AStarGrid2D:
 
 # Enumerate only overlapping cells. Flush edges are legal, including
 # the initial position of the mothership against the Terran base.
-func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
+static func footprint(grid:AStarGrid2D,size:Vector2,rect:Rect2) -> Rect2i:
 	var lo:=Vector2i(((rect.position-size/2-grid.offset)/Sim.CELL).floor())+Vector2i.ONE
 	var hi:=Vector2i(((rect.end+size/2-grid.offset)/Sim.CELL).ceil())
-	for c_y in range(lo.y,hi.y):
-		for c_x in range(lo.x,hi.x):
+	return Rect2i(lo,hi-lo).intersection(grid.region)
+
+func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
+	var area:=footprint(grid,size,rect)
+	for c_y in range(area.position.y,area.end.y):
+		for c_x in range(area.position.x,area.end.x):
 			var c:=Vector2i(c_x,c_y)
-			if grid.is_in_boundsv(c) and not grid.is_point_solid(c):
+			if not grid.is_point_solid(c):
 				grid.set_point_solid(c)
 				if marked!=null: marked.append(c)
 
@@ -238,22 +242,55 @@ func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> Pack
 	for cell in marked: grid.set_point_solid(cell,false)
 	return path
 
+# Only standard hull detours touch nav during step_units. Alternate hulls
+# and pursuit use separate grids. Count overlaps so removing the caller
+# cannot clear terrain or a neighbour's cells.
+var parked:Dictionary[Vector2i,int]={}
+var overlay_active:=false
+
+func mark_parked(bounds:Rect2,delta:int):
+	var area:=footprint(nav,Sim.SHIP,bounds)
+	for y in range(area.position.y,area.end.y):
+		for x in range(area.position.x,area.end.x):
+			var cell:=Vector2i(x,y)
+			var count:int=parked.get(cell,0)
+			if not count:
+				if delta<0 or nav.is_point_solid(cell): continue
+				nav.set_point_solid(cell)
+			if count+delta==0:
+				parked.erase(cell)
+				nav.set_point_solid(cell,false)
+			else:
+				parked[cell]=count+delta
+
+func clear_overlay():
+	if not overlay_active: return
+	for cell in parked: nav.set_point_solid(cell,false)
+	parked.clear()
+	overlay_active=false
+
+func detour_path(u:Sim.Unit) -> PackedVector2Array:
+	if not overlay_active:
+		for other in sim.units:
+			if other.kind<44 and not other.moving: mark_parked(other.bounds,1)
+		overlay_active=true
+	var start:=sim.cell_at(u.pos)
+	var goal:=sim.cell_at(u.course[-1])
+	if u.kind<44: mark_parked(u.bounds,-1)
+	var path:=PackedVector2Array()
+	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
+		path=grid_route(nav,start,goal)
+	if u.kind<44: mark_parked(u.bounds,1)
+	if not stepping: clear_overlay()
+	return path
+
 func detour(u:Sim.Unit, blocker:Sim.Unit):
 	if u.frame.size!=Sim.SHIP:
 		# A partial detour can stop across another group member's destination.
 		var alternate:=hull_path(u,u.course[-1],[],false)
 		if not alternate.is_empty(): u.course=alternate
 		return
-	# Overlay live hulls for this one search. Never clear a terrain or
-	# station cell, or change the cached connectivity of the static map.
-	var start:=sim.cell_at(u.pos)
-	var goal:=sim.cell_at(u.course[-1])
-	var marked:Array[Vector2i]=[]
-	for other in sim.units:
-		if other!=u and other.kind<44 and not other.moving: mask_hull(nav,Sim.SHIP,other.bounds,marked)
-	var path:=PackedVector2Array()
-	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
-		path=grid_route(nav,start,goal)
+	var path:=detour_path(u)
 	var yield_path:=PackedVector2Array()
 	if path.is_empty() and blocker.owner==u.owner and blocker.mobile and blocker!=sim.mother and blocker.frame.size==Sim.SHIP and blocker.course.is_empty():
 		# A parked scout may seal the entire channel. Give it a reachable
@@ -262,6 +299,9 @@ func detour(u:Sim.Unit, blocker:Sim.Unit):
 		for v in sim.explorers:
 			if v!=blocker and v!=u and v.course.is_empty() and v.pos.distance_to(blocker.pos)<130:
 				candidates.append(v)
+		# Yield searches use swept reservations instead of parked hulls.
+		clear_overlay()
+		var marked:Array[Vector2i]=[]
 		for scout in candidates:
 			for c in marked: nav.set_point_solid(c,false)
 			marked.clear()
@@ -271,7 +311,7 @@ func detour(u:Sim.Unit, blocker:Sim.Unit):
 			if yield_path.size()>1:
 				blocker=scout
 				break
-	for c in marked: nav.set_point_solid(c,false)
+		for c in marked: nav.set_point_solid(c,false)
 	if path.size()>1:
 		if u.pos.is_equal_approx(path[0]): path.remove_at(0)
 		u.course=path
@@ -306,11 +346,56 @@ func side_path(scout:Sim.Unit,leader:Sim.Unit) -> PackedVector2Array:
 		if not best.is_empty(): break
 	return best
 
+# Build the index only on the first collision query of a busy tick.
+# Slots are stable until combat starts. An old bucket entry cannot cause
+# a false hit because we always test the current swept rectangle.
+const BUCKET:=96.0
+const INDEX_THRESHOLD:=32
+var stepping:=false
+var buckets:Dictionary[Vector2i,Array]={}
+var reservations:Array[Rect2]=[]
+
+func begin_step():
+	stepping=true
+
+func end_step():
+	stepping=false
+	clear_overlay()
+	buckets.clear()
+	reservations.clear()
+
+func index_ship(slot:int,box:Rect2):
+	if reservations[slot]==box: return
+	reservations[slot]=box
+	var lo:=Vector2i((box.position/BUCKET).floor())
+	var hi:=Vector2i((box.end/BUCKET).floor())
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			var key:=Vector2i(x,y)
+			if not buckets.has(key): buckets[key]=[]
+			buckets[key].append(slot)
+
 func step_blocker(u:Sim.Unit,point:Vector2) -> Sim.Unit:
 	var sweep:=u.bounds.merge(Rect2(point-u.frame.size/2,u.frame.size))
-	for other in sim.units:
-		if other!=u and other.kind<44 and sweep.intersects(other.reserved): return other
-	return null
+	var fleet:=sim.units
+	if not stepping or fleet.size()<INDEX_THRESHOLD:
+		for other in fleet:
+			if other!=u and other.kind<44 and sweep.intersects(other.reserved): return other
+		return null
+	if reservations.is_empty():
+		reservations.resize(fleet.size())
+		for i in fleet.size():
+			if fleet[i].kind<44: index_ship(i,fleet[i].reserved)
+	var lo:=Vector2i((sweep.position/BUCKET).floor())
+	var hi:=Vector2i((sweep.end/BUCKET).floor())
+	var first:=fleet.size()
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			var key:=Vector2i(x,y)
+			if not buckets.has(key): continue
+			for i:int in buckets[key]:
+				if i<first and fleet[i]!=u and sweep.intersects(reservations[i]): first=i
+	return fleet[first] if first<fleet.size() else null
 
 func sidestep(u:Sim.Unit) -> bool:
 	# CD 0xB332 and 0xBEBB try straight, clockwise, counterclockwise.
@@ -333,8 +418,18 @@ func sidestep(u:Sim.Unit) -> bool:
 		return true
 	return false
 
-func move_ship(u:Sim.Unit):
+func move_ship(u:Sim.Unit,slot:=-1):
 	if u.course.is_empty(): return
+	var moving:=u.moving
+	var previous:=u.bounds
+	advance_ship(u)
+	if u.kind>=44: return
+	if slot>=0 and not reservations.is_empty(): index_ship(slot,u.reserved)
+	if overlay_active:
+		if not moving and (u.moving or previous!=u.bounds): mark_parked(previous,-1)
+		if not u.moving and (moving or previous!=u.bounds): mark_parked(u.bounds,1)
+
+func advance_ship(u:Sim.Unit):
 	if not u.moving:
 		var other:=step_blocker(u,u.course[0])
 		if other and (u.convoy or not sidestep(u)):

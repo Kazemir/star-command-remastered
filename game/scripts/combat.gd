@@ -232,7 +232,12 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	var best:Sim.Unit
 	var chase:Sim.Unit
 	var distance:=INF
+	# Explicit targets were handled above. Repair and unarmed Switchers
+	# can choose allies, ordinary weapons only scan the opposing side.
+	var offensive:=u.kind not in Sim.REPAIRS and (u.kind!=35 or armed_switcher(u))
+	var player:=u.owner==0
 	for v in sim.units:
+		if offensive and player==(v.owner==0): continue
 		# CD 0x1CADD: solinite needs an explicit target, never a scan.
 		if v.kind==Sim.PACK or (v.kind==57 and v.owner==u.owner) or not can_target(u,v): continue
 		if in_range(u,v):

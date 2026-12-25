@@ -545,7 +545,9 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		battle.droid_blast(victim.pos)
 
 func step_units():
-	for u in units:
+	movement.begin_step()
+	for i in units.size():
+		var u:=units[i]
 		u.turned=false
 		if u.kind==PACK:
 			# 0x8816..0x8847: two increments, then reset (15 goes to 0).
@@ -561,7 +563,8 @@ func step_units():
 		if u.kind in STATION_FRAMES:
 			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]
 		if u!=mother and u.readiness<State.READY: u.recharge(rng.randi())
-		if u.navigating: movement.move_ship(u)
+		if u.navigating: movement.move_ship(u,i)
+	movement.end_step()
 
 func tick(dt:float):
 	if campaign_won or (finished and not battle.destruction.active()): return
