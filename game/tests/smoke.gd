@@ -657,6 +657,23 @@ func run(scene):
 	await step(0)
 	check(m.explorers.size()==5 and m.selected==[m.last_built],"order and select latest ship")
 	await snap("factory")
+	for code in [KEY_L,KEY_SPACE,KEY_ENTER]:
+		var subject=m.mother if code==KEY_ENTER else m.last_built
+		var origin:Vector2=subject.pos
+		var press:=InputEventKey.new()
+		press.keycode=code
+		press.pressed=true
+		get_viewport().push_input(press,true)
+		subject.pos=Vector2(1200,900)
+		await step(0)
+		check(app.focus==subject.pos,"camera follows held key %d"%code)
+		press.pressed=false
+		get_viewport().push_input(press,true)
+		subject.pos=origin
+		await step(0)
+		check(app.focus==Vector2(1200,900) and not app.follow,"camera stops on release %d"%code)
+	# Restore the selected ship for the next panel check.
+	key(KEY_L)
 	var station=m.find_type(53)
 	app.follow=null
 	app.focus=station.pos

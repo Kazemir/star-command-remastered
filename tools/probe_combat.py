@@ -1791,3 +1791,24 @@ put(ship+0x16c,99)
 run(0xb6b1,0xb749,esi=ship,edi=world)
 assert get(ship+0x3c)==20 and get(ship+4)==target
 print("CD attack: order 10 advances at 48..168 px, refreshes after two cells, retains target on blockage")
+
+# The DOS input loop clears its short-press latches at 0x2CDA0.
+# Hold each key across a move, then release it and check the skip branch.
+put(0xce8b8,0)
+put(0x1bcea,ship)
+put(0x13db4,ship)
+put(0x1bd8a,ship)
+put(ship+0x10,0)
+for key,start,center,skip in [(0x1c,0x310de,0x31120,0x31195),
+                              (0x39,0x31195,0x311ce,0x3121b),
+                              (0x26,0x314b7,0x314f3,0x31581)]:
+    cpu.ctl_remove_cache(start,skip+1)
+    for xcell,held in [(40,1),(41,1),(42,0)]:
+        put(ship+0x2c,xcell,30)
+        cpu.mem_write(0x4454+key,bytes([held]))
+        cpu.mem_write(0xd8a60+key,bytes(1))
+        run(start,center if held else skip)
+        if held:
+            assert cpu.reg_read(x.UC_X86_REG_EDX)==xcell-9
+            assert cpu.reg_read(x.UC_X86_REG_EBX)==23
+print("CD camera: Enter, Space and L center on held ticks only")

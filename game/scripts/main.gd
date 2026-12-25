@@ -40,6 +40,7 @@ var radio:=AudioStreamPlayer.new()
 var voices:Dictionary[int,AudioStream]={}
 var score := AudioStreamPlayer.new()
 var follow: Sim.Unit
+var follow_key:=0
 var faction:=3
 var placing:=-1
 
@@ -77,6 +78,7 @@ func _ready():
 	pointer=get_viewport().get_mouse_position()
 	Input.mouse_mode=Input.MOUSE_MODE_HIDDEN
 	movie.finished.connect(advance_movie)
+	get_window().focus_exited.connect(release_camera)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
 	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046","114","116"]:
@@ -474,8 +476,14 @@ func control_group(slot:int,save:bool,add:bool):
 	else:
 		hud.toast("Выбери корабли и нажми Ctrl или ⌘ + %d"%(slot+1))
 
-func center_selected():
+func release_camera():
+	if follow_key:
+		follow=null
+		follow_key=0
+
+func center_selected(held_key:=0):
 	if not sim.selected.is_empty():
+		follow_key=held_key
 		follow=sim.selected[0]
 		focus=follow.pos
 		update_camera()
@@ -484,8 +492,10 @@ func _input(e:InputEvent):
 	if not is_node_ready(): return
 	if e is InputEventMouse: pointer=e.position
 	var code:=0
-	if e is InputEventKey and e.pressed and not e.echo:
+	if e is InputEventKey:
 		code=e.physical_keycode if e.physical_keycode else e.keycode
+		if not e.pressed and code==follow_key: release_camera()
+	if e is InputEventKey and e.pressed and not e.echo:
 		if menu.visible and menu.page=="credits" and code>=KEY_F1 and code<=KEY_F10:
 			menu.credits_key(code)
 			return
@@ -524,15 +534,15 @@ func _input(e:InputEvent):
 			KEY_X,KEY_H: button("2")
 			KEY_ENTER:
 				button("0")
-				center_selected()
+				center_selected(code)
 			KEY_L:
 				if sim.last_built in sim.units and sim.last_built.owner==0:
 					placing=-1
 					sim.select_unit(sim.last_built)
-					center_selected()
+					center_selected(code)
 			KEY_F: button("3")
 			KEY_E: button("4")
-			KEY_SPACE: center_selected()
+			KEY_SPACE: center_selected(code)
 			KEY_EQUAL,KEY_KP_ADD: change_zoom(1.2)
 			KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
 	if paused or complete:
