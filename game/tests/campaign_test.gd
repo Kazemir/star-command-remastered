@@ -483,7 +483,10 @@ func _init():
 	sim.tick(5)
 	check(sim.jump_to==31,"movement triggers jump")
 	if sim.jump_to:
+		sim.selected.assign([sim.explorers[0],sim.mother])
+		sim.save_group(3)
 		var next:=c.jump(sim)
+		check(not next.recall_group(3),"new sector has independent groups")
 		check(next.cell_at(next.mother.pos)==Vector2i(155,37),"arrival retains row")
 		check(next.stock[103]==sim.stock[103] and next.mother.hp[1]==sim.mother.hp[1] and next.terran.waves==sim.terran.waves,"carry player state")
 		next.stock[103]=0
@@ -503,6 +506,9 @@ func _init():
 		next.mother.pos=next.nav.get_point_position(Vector2i(158,37))
 		next.check_gates()
 		var back:=loaded.jump(next)
+		check(back.recall_group(3) and back.selected==[back.explorers[0],back.mother],"restore sector group after disk reload and return")
+		loaded.checkpoint.fields[32].erase("groups")
+		check(not loaded.restore().recall_group(3),"older saves start with empty groups")
 		check(back.units.size()==original and back.discoveries.size()>=sim.discoveries.size(),"return to explored HQ")
 		check(back.cell_at(back.mother.pos)==Vector2i(3,37) and loaded.checkpoint.visited==[32,31],"no duplicate visit")
 	DirAccess.remove_absolute(c.path)

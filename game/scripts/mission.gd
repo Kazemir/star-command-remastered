@@ -164,6 +164,8 @@ var enemy_ai
 var data: Dictionary
 var units: Array[Unit] = []
 var selected: Array[Unit] = []
+const GROUP_COUNT:=4
+var control_groups:Array[Array]=[[],[],[],[]]
 var explorers: Array[Unit] = []
 var mother: Unit
 var finished:bool:
@@ -627,6 +629,30 @@ func group(scouts:bool):
 	else: selected.assign([mother])
 	respond_to_player(Reply.SELECT)
 
+# Keep selection order for the lead ship and its voice. No DOS slot size cap.
+func save_group(slot:int) -> bool:
+	var ships:=selected.filter(func(u): return u.mobile)
+	if ships.is_empty() and not selected.is_empty(): return false
+	control_groups[slot]=ships
+	return true
+
+func recall_group(slot:int,add:=false) -> bool:
+	var ships:=control_groups[slot]
+	if ships.is_empty(): return false
+	if not add:
+		selected.assign(ships)
+	else:
+		var seen:={}
+		selected=selected.filter(func(u): return u.mobile)
+		for u in selected: seen[u]=true
+		for u in ships:
+			if not seen.has(u): selected.append(u)
+	respond_to_player(Reply.SELECT)
+	return true
+
+func remove_from_groups(u:Unit):
+	for ships in control_groups: ships.erase(u)
+
 func halt():
 	# CD 0x30167 checks ownership before issuing order 7.
 	for u in selected:
@@ -656,6 +682,33 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, reach:int=5) ->
 				score = d
 	return best
 
+# Keep the original close formation. When it fills up, walk the perimeter
+# of each larger square once per order, sharing the cursor across the fleet.
+class OverflowSlots:
+	var radius:=6
+	var offset:=0
+
+	func next_cell(center:Vector2i) -> Vector2i:
+		var side:=radius*2
+		var point:=center-Vector2i(radius,radius)
+		if offset<side: point.x+=offset
+		elif offset<side*2: point+=Vector2i(side,offset-side)
+		elif offset<side*3: point+=Vector2i(side*3-offset,side)
+		else: point.y+=side*4-offset
+		offset+=1
+		if offset==side*4:
+			radius+=1
+			offset=0
+		return point
+
+func overflow_cell(goal:Vector2i,taken:Array[Rect2],region:int,slots:OverflowSlots) -> Vector2i:
+	while slots.radius<maxi(GRID.x,GRID.y):
+		var c:=slots.next_cell(goal)
+		if regions.get(c,-1)!=region: continue
+		var area:=Rect2(nav.get_point_position(c)-SHIP/2,SHIP)
+		if not taken.any(func(other): return area.intersects(other)): return c
+	return Vector2i(-1,-1)
+
 # CD 0xE2A8 accepts a friendly class-3 unit. The loaded droid keeps its
 # level and damage, but does not occupy a second cell or acquire targets.
 func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
@@ -674,6 +727,7 @@ func launcher_order(launcher:Unit,point:Vector2,droid:Unit) -> bool:
 		droid.moving=false
 		battle.show_droid(launcher,droid)
 		if last_built==droid: last_built=null
+		remove_from_groups(droid)
 		units.erase(droid)
 		launcher.payload=droid
 	else:
@@ -772,6 +826,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	# The nearest hull takes the lead. Followers using Shift stop along
 	# the leader's approach, two cells apart, instead of passing it.
 	var line:=PackedVector2Array()
+	var landings:={}
 	var group_order:=group_units.duplicate()
 	group_order.sort_custom(func(a,b): return a.pos.distance_squared_to(point)<b.pos.distance_squared_to(point))
 	for u in group_order:
@@ -793,7 +848,12 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		var slot:=cell_at(destinations[u]) if destinations.has(u) else goal
 		if convoy and line.size()>sent*2:
 			slot=cell_at(line[-1-sent*2])
-		var cell := nearest_free(slot,taken,region)
+		var cell:=Vector2i(-1,-1)
+		if slot!=goal or not landings.has(region):
+			cell=nearest_free(slot,taken,region)
+		if cell.x==-1 and sent>0 and slot==goal and region>=0:
+			if not landings.has(region): landings[region]=OverflowSlots.new()
+			cell=overflow_cell(goal,taken,region,landings[region])
 		if cell.x == -1: continue
 		var path := grid_route(nav,start,cell)
 		if path.is_empty(): continue
@@ -1335,6 +1395,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.waiting=0
 	victim.convoy=false
 	if victim.payload: victim.payload.owner=victim.owner # CD 0x162EE
+	remove_from_groups(victim)
 	selected.erase(victim)
 	explorers.erase(victim)
 	schools.erase(victim)

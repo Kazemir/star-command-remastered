@@ -451,6 +451,19 @@ func button(action:String):
 			center_selected()
 	button_sound()
 
+func control_group(slot:int,save:bool,add:bool):
+	if save:
+		var ok:=sim.save_group(slot)
+		button_sound(ok)
+		if not ok: hud.toast("Выбери свои корабли")
+		elif sim.control_groups[slot].is_empty(): hud.toast("Группа %d очищена"%(slot+1))
+		else: hud.toast("Группа %d сохранена   ·   %d"%[slot+1,sim.control_groups[slot].size()])
+	elif sim.recall_group(slot,add):
+		placing=-1
+		follow=null
+	else:
+		hud.toast("Выбери корабли и нажми Ctrl или ⌘ + %d"%(slot+1))
+
 func center_selected():
 	if not sim.selected.is_empty():
 		follow=sim.selected[0]
@@ -459,8 +472,9 @@ func center_selected():
 
 func _input(e:InputEvent):
 	if not is_node_ready(): return
+	var code:=0
 	if e is InputEventKey and e.pressed and not e.echo:
-		var code:int=e.physical_keycode if e.physical_keycode else e.keycode
+		code=e.physical_keycode if e.physical_keycode else e.keycode
 		if menu.visible and menu.page=="credits" and code>=KEY_F1 and code<=KEY_F10:
 			menu.credits_key(code)
 			return
@@ -491,9 +505,12 @@ func _input(e:InputEvent):
 			else: pause_game()
 			return
 		if paused or complete: return
-		match e.physical_keycode:
-			KEY_1: button("0")
-			KEY_2: button("1")
+		if code in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_F1,KEY_F2,KEY_F3,KEY_F4]:
+			var slot:=code-KEY_F1 if code>=KEY_F1 else code-KEY_1
+			control_group(slot,e.ctrl_pressed or e.meta_pressed,e.shift_pressed)
+			return
+		match code:
+			KEY_R: button("1")
 			KEY_X,KEY_H: button("2")
 			KEY_ENTER:
 				button("0")
@@ -545,6 +562,10 @@ func _input(e:InputEvent):
 		return
 	if id==MOUSE_BUTTON_LEFT:
 		var action:=hud.button_at(pointer)
+		if action.begins_with("group"):
+			var slot:=int(action.trim_prefix("group"))
+			control_group(slot,e.ctrl_pressed or e.meta_pressed or sim.control_groups[slot].is_empty(),e.shift_pressed)
+			return
 		if not action.is_empty():
 			button(action)
 			return

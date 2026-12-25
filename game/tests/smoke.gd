@@ -80,12 +80,15 @@ func drag_selection(start:Vector2,finish:Vector2,add:=false,snapshot:=""):
 	get_viewport().push_input(e,true)
 	await step(0)
 
-func key(k:Key):
+func key(k:Key,ctrl:=false,shift:=false,meta:=false):
 	for down in [true,false]:
 		var e:=InputEventKey.new()
 		e.pressed=down
 		e.keycode=k
 		e.physical_keycode=k
+		e.ctrl_pressed=ctrl
+		e.shift_pressed=shift
+		e.meta_pressed=meta
 		get_viewport().push_input(e,true)
 
 func check(ok:bool,what:String):
@@ -551,7 +554,20 @@ func run(scene):
 	check(m.selected.size()==3 and not app.dragging,"reverse box selects three scouts")
 	await drag_selection(app.project(Vector2(571,300)),app.project(Vector2(627,366)),true)
 	check(m.selected.size()==4 and m.mother not in m.selected,"Shift box adds fourth scout")
+	key(KEY_1,true)
+	key(KEY_ENTER)
+	key(KEY_2,false,false,true)
 	key(KEY_1)
+	check(m.selected.size()==4 and m.mother not in m.selected,"Ctrl+1 records scouts")
+	key(KEY_2,false,true)
+	check(m.selected.size()==5 and m.mother in m.selected,"Cmd+2 records flagship and Shift+2 merges")
+	click(app.hud.buttons.group2.get_center())
+	key(KEY_F2)
+	check(m.selected==[m.mother],"F2 recalls the same slot")
+	click(app.hud.buttons.group2.get_center())
+	check(m.selected.size()==5,"HUD records and recalls group")
+	await snap("groups")
+	key(KEY_ENTER)
 	await snap_dos_view()
 	await step(2)
 	await snap("shuttle")
@@ -565,7 +581,7 @@ func run(scene):
 	check(app.zoom>1.8,"zoom")
 	click(center,MOUSE_BUTTON_WHEEL_DOWN)
 	check(not app.hud.buttons.has("1") and app.hud.buttons.has_all(["0","2","3","4"]),"four commands without scout button")
-	key(KEY_2)
+	key(KEY_R)
 	check(m.selected.size()==4,"scout command")
 	click(app.project(Vector2(431,240)),MOUSE_BUTTON_RIGHT,true)
 	check(m.explorers.all(func(u): return u.convoy),"Shift + right click")

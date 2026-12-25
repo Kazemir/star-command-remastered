@@ -88,8 +88,18 @@ static func player_state(sim:Sim) -> Dictionary:
 
 static func field_state(sim:Sim) -> Dictionary:
 	var units:=[]
+	# restore() reconstructs the flagship first, followed by field.units in order.
+	var indices:={sim.mother:0}
 	for u in sim.units:
-		if u!=sim.mother and u.alive: units.append(hull(u))
+		if u==sim.mother or not u.alive: continue
+		units.append(hull(u))
+		indices[u]=units.size()
+	var groups:=[]
+	for ships in sim.control_groups:
+		var members:=PackedInt32Array()
+		for u in ships:
+			if indices.has(u): members.append(indices[u])
+		groups.append(members)
 	var deposits:=[]
 	for p in sim.resources:
 		var item:=sim.resources[p]
@@ -97,7 +107,7 @@ static func field_state(sim:Sim) -> Dictionary:
 	for u in sim.units:
 		for craft in u.shuttles:
 			if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
-	return {"enemy":sim.enemy_ai.sides.duplicate(true),"units":units,"resources":deposits,"fog":sim.discoveries.duplicate()}
+	return {"enemy":sim.enemy_ai.sides.duplicate(true),"units":units,"groups":groups,"resources":deposits,"fog":sim.discoveries.duplicate()}
 
 # CD 0x36FC2, 0x37493, 0x37976 and 0x37E18 retain the perpendicular
 # coordinate, including on borders with two distinct gates.
@@ -155,6 +165,11 @@ func restore() -> Sim:
 		sim.explorers.clear()
 		sim.academy=null
 		for state in field.units: restore_unit(sim,state)
+		var groups:Array=field.get("groups",[])
+		for slot in mini(groups.size(),Sim.GROUP_COUNT):
+			for index in groups[slot]:
+				if index>=0 and index<sim.units.size() and sim.units[index].mobile:
+					sim.control_groups[slot].append(sim.units[index])
 		sim.resources.clear()
 		for item in field.resources: sim.add_deposit(item[0],item[1],item[2],item[3])
 		sim.discoveries=field.fog.duplicate()

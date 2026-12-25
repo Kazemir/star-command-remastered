@@ -10,7 +10,7 @@ const AMBER := Color("ffc071")
 const SKY := Color("76d5ff")
 const TOP := 60
 const BASE := 166
-const COMMANDS := {"0":"1   Флагман","2":"X   Стоп","3":"F   Подсказки","4":"E   Следить"}
+const COMMANDS := {"0":"Enter  Флагман","2":"X   Стоп","3":"F   Подсказки","4":"E   Следить"}
 const FACTION_NAMES:=["Компьютроны","Кочевники","Триум","Земляне"]
 const INDUSTRY=preload("res://assets/production.png")
 var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/traits.json"))
@@ -267,7 +267,7 @@ func commands(w:float,y:float):
 	var width:=minf(810,w-686)
 	var start:=w-width-16
 	var x:=start
-	var step:=width/COMMANDS.size()
+	var step:=(width-268)/COMMANDS.size()
 	for key:String in COMMANDS:
 		var a:=Rect2(x,y+9,step-5,30)
 		x+=step
@@ -276,6 +276,23 @@ func commands(w:float,y:float):
 		var col:=CYAN if active or a.has_point(mouse) else DIM
 		panel(a,Color("143238") if active else PANEL,col if a.has_point(mouse) else LINE)
 		center("F   Задание" if sim.sector_id and key=="3" else COMMANDS[key],a,14,col,true)
+	for slot in Sim.GROUP_COUNT:
+		var ships:=sim.control_groups[slot]
+		var rect:=Rect2(x+8+slot*65,y+9,60,30)
+		buttons["group%d"%slot]=rect
+		var active:=not ships.is_empty() and sim.selected==ships
+		var hover:=rect.has_point(mouse)
+		var edge:=CYAN if active or hover else LINE
+		panel(rect,Color("143238") if active else PANEL,edge)
+		center(str(slot+1),Rect2(rect.position,Vector2(22,30)),14,CYAN,true)
+		var count:="+" if ships.is_empty() else str(ships.size())
+		center(count,Rect2(rect.position+Vector2(21,0),Vector2(38,30)),12 if count.length()>3 else 14,DIM if ships.is_empty() else WHITE)
+		if hover:
+			var tip:=Rect2(w-502,y-48,480,38)
+			panel(tip,BG)
+			var hint:="ЛКМ — выбрать   ·   Shift — добавить   ·   Ctrl / ⌘ — заменить"
+			if ships.is_empty(): hint="ЛКМ — записать выделение   ·   Ctrl / ⌘ + %d"%(slot+1)
+			center(hint,tip,14,WHITE)
 	production_panel(start,y+46,width)
 
 func production_panel(x:float,y:float,width:float):
@@ -469,7 +486,7 @@ func dialog(sz:Vector2):
 	text("STAR COMMAND     /     СЕКТОР %d"%sim.sector_id if sim.sector_id else "STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
 	var title:="Флагман потерян" if done else "Пауза"
 	text(title,p+Vector2(32,92),34,WHITE,true)
-	var rows:=["ЛКМ или рамка     Выбрать корабли","ПКМ     Переместить    ·    Shift     Добавить","WASD или средняя кнопка мыши     Камера","Колесо     Масштаб    ·    Пробел     Следить","Enter     Флагман    ·    L     Последний заказ","M     Звук    ·    Esc     Отмена или пауза"]
+	var rows:=["ЛКМ или рамка — выбор    ·    ПКМ — приказ","1–4 — группы    ·    Shift + 1–4 — добавить","Ctrl или ⌘ + 1–4 — записать выделение","Enter — флагман    ·    R — разведчики    ·    X — стоп","WASD — камера    ·    Колесо — масштаб","Пробел — следить    ·    M — звук    ·    Esc — пауза"]
 	if done: rows=["Материнский корабль уничтожен."]
 	for i in rows.size(): text(rows[i],p+Vector2(34,141+31*i),17,DIM)
 	var a:=Rect2(p+Vector2(32,309),Vector2(232,49))

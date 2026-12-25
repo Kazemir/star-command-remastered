@@ -45,6 +45,41 @@ func test_halt_ownership():
 	check(sim.battle.pursuit.get(enemy)==friend and enemy.course.size()==1 and enemy.moving,"halt leaves hostile pursuit intact")
 	check(not sim.battle.pursuit.has(friend) and friend.course.is_empty() and not friend.moving,"halt friendly ship in mixed selection")
 
+func test_control_groups():
+	var sim:=Mission.new()
+	sim.terrain_solid.clear()
+	sim.units.clear()
+	sim.rebuild_paths()
+	var fleet:Array[Mission.Unit]=[]
+	for i in 150:
+		fleet.append(sim.spawn(33,0,Vector2(500+i%15*48,600+floori(i/15.0)*48),"Scout"))
+	sim.selected.assign(fleet)
+	check(sim.save_group(0),"save fleet without DOS cap")
+	sim.selected.assign(fleet.slice(100))
+	sim.selected.append(sim.mother)
+	sim.save_group(1)
+	sim.selected.clear()
+	check(sim.recall_group(0) and sim.selected==fleet,"all 150 members in order")
+	check(sim.order(Vector2(2303,1440)),"large fleet accepts move")
+	var arrivals:Array[Rect2]=[]
+	for u in fleet:
+		if u.course.is_empty(): continue
+		var area:=Rect2(u.course[-1]-Mission.SHIP/2,Mission.SHIP)
+		if not arrivals.any(func(other): return area.intersects(other)): arrivals.append(area)
+	check(arrivals.size()==150,"150 non-overlapping destinations on open terrain")
+	sim.recall_group(1,true)
+	check(sim.selected.size()==151 and sim.selected.back()==sim.mother,"merge groups without duplicates")
+	sim.select_unit(sim.academy)
+	check(not sim.save_group(0) and sim.control_groups[0]==fleet,"station cannot overwrite ships")
+	check(not sim.recall_group(2) and sim.selected==[sim.academy],"empty recall preserves selection")
+	sim.recall_group(1,true)
+	check(sim.selected==sim.control_groups[1],"replace inspected station before merge")
+	sim.resolve_effect(fleet[101],PackedInt32Array([200,0,0,0,0,0,0,0]),2)
+	sim.resolve_effect(fleet[102],PackedInt32Array([0,0,0,0,0,0,200,0]),2)
+	check(fleet[102].owner==2 and sim.control_groups[0].size()==148 and sim.control_groups[1].size()==49,"death and capture remove members from every group")
+	sim.selected.clear()
+	check(sim.save_group(1) and not sim.recall_group(1),"clear slot with empty selection")
+
 func test_group():
 	var original=m
 	m=Mission.new()
@@ -500,8 +535,11 @@ func test_new_fleet():
 	var launcher:=model.spawn(13,0,Vector2(400,600),"")
 	var droid:=model.spawn(20,0,Vector2(460,600),"")
 	launcher.readiness=0
+	model.select_unit(droid)
+	model.save_group(2)
 	model.select_unit(launcher)
 	check(model.order(droid.pos) and droid not in model.units and launcher.payload==droid,"load friendly droid")
+	check(not model.recall_group(2) and model.selected==[launcher],"loaded droid leaves saved group")
 	check(model.battle.transits[0].first==droid.bounds and model.battle.transits[0].launcher==launcher,"droid effect joins cell and bay")
 	check(not model.order(Vector2(900,600)) and launcher.payload==droid,"launcher range is strict")
 	check(not model.order(Vector2(1600,600)) and launcher.payload==droid,"out of range retains payload")
@@ -1675,6 +1713,7 @@ func _initialize():
 	test_paths()
 	test_navigation_cd()
 	test_halt_ownership()
+	test_control_groups()
 	test_group()
 	test_harvest()
 	test_shuttle_rules()
