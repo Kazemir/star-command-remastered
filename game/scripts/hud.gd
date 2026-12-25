@@ -64,10 +64,6 @@ func chevron(p:Vector2,s:float,c:Color):
 func icon(id:String,p:Vector2,c:Color):
 	match id:
 		"0": chevron(p,13,c)
-		"1":
-			chevron(p+Vector2(0,-6),7,c)
-			chevron(p+Vector2(-10,6),7,c)
-			chevron(p+Vector2(10,6),7,c)
 		"2": draw_rect(Rect2(p-Vector2(9,9),Vector2(18,18)),c,false,2.4)
 		"3":
 			draw_arc(p,10,0,TAU,32,c,2,true)
@@ -486,7 +482,7 @@ func dialog(sz:Vector2):
 	text("STAR COMMAND     /     СЕКТОР %d"%sim.sector_id if sim.sector_id else "STAR COMMAND     /     BASIC",p+Vector2(34,42),15,CYAN,true)
 	var title:="Флагман потерян" if done else "Пауза"
 	text(title,p+Vector2(32,92),34,WHITE,true)
-	var rows:=["ЛКМ или рамка — выбор    ·    ПКМ — приказ","1–4 — группы    ·    Shift + 1–4 — добавить","Ctrl или ⌘ + 1–4 — записать выделение","Enter — флагман    ·    R — разведчики    ·    X — стоп","WASD — камера    ·    Колесо — масштаб","Пробел — следить    ·    M — звук    ·    Esc — пауза"]
+	var rows:=["ЛКМ или рамка — выбор    ·    ПКМ — приказ","1–4 — группы    ·    Shift + 1–4 — добавить","Ctrl или ⌘ + 1–4 — записать выделение","Enter — флагман    ·    X — стоп","WASD — камера    ·    Колесо — масштаб","Пробел — следить    ·    M — звук    ·    Esc — пауза"]
 	if done: rows=["Материнский корабль уничтожен."]
 	for i in rows.size(): text(rows[i],p+Vector2(34,141+31*i),17,DIM)
 	var a:=Rect2(p+Vector2(32,309),Vector2(232,49))

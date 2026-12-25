@@ -435,10 +435,9 @@ func button(action:String):
 		"settings": show_menu("settings",true)
 		"quit": quit_game()
 		"audio": set_preference("sound",muted)
-		"0","1":
-			var scouts:=action=="1"
-			var same:=sim.selected==sim.explorers if scouts else sim.selected==[sim.mother]
-			sim.group(scouts)
+		"0":
+			var same:=sim.selected==[sim.mother]
+			sim.group(false)
 			if same: center_selected()
 		"2": sim.halt()
 		"3": hud.hint_index=(hud.hint_index+1)%sim.data.hints.size()
@@ -510,7 +509,6 @@ func _input(e:InputEvent):
 			control_group(slot,e.ctrl_pressed or e.meta_pressed,e.shift_pressed)
 			return
 		match code:
-			KEY_R: button("1")
 			KEY_X,KEY_H: button("2")
 			KEY_ENTER:
 				button("0")
