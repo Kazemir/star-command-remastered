@@ -35,12 +35,9 @@ func setup(host,testing:bool):
 		if not testing: profile.read()
 		profiles.append(profile)
 
-func start() -> bool:
-	var restarting:=get_tree().has_meta("restart_training")
-	if restarting: get_tree().remove_meta("restart_training")
-	if restarting or "--basic" in OS.get_cmdline_user_args(): enter_training()
+func start():
+	if "--basic" in OS.get_cmdline_user_args(): enter_training()
 	else: play_movie("logo")
-	return restarting
 
 func show_menu(page:="home",from_pause:=false):
 	app.controls.cancel_drag()
@@ -171,7 +168,9 @@ func resume_match():
 func enter_training():
 	basic_started=true
 	if sim.sector_id:
-		if basic.finished: basic=Sim.new()
+		if basic.finished:
+			reset_training()
+			return
 		switch_field(basic)
 		return
 	if sim.finished:
@@ -185,9 +184,19 @@ func restart():
 		campaign_sim=campaign.restore()
 		switch_field(campaign_sim)
 		return
-	# Complete the current input dispatch before replacing the scene.
-	get_tree().set_meta("restart_training",true)
-	get_tree().reload_current_scene.call_deferred()
+	reset_training()
+
+func reset_training():
+	app.audio.stop_effects()
+	basic=Sim.new()
+	basic_started=true
+	basic_focus=app.camera.START_FOCUS
+	basic_zoom=app.camera.START_ZOOM
+	switch_field(basic)
+	show_training_hint()
+
+func show_training_hint():
+	app.hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза",6.0)
 
 func pause_game():
 	paused=not paused

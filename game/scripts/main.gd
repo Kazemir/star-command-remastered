@@ -43,11 +43,11 @@ func _ready():
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
 	sim.notice.connect(hud.toast)
-	hud.toast("ЛКМ — выбор    ·    ПКМ — движение    ·    WASD — камера    ·    Esc — пауза",6.0)
-	var restarting:=session.start()
+	session.show_training_hint()
+	session.start()
 	if OS.has_feature("web"): prefs.values.fullscreen=false
 	elif prefs.values.fullscreen: set_fullscreen(true)
-	if testing and not restarting: smoke_test()
+	if testing: smoke_test()
 
 func replace_field():
 	if sector:

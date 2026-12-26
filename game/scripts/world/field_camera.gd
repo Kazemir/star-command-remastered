@@ -2,8 +2,10 @@ extends Camera2D
 
 const Hud=preload("../hud.gd")
 const Sim=preload("../mission.gd")
-var focus:=Vector2(504,364)
-var magnification:=1.8
+const START_FOCUS:=Vector2(504,364)
+const START_ZOOM:=1.8
+var focus:=START_FOCUS
+var magnification:=START_ZOOM
 @onready var sky:ColorRect=$Backdrop/Sky
 
 func menu_background():

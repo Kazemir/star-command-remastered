@@ -955,15 +955,33 @@ func run(scene):
 	check(m.packs==1 and not pack.alive,"one group volley cracks targeted pack")
 	await terran_panel(m)
 	await other_panels(m)
-	# Exercise the real confirm path, keeping only the test runner alive.
-	reparent(get_tree().root)
+	# Keep progress newer than both checkpoints while restarting BASIC.
+	var live:=[]
+	var files:=[]
+	for slot in 2:
+		app.session.enter_campaign(true,slot)
+		app.session.leave_report()
+		app.sim.tick(.25)
+		app.sim.stock[103]=9+slot
+		live.append(app.sim)
+		files.append(FileAccess.get_file_as_bytes(app.session.campaign.path))
+	app.session.enter_training()
+	app.zoom=1.3
+	app.focus=Vector2(890,960)
+	app.controls.placing=57
 	app.controls.button("pause")
 	app.controls.button("restart")
 	await step(0)
 	click(app.menu.buttons.confirm.get_center())
-	await get_tree().scene_changed
-	app=get_tree().current_scene
+	await step(0)
 	check(app.session.started and not app.menu.visible and not app.session.paused and app.sim!=m,"restart opens fresh BASIC directly")
+	check(app.sim==app.session.basic and app.sim.time==0 and app.controls.placing==-1 and not app.controls.follow,"reset BASIC field and controls")
+	check(app.zoom==app.camera.START_ZOOM and app.focus==app.camera.START_FOCUS,"reset BASIC camera")
+	for slot in 2:
+		app.session.enter_campaign(false,slot)
+		check(app.sim==live[slot] and app.sim.stock[103]==9+slot and is_equal_approx(app.sim.time,.25),"resume live campaign %d after BASIC restart"%slot)
+		check(not files[slot].is_empty() and FileAccess.get_file_as_bytes(app.session.campaign.path)==files[slot],"unchanged checkpoint %d"%slot)
+		app.session.profiles[slot].erase()
 	app.quit_game(1 if failed else 0)
 
 func terran_panel(m):
