@@ -269,8 +269,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 				pursuit.erase(u)
 				# 0x1D5DA clears the pointer, not the last ordered cell.
 				if not sim.sector_id:
-					u.course.clear()
-					u.moving=false
+					u.stop_after_step()
 	return best
 
 func follow(u:Sim.Unit):
@@ -278,8 +277,7 @@ func follow(u:Sim.Unit):
 	if not v or (not can_pursue(u) and not u.armed_flagship): return
 	if not hostile(u,v):
 		forget(u)
-		u.course.clear()
-		u.moving=false
+		u.stop_after_step()
 		return
 	# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
 	# stops on acquiring the preferred target (0xB026).
@@ -834,6 +832,10 @@ func update():
 			fire_driver(u,v)
 			continue
 		var goal:=sector(v.pos-u.pos)
+		# Explorer 0xFB24 aims from its lower-left anchor to the target's
+		# category-specific offset (0x1220C/0x12254).
+		if u.kind==EXPLORER:
+			goal=sector(v.aim_anchor()-u.hull_anchor())
 		if u.has_head:
 			if u.kind in [14,15]:
 				turn_head(u,u.head_goal)

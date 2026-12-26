@@ -2106,6 +2106,7 @@ def basic_fleet(order_draws):
     departed={}
     fired={}
     overlap_ticks=set()
+    steps=[]
     # Stop at projectile allocation. Leave the pack intact for all four shots.
     def first_shot(machine,addr,size,_):
         fired[k]=(tick,get(u+0x2c),get(u+0x30))
@@ -2120,16 +2121,19 @@ def basic_fleet(order_draws):
                 assert any(abs(get(u+o)-get(v+o))>=2 for o in (0x2c,0x30))
                 if all(abs(get(u+o)-get(v+o))<46 for o in (0x24,0x28)):
                     overlap_ticks.add(tick)
-            if get(u+0xb8)>0: departed.setdefault(k,tick)
+            if get(u+0xb8)==11:  # First 2 px of a 24 px step
+                steps.append(f"{tick} {k} {get(u+0x2c)} {get(u+0x30)}")
+                departed.setdefault(k,tick)
             if k in fired: continue
             cpu.reg_write(x.UC_X86_REG_ESI,u)
             cpu.reg_write(x.UC_X86_REG_EDI,world)
             cpu.reg_write(x.UC_X86_REG_ESP,stack)
             cpu.emu_start(0xcb8f,0xceed,count=50000)
             assert cpu.reg_read(x.UC_X86_REG_EIP) in (0xceed,0x1da71)
-    return departed,fired,overlap_ticks
+    return departed,fired,overlap_ticks,steps
 
-departures,shots,overlaps=basic_fleet([10,13,12,11])
+departures,shots,overlaps,steps=basic_fleet([10,13,12,11])
+assert steps==(ROOT/'game/tests/basic_fleet.txt').read_text().splitlines()
 assert departures=={0:13,1:16,2:15,3:14}
 assert shots=={2:(346,57,21),1:(401,57,23),3:(473,57,25),0:(538,57,27)}
 assert len(overlaps)==61 and min(overlaps)==162

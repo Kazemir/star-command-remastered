@@ -55,10 +55,24 @@ class Unit extends "res://scripts/ship_state.gd":
 	var close_attack:=false
 	var attack_delay:=0
 	var moving := false
+	# CD 0xBBDF..0xBC9D commits the destination before 0xACB3
+	# interpolates the sprite. A new order starts at that same cell.
+	var committed_pos:Vector2:
+		get: return course[0] if moving and not course.is_empty() else pos
 	var reserved: Rect2:
-		get:
-			if not moving or course.is_empty(): return bounds
-			return bounds.merge(Rect2(course[0]-frame.size/2,frame.size))
+		get: return Rect2(committed_pos-frame.size/2,frame.size)
+
+	func hull_anchor() -> Vector2:
+		return pos+Vector2(-frame.size.x,frame.size.y)/2
+
+	func aim_anchor() -> Vector2:
+		var offset:=((frame.size/23).round()-Vector2.ONE)*12
+		return hull_anchor()+Vector2(offset.x,-offset.y)
+
+	func stop_after_step():
+		course.resize(1 if moving and not course.is_empty() else 0)
+		if course.is_empty(): moving=false
+		waiting=0
 	var heading := 0.0
 	var idle_goal:=-1
 	var head_dir:=0
@@ -515,6 +529,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.retreat_issued=false
 	victim.home_pending=false
 	victim.computer_pilot=false
+	if victim.alive: victim.pos=victim.committed_pos
 	victim.course.clear()
 	victim.moving=false
 	victim.waiting=0

@@ -95,8 +95,7 @@ func halt():
 	for u in sim.selected:
 		if u.owner!=0: continue
 		if sim.battle: sim.battle.forget(u)
-		u.course.clear()
-		u.moving=false
+		u.stop_after_step()
 	respond_to_player(Reply.TARGET)
 
 # CD 0xE2A8 accepts a friendly class-3 unit. The loaded droid keeps its
@@ -215,8 +214,8 @@ func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
 	if not sim.battle.in_range(actor,other) or actor.readiness<Sim.State.READY:
 		sim.notice.emit("Switcher должен быть готов и находиться в радиусе цели")
 		return false
-	var a:=Rect2(actor.pos-other.frame.size/2,other.frame.size)
-	var b:=Rect2(other.pos-actor.frame.size/2,actor.frame.size)
+	var a:=Rect2(actor.committed_pos-other.frame.size/2,other.frame.size)
+	var b:=Rect2(other.committed_pos-actor.frame.size/2,actor.frame.size)
 	if a.intersects(b) or sim.occupied(a,[actor,other]) or sim.occupied(b,[actor,other]):
 		sim.notice.emit("Недостаточно места для обмена")
 		return false

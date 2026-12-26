@@ -140,13 +140,12 @@ func spend(sim:Sim,side:Dictionary,id:int):
 
 # DOS measures strategic distances from the lower-left hull anchor.
 static func anchor(u:Sim.Unit) -> Vector2:
-	return u.pos+Vector2(-u.frame.size.x,u.frame.size.y)/2
+	return u.hull_anchor()
 
 static func aim_point(u:Sim.Unit) -> Vector2:
 	# 0x1BDF5, 0x1220C and 0x12254. The 46px round's own anchor
 	# correction cancels when converting it back to a Godot centre.
-	var offset:=((u.frame.size/23).round()-Vector2.ONE)*12
-	return anchor(u)+Vector2(offset.x,-offset.y)
+	return u.aim_anchor()
 
 func nearest(sim:Sim,u:Sim.Unit,infrastructure:bool) -> Sim.Unit:
 	var best:Sim.Unit

@@ -253,7 +253,7 @@ func test_nomad_wave():
 		for u in wave:
 			if u.moving:
 				for other in sim.units:
-					if other!=u and other.kind<44 and u.bounds.intersects(other.bounds): overlap=true
+					if other!=u and other.kind<44 and u.reserved.intersects(other.reserved): overlap=true
 		if tick==3287:
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.level==4 and u.campaign_tag==1 and u.rally==rally and (sim.cell_at(u.pos)-rally).length()<=3),"all five trained and assembled before raid")
@@ -262,12 +262,18 @@ func test_nomad_wave():
 		if tick==3289:
 			var goals:=[]
 			for u in wave:
-				if not u.course.is_empty(): goals.append(sim.cell_at(u.course[-1]))
+				var target:Sim.Unit=sim.battle.pursuit.get(u)
+				if target: goals.append(Vector2i((target.hull_anchor()/Sim.CELL).floor()))
 			var flagship:=Vector2i(155,37)
-			var base:=Vector2i(133,38)
-			check(goals==[flagship,base,flagship,base,flagship],"wave splits between flagship and Terran base")
+			var base:=Vector2i(131,36)
+			# Point Laser follows a course without a pursuit pointer.
+			check(goals==[flagship,flagship,base,base] and not wave[4].course.is_empty() and sim.cell_at(wave[4].course[-1])==flagship,"wave splits between flagship and Terran base")
+			check(wave[0].course.is_empty(),"central Spreadfire waits for a free cell at rally")
+		if tick==3327:
+			check(wave[0].moving and sim.cell_at(wave[0].course[-1])==Vector2i(155,37),"central Spreadfire departs once the formation opens")
+			check(Campaign.hull(wave[0]).pos==wave[0].course[0],"sector snapshot retains the committed cell in transit")
 	check(not sim.finished and wave.size()==5 and wave.all(func(u): return sim.cell_at(u.pos).y<70),"all five leave rally and advance north")
-	check(not overlap,"CAMP31 raiders avoid hull overlap")
+	check(not overlap,"CAMP31 raiders reserve distinct cells")
 
 func test_enemy_ai():
 	var sim:=Sim.new(31)

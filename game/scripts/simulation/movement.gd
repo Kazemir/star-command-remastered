@@ -75,6 +75,12 @@ static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=fa
 	if not via_bends: return grid.get_point_path(start,goal,partial)
 	return attack_path(grid,grid.get_id_path(start,goal,partial))
 
+static func line_clear(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> bool:
+	while cell!=goal:
+		cell+=(goal-cell).sign()
+		if grid.is_point_solid(cell): return false
+	return true
+
 # CD 0x20622 supplies bends, not every tile. Walk diagonally toward the
 # farthest visible point on the A* route, checking the same footprint grid.
 static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2Array:
@@ -84,13 +90,7 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2
 	var i:=0
 	while i<cells.size()-1:
 		var j:=cells.size()-1
-		while j>i+1:
-			var probe:=cells[i]
-			while probe!=cells[j]:
-				probe+=(cells[j]-probe).sign()
-				if grid.is_point_solid(probe): break
-			if not grid.is_point_solid(probe): break
-			j-=1
+		while j>i+1 and not line_clear(grid,cells[i],cells[j]): j-=1
 		var cell:=cells[i]
 		while cell!=cells[j]:
 			cell+=(cells[j]-cell).sign()
@@ -98,20 +98,7 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2
 		i=j
 	return result
 
-# CAMP31: a diagonal landing can be clear while the swept hull clips a
-# parked neighbour. Exclude that step for one search, keeping the shared
-# grid intact. Retry normally if no alternative step exists.
-static func retry_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,avoid:Vector2,partial:=false) -> PackedVector2Array:
-	if avoid!=Vector2.INF:
-		var cell:=Vector2i(((avoid-grid.offset)/Sim.CELL).round())
-		if (cell-start).abs()==Vector2i.ONE and cell!=goal and grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
-			grid.set_point_solid(cell)
-			var alternate:=grid_route(grid,start,goal,partial)
-			grid.set_point_solid(cell,false)
-			if alternate.size()>1: return alternate
-	return grid_route(grid,start,goal,partial)
-
-func pursue(u:Sim.Unit,point:Vector2,avoid:=Vector2.INF):
+func pursue(u:Sim.Unit,point:Vector2):
 	if u.moving: return
 	var grid:=pursuit_grid(u.frame.size)
 	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
@@ -124,7 +111,7 @@ func pursue(u:Sim.Unit,point:Vector2,avoid:=Vector2.INF):
 		if u.owner>1 and other.owner==0 and not other.payload and other.mobile: continue
 		mask_hull(grid,u.frame.size,other.bounds,marked)
 	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
-		u.course=retry_route(grid,start,goal,avoid,true)
+		u.course=grid_route(grid,start,goal,true,u.owner==0)
 		if u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
 	for cell in marked: grid.set_point_solid(cell,false)
 
@@ -252,12 +239,11 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			plan.reserve(Rect2(path[-1]-u.frame.size/2,u.frame.size))
 			u.course=path
 			u.convoy=convoy
-			u.moving=false
 			u.waiting=0
 			u.previous_cell=Vector2.INF
 			sent+=1
 			continue
-		var start := sim.cell_at(u.pos)
+		var start := sim.cell_at(u.committed_pos)
 		var region := region_for(start)
 		if not nav.is_point_solid(goal) and regions.get(goal,-1)!=region: continue
 		var slot:=sim.cell_at(destinations[u]) if destinations.has(u) else goal
@@ -275,10 +261,9 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		if sent==0: line=path.duplicate()
 		plan.reserve(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
 		# On a mid-step order finish the safe segment before turning.
-		if path.size()>1 and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+		if not u.moving and path.size()>1 and u.pos.is_equal_approx(path[0]): path.remove_at(0)
 		u.course = path
 		u.convoy=convoy
-		u.moving=false
 		u.waiting=0
 		u.previous_cell=Vector2.INF
 		sent += 1
@@ -291,7 +276,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 
 func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> PackedVector2Array:
 	var grid:=pursuit_grid(u.frame.size)
-	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
+	var start:=Vector2i(((u.committed_pos-grid.offset)/Sim.CELL).round())
 	var target:=Vector2i(((goal-grid.offset)/Sim.CELL).round())
 	var marked:Array[Vector2i]=[]
 	for other in sim.units:
@@ -300,7 +285,7 @@ func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> Pack
 	var path:=PackedVector2Array()
 	if grid.is_in_boundsv(start) and grid.is_in_boundsv(target) and not grid.is_point_solid(start):
 		path=grid_route(grid,start,target,partial)
-		if not path.is_empty() and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+		if not u.moving and not path.is_empty() and u.pos.is_equal_approx(path[0]): path.remove_at(0)
 	for cell in marked: grid.set_point_solid(cell,false)
 	return path
 
@@ -361,8 +346,7 @@ func detour_path(u:Sim.Unit,blocker:Sim.Unit=null) -> PackedVector2Array:
 	if u.kind<44: mark_parked(u.bounds,-1)
 	var path:=PackedVector2Array()
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
-		var avoid:=u.course[0] if blocker and not blocker.moving else Vector2.INF
-		path=retry_route(nav,start,goal,avoid)
+		path=grid_route(nav,start,goal)
 		if blocker: path=passing_path(path,blocker)
 	if u.kind<44: mark_parked(u.bounds,1)
 	if not stepping: clear_overlay()
@@ -383,7 +367,7 @@ func detour(u:Sim.Unit, blocker:Sim.Unit):
 		for v in sim.explorers:
 			if v!=blocker and v!=u and v.course.is_empty() and v.pos.distance_to(blocker.pos)<130:
 				candidates.append(v)
-		# Yield searches use swept reservations instead of parked hulls.
+		# Yield searches use committed cells instead of parked hulls.
 		clear_overlay()
 		var marked:Array[Vector2i]=[]
 		for scout in candidates:
@@ -432,7 +416,7 @@ func side_path(scout:Sim.Unit,leader:Sim.Unit) -> PackedVector2Array:
 
 # Build the index only on the first collision query of a busy tick.
 # Slots are stable until combat starts. An old bucket entry cannot cause
-# a false hit because we always test the current swept rectangle.
+# a false hit because we always test the current reservation.
 const BUCKET:=96.0
 const INDEX_THRESHOLD:=32
 var stepping:=false
@@ -460,25 +444,25 @@ func index_ship(slot:int,box:Rect2):
 			buckets[key].append(slot)
 
 func step_blocker(u:Sim.Unit,point:Vector2) -> Sim.Unit:
-	var sweep:=u.bounds.merge(Rect2(point-u.frame.size/2,u.frame.size))
+	var landing:=Rect2(point-u.frame.size/2,u.frame.size)
 	var fleet:=sim.units
 	if not stepping or fleet.size()<INDEX_THRESHOLD:
 		for other in fleet:
-			if other!=u and other.kind<44 and sweep.intersects(other.reserved): return other
+			if other!=u and other.kind<44 and landing.intersects(other.reserved): return other
 		return null
 	if reservations.is_empty():
 		reservations.resize(fleet.size())
 		for i in fleet.size():
 			if fleet[i].kind<44: index_ship(i,fleet[i].reserved)
-	var lo:=Vector2i((sweep.position/BUCKET).floor())
-	var hi:=Vector2i((sweep.end/BUCKET).floor())
+	var lo:=Vector2i((landing.position/BUCKET).floor())
+	var hi:=Vector2i((landing.end/BUCKET).floor())
 	var first:=fleet.size()
 	for x in range(lo.x,hi.x+1):
 		for y in range(lo.y,hi.y+1):
 			var key:=Vector2i(x,y)
 			if not buckets.has(key): continue
 			for i:int in buckets[key]:
-				if i<first and fleet[i]!=u and sweep.intersects(reservations[i]): first=i
+				if i<first and fleet[i]!=u and landing.intersects(reservations[i]): first=i
 	return fleet[first] if first<fleet.size() else null
 
 func sidestep(u:Sim.Unit) -> bool:
@@ -496,24 +480,72 @@ func sidestep(u:Sim.Unit) -> bool:
 		if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
 		var point:=grid.get_point_position(next)
 		if point==u.previous_cell or step_blocker(u,point): continue
-		# A ship already firing at our target will stay in its cell.
-		# Include its hull in the entire bypass, not only the first step.
-		var marked:Array[Vector2i]=[]
-		var target:Sim.Unit=sim.battle.pursuit.get(u) if sim.battle and u.owner==0 and not u.close_attack else null
-		if target:
-			for other in sim.units:
-				if other!=u and other.kind<44 and other.course.is_empty() and sim.battle.pursuit.get(other)==target:
-					mask_hull(grid,u.frame.size,other.bounds,marked)
-		var path:=grid_route(grid,next,goal,false,target!=null)
-		for c in marked: grid.set_point_solid(c,false)
+		if u.owner==0 and sim.battle and sim.battle.pursuit.has(u) and not u.close_attack:
+			# Retain a bend during a sidestep. On straight segments
+			# rejoin the old line at the next reachable point.
+			var bend:=u.course.size()>1 and u.course[0]-u.pos!=u.course[1]-u.course[0]
+			if u.course[0]==u.previous_cell or bend:
+				u.course.insert(0,point)
+				return true
+			if u.course.size()>1 and (u.course[1]-point).abs().x<=Sim.CELL and (u.course[1]-point).abs().y<=Sim.CELL:
+				u.course[0]=point
+				return true
+			var cells:Array[Vector2i]=[next]
+			for pt in u.course: cells.append(grid_cell(grid,pt))
+			u.course=attack_path(grid,cells)
+			return true
+		var path:=grid_route(grid,next,goal)
 		if path.is_empty() or path.size()>u.course.size()+1: continue
 		u.course=path
 		return true
 	return false
 
+# 0xB0F4..0xB241 plans when the attack timer expires. The first
+# step may be around a corner. Keep the existing route if the group
+# cannot reach the first bend using the three local directions.
+func departure_path(u:Sim.Unit):
+	if u.course.size()<2 or u.frame.size!=Sim.SHIP or not sim.battle: return
+	var target:Sim.Unit=sim.battle.pursuit.get(u)
+	if not target: return
+	var grid:=pursuit_grid(u.frame.size)
+	var first:=grid_cell(grid,u.course[0])
+	var bend:=u.course.size()-1
+	while bend>0 and not line_clear(grid,first,grid_cell(grid,u.course[bend])):
+		bend-=1
+	if bend==0: return
+	var goal:=grid_cell(grid,u.course[bend])
+	var marked:Array[Vector2i]=[]
+	for other in sim.units:
+		if other!=u and other.kind<44 and not other.moving:
+			mask_hull(grid,u.frame.size,other.bounds,marked)
+	var path:=approach_bend(grid,grid_cell(grid,u.pos),goal)
+	for c in marked: grid.set_point_solid(c,false)
+	if path.is_empty(): return
+	var tail:=grid_route(grid,goal,grid_cell(grid,target.pos).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE),true,true)
+	u.course=path+(tail.slice(1) if tail.size()>1 else u.course.slice(bend+1))
+
+static func grid_cell(grid:AStarGrid2D,point:Vector2) -> Vector2i:
+	return Vector2i(((point-grid.offset)/Sim.CELL).round())
+
+static func approach_bend(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> PackedVector2Array:
+	var path:=PackedVector2Array()
+	while cell!=goal:
+		var dir:=DIRECTIONS.find((goal-cell).sign())
+		var previous:=cell
+		for turn in [0,1,-1]:
+			var next:=cell+Vector2i(DIRECTIONS[posmod(dir+turn,8)])
+			if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
+			if next.distance_squared_to(goal)>=cell.distance_squared_to(goal): continue
+			cell=next
+			path.append(grid.get_point_position(cell))
+			break
+		if cell==previous: return PackedVector2Array()
+	return path
+
 func move_ship(u:Sim.Unit,slot:=-1):
 	if u.attack_delay>0:
 		u.attack_delay-=1
+		if u.attack_delay==0 and not u.moving: departure_path(u)
 		if not u.moving: return
 	if u.course.is_empty(): return
 	var moving:=u.moving
@@ -539,7 +571,7 @@ func advance_ship(u:Sim.Unit):
 					sim.battle.goal_cells.erase(u)
 			elif u.waiting in [15,80]:
 				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
-					pursue(u,sim.battle.pursuit[u].pos,u.course[0] if not other.moving else Vector2.INF)
+					pursue(u,sim.battle.pursuit[u].pos)
 				else: detour(u,other)
 			return
 		u.previous_cell=u.pos
@@ -553,6 +585,8 @@ func advance_ship(u:Sim.Unit):
 	u.pos.x=move_toward(u.pos.x,u.course[0].x,u.step_size)
 	u.pos.y=move_toward(u.pos.y,u.course[0].y,u.step_size)
 	if u.pos.is_equal_approx(u.course[0]):
+		# CD 0xBCB7 keeps the movement heading through the arrival tick.
+		if u.kind==33: u.turned=true
 		u.course.remove_at(0)
 		u.moving=false
 
@@ -560,11 +594,8 @@ func update_routes(station:Sim.Unit):
 	rebuild_paths()
 	for u in sim.units:
 		if not u.navigating or u.course.is_empty(): continue
-		var previous:=u.bounds
 		for pt in u.course:
 			var next:=Rect2(pt-u.frame.size/2,u.frame.size)
-			if previous.merge(next).intersects(station.bounds):
-				u.course.clear()
-				u.moving=false
+			if next.intersects(station.bounds):
+				u.stop_after_step()
 				break
-			previous=next

@@ -14,11 +14,7 @@ func run_for(seconds:float):
 	for i in roundi(seconds*60):
 		m.tick(1.0/60)
 		for ship in [m.mother]+m.explorers:
-			# DOS checks the entire landing hull against static objects.
-			# Moving ships still need continuous separation during transit.
-			var hull:Rect2=ship.bounds
-			if ship.moving and not ship.course.is_empty():
-				hull=Rect2(ship.course[0]-ship.frame.size/2,ship.frame.size)
+			var hull:Rect2=ship.reserved
 			var first:=Vector2i((hull.position/Mission.CELL).floor())
 			var last:=Vector2i(((hull.end-Vector2.ONE*0.001)/Mission.CELL).floor())
 			for y in range(first.y,last.y+1):
@@ -26,7 +22,7 @@ func run_for(seconds:float):
 					if Vector2i(x,y) in m.terrain_solid: clipped=true
 			for station in m.units:
 				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
-				if station.mobile and station!=ship and ship.bounds.intersects(station.bounds): clipped=true
+				if station.mobile and station!=ship and hull.intersects(station.reserved): clipped=true
 
 func test_burst_orders():
 	var sim:=Mission.new()
@@ -117,7 +113,10 @@ func test_halt_ownership():
 	sim.selected.append(friend)
 	sim.commands.halt()
 	check(sim.battle.pursuit.get(enemy)==friend and enemy.course.size()==1 and enemy.moving,"halt leaves hostile pursuit intact")
-	check(not sim.battle.pursuit.has(friend) and friend.course.is_empty() and not friend.moving,"halt friendly ship in mixed selection")
+	check(not sim.battle.pursuit.has(friend) and friend.course.size()==1 and friend.moving,"halt keeps the committed friendly step")
+	var stop:=friend.committed_pos
+	for tick in 12: sim.movement.move_ship(friend)
+	check(friend.pos==stop and not friend.moving and friend.course.is_empty(),"halt ends on the reserved cell")
 
 func test_control_groups():
 	var sim:=Mission.new()
@@ -318,6 +317,30 @@ func test_hull_masks():
 					if grid.is_point_solid(cell)!=obstacle.intersects(hull): valid=false
 	check(valid,"navigation mask matches hull overlap including flush edges")
 
+func test_cell_release():
+	for indexed in [false,true]:
+		var sim:=Mission.new()
+		sim.units.clear()
+		sim.terrain_solid.clear()
+		sim.movement.rebuild_paths()
+		var front:=sim.spawn(33,0,Vector2(503,480),"")
+		var back:=sim.spawn(33,0,Vector2(455,480),"")
+		if indexed:
+			for i in sim.movement.INDEX_THRESHOLD:
+				sim.spawn(33,0,Vector2(503+i*48,960),"")
+		front.course.append(Vector2(527,480))
+		back.course.append(Vector2(479,480))
+		back.convoy=true
+		sim.step_units()
+		check(front.moving and back.moving and not front.reserved.intersects(back.reserved),"following ship enters freed cells on same tick, indexed=%s"%indexed)
+		check(front.bounds.intersects(back.reserved) and sim.movement.step_blocker(back,front.committed_pos)==front,"only the new cells block a step")
+		var cell:=front.committed_pos
+		check(sim.movement.route([front],Vector2(503,360)) and front.moving and front.committed_pos==cell,"new order preserves committed step")
+		sim.selected.assign([front])
+		sim.commands.halt()
+		for tick in 12: sim.step_units()
+		check(front.pos==cell and back.pos==Vector2(479,480) and front.course.is_empty(),"halt cannot reclaim a vacated cell")
+
 func test_traffic():
 	var sim:=Mission.new()
 	sim.units.clear()
@@ -395,7 +418,7 @@ func test_basic_passing():
 		var passed:=false
 		for i in 200:
 			sim.step_units()
-			if a.bounds.intersects(b.bounds): clear=false
+			if a.reserved.intersects(b.reserved): clear=false
 			if sim.cell_at(a.pos)==center-axis+right and sim.cell_at(b.pos)==center+axis-right:
 				passed=true
 		check(clear and passed and a.pos==end_a and b.pos==end_b,"BASIC head-on along %s passes right and resumes both orders"%axis)
@@ -433,37 +456,40 @@ func test_basic_approach():
 	var delays:=sim.explorers.map(func(u): return u.attack_delay)
 	check(delays==[12,15,14,13],"BASIC attack assigns a separate delay to each Explorer")
 	var departed:={}
-	var leader_path:Array[Vector2i]=[]
+	# CD fixture columns: tick, Explorer index, reserved anchor x and y.
+	var steps:=PackedStringArray()
+	var last:=starts.duplicate()
 	var fired:={}
+	var overlap_ticks:=0
 	var clear:=true
 	for tick in range(1,801):
 		sim.tick(Mission.STEP_DT)
-		var leader:=sim.explorers[2]
-		if leader.moving:
-			var next:=sim.cell_at(leader.course[0])
-			if leader_path.is_empty() or leader_path.back()!=next: leader_path.append(next)
+		var overlap:=false
 		for i in sim.explorers.size():
-			if i not in departed and sim.explorers[i].pos!=starts[i]: departed[i]=tick
+			var u:=sim.explorers[i]
+			if u.committed_pos!=last[i]:
+				var c:=sim.cell_at(u.committed_pos)
+				steps.append("%d %d %d %d"%[tick,i,c.x,c.y])
+				last[i]=u.committed_pos
+			if i not in departed and u.pos!=starts[i]: departed[i]=tick
+			for j in i:
+				var other:=sim.explorers[j]
+				if u.reserved.intersects(other.reserved): clear=false
+				if u.bounds.intersects(other.bounds): overlap=true
+		if overlap: overlap_ticks+=1
 		for shot in sim.battle.shots:
 			if shot.source in sim.explorers and shot.target==pack:
 				var index:=sim.explorers.find(shot.source)
 				if index not in fired: fired[index]=tick
 		# Keep the target alive until the last ship has fired.
 		sim.battle.shots.clear()
-		for a in sim.explorers:
-			for b in sim.explorers:
-				if a!=b and a.bounds.intersects(b.bounds): clear=false
 	check(departed=={0:13,1:16,2:15,3:14},"BASIC group starts on CD movement ticks")
-	check(leader_path.size()==28 and leader_path[6]==Vector2i(36,26) and leader_path[20]==Vector2i(50,26) and leader_path[22]==Vector2i(52,25),"BASIC lead Explorer takes CD bends below wall")
-	check(fired.keys()==[2,1,3,0] and fired[2]==346,"BASIC first shot tick and firing order match CD")
+	check(steps==FileAccess.get_file_as_string("res://tests/basic_fleet.txt").split("\n",false),"BASIC all 131 reserved steps match CD")
+	check(overlap_ticks==61,"BASIC sprite rectangles overlap on the same number of ticks as CD")
+	check(fired=={0:538,1:401,2:346,3:473},"BASIC all four first shots match CD ticks")
 	check(sim.explorers.map(func(u): return sim.cell_at(u.pos).y)==[27,23,21,25],"BASIC four CD firing rows")
-	# Keep the entire wave within one second of CD, without allowing
-	# the sprite overlaps measured in the original shared-grid probe.
-	var cd_ticks:=[538,401,346,473]
-	for i in cd_ticks.size():
-		check(fired.has(i) and absi(fired[i]-cd_ticks[i])<=Mission.STEP_HZ,"BASIC Explorer %d first shot near CD tick %d"%[i,cd_ticks[i]])
 	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,pack))
-	check(clear and stopped and fired.size()==4,"BASIC four Explorers stop at CD firing boundary and fire without overlap")
+	check(clear and stopped and fired.size()==4,"BASIC four Explorers fire from distinct cells at CD firing boundary")
 
 func test_navigation_cd():
 	for kind in [33,6,40,42]:
@@ -1763,8 +1789,8 @@ func test_terran_fleet():
 		sim.step_units()
 		for a in sim.units:
 			for b in sim.units:
-				if a!=b and a.bounds.intersects(b.bounds): clear=false
-	check(clear and sim.units.all(func(u): return u.course.is_empty() and u.pos.x>450),"carrier, droid and ROC4 move together without overlaps")
+				if a!=b and a.reserved.intersects(b.reserved): clear=false
+	check(clear and sim.units.all(func(u): return u.course.is_empty() and u.pos.x>450),"carrier, droid and ROC4 reserve distinct footprints")
 	# Same passage for a single-cell droid and a four-cell carrier.
 	for y in range(Mission.GRID.y):
 		if y!=13: sim.terrain_solid[Vector2i(25,y)]=true
@@ -2002,6 +2028,7 @@ func _initialize():
 	test_components()
 	test_hull_masks()
 	test_landing_plan()
+	test_cell_release()
 	test_traffic()
 	test_fog()
 	test_demolition()

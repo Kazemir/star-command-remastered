@@ -60,7 +60,7 @@ func begin(player_name:="") -> Sim:
 	return sim
 
 static func hull(u:Sim.Unit) -> Dictionary:
-	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"rally":u.rally,"kind":u.kind,"owner":u.owner,"pos":u.pos,"title":u.title,"hp":u.hp.duplicate(),
+	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"rally":u.rally,"kind":u.kind,"owner":u.owner,"pos":u.committed_pos,"title":u.title,"hp":u.hp.duplicate(),
 		"home":u.home,"towers_built":u.towers_built,"retreat_issued":u.retreat_issued,
 		"home_pending":u.home_pending or (u.owner>1 and not u.course.is_empty() and u.course[-1]==u.home),
 		"maximum":u.maximum.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
