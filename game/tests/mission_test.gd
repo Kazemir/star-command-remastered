@@ -433,10 +433,15 @@ func test_basic_approach():
 	var delays:=sim.explorers.map(func(u): return u.attack_delay)
 	check(delays==[12,15,14,13],"BASIC attack assigns a separate delay to each Explorer")
 	var departed:={}
+	var leader_path:Array[Vector2i]=[]
 	var fired:={}
 	var clear:=true
 	for tick in range(1,801):
 		sim.tick(Mission.STEP_DT)
+		var leader:=sim.explorers[2]
+		if leader.moving:
+			var next:=sim.cell_at(leader.course[0])
+			if leader_path.is_empty() or leader_path.back()!=next: leader_path.append(next)
 		for i in sim.explorers.size():
 			if i not in departed and sim.explorers[i].pos!=starts[i]: departed[i]=tick
 		for shot in sim.battle.shots:
@@ -449,8 +454,14 @@ func test_basic_approach():
 			for b in sim.explorers:
 				if a!=b and a.bounds.intersects(b.bounds): clear=false
 	check(departed=={0:13,1:16,2:15,3:14},"BASIC group starts on CD movement ticks")
+	check(leader_path.size()==28 and leader_path[6]==Vector2i(36,26) and leader_path[20]==Vector2i(50,26) and leader_path[22]==Vector2i(52,25),"BASIC lead Explorer takes CD bends below wall")
 	check(fired.keys()==[2,1,3,0] and fired[2]==346,"BASIC first shot tick and firing order match CD")
 	check(sim.explorers.map(func(u): return sim.cell_at(u.pos).y)==[27,23,21,25],"BASIC four CD firing rows")
+	# Keep the entire wave within one second of CD, without allowing
+	# the sprite overlaps measured in the original shared-grid probe.
+	var cd_ticks:=[538,401,346,473]
+	for i in cd_ticks.size():
+		check(fired.has(i) and absi(fired[i]-cd_ticks[i])<=Mission.STEP_HZ,"BASIC Explorer %d first shot near CD tick %d"%[i,cd_ticks[i]])
 	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,pack))
 	check(clear and stopped and fired.size()==4,"BASIC four Explorers stop at CD firing boundary and fire without overlap")
 

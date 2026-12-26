@@ -2077,6 +2077,11 @@ def basic_fleet(order_draws):
     grid=bytearray(19200)
     for i,j in rocks|packs|set().union(*(hull_cells(*p) for p in starts)):
         grid[i*120+j]=1
+    # Friendly headquarters, academy and parked flagship also occupy the field.
+    for left,bottom,w,h in [(20,20,6,6),(22,14,2,4),(20,14,2,2)]:
+        for i in range(left,left+w):
+            for j in range(bottom-h+1,bottom+1):
+                grid[i*120+j]=1
     cpu.mem_write(occupancy,bytes(grid))
     put(target+0xc,1,0,44)
     put(target+0x24,65*24,21*24,65,21)
@@ -2100,6 +2105,7 @@ def basic_fleet(order_draws):
     draw=1
     departed={}
     fired={}
+    overlap_ticks=set()
     # Stop at projectile allocation. Leave the pack intact for all four shots.
     def first_shot(machine,addr,size,_):
         fired[k]=(tick,get(u+0x2c),get(u+0x30))
@@ -2109,6 +2115,11 @@ def basic_fleet(order_draws):
         # The movement routine walks the entire linked list on one shared grid.
         run(0xae58,0x2219,limit=5000000,eax=world)
         for k,u in enumerate(fleet):
+            # Pixel rectangles can overlap even with disjoint reserved cells.
+            for v in fleet[k+1:]:
+                assert any(abs(get(u+o)-get(v+o))>=2 for o in (0x2c,0x30))
+                if all(abs(get(u+o)-get(v+o))<46 for o in (0x24,0x28)):
+                    overlap_ticks.add(tick)
             if get(u+0xb8)>0: departed.setdefault(k,tick)
             if k in fired: continue
             cpu.reg_write(x.UC_X86_REG_ESI,u)
@@ -2116,11 +2127,12 @@ def basic_fleet(order_draws):
             cpu.reg_write(x.UC_X86_REG_ESP,stack)
             cpu.emu_start(0xcb8f,0xceed,count=50000)
             assert cpu.reg_read(x.UC_X86_REG_EIP) in (0xceed,0x1da71)
-    return departed,fired
+    return departed,fired,overlap_ticks
 
-departures,shots=basic_fleet([10,13,12,11])
+departures,shots,overlaps=basic_fleet([10,13,12,11])
 assert departures=={0:13,1:16,2:15,3:14}
-assert shots=={2:(346,57,21),1:(401,57,23),3:(461,57,25),0:(526,57,27)}
+assert shots=={2:(346,57,21),1:(401,57,23),3:(473,57,25),0:(538,57,27)}
+assert len(overlaps)==61 and min(overlaps)==162
 # Even the 16-tick timer is cut short by the retry on failed step 15.
 assert basic_fleet([0,1,13,14])[0]=={0:3,1:4,2:16,3:16}
 print("CD BASIC: shared grid, staggered departures and four first shots OK")

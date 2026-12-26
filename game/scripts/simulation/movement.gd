@@ -65,14 +65,38 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 
 # CD 0x210FC walks diagonally until one axis matches, then straight.
 # Use the hull grid's obstacle search only if the direct route fails.
-static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false) -> PackedVector2Array:
+static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false,via_bends:=false) -> PackedVector2Array:
 	var path:=PackedVector2Array()
 	var cell:=start
 	while grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
 		path.append(grid.get_point_position(cell))
 		if cell==goal: return path
 		cell+=(goal-cell).sign()
-	return grid.get_point_path(start,goal,partial)
+	if not via_bends: return grid.get_point_path(start,goal,partial)
+	return attack_path(grid,grid.get_id_path(start,goal,partial))
+
+# CD 0x20622 supplies bends, not every tile. Walk diagonally toward the
+# farthest visible point on the A* route, checking the same footprint grid.
+static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2Array:
+	var result:=PackedVector2Array()
+	if cells.is_empty(): return result
+	result.append(grid.get_point_position(cells[0]))
+	var i:=0
+	while i<cells.size()-1:
+		var j:=cells.size()-1
+		while j>i+1:
+			var probe:=cells[i]
+			while probe!=cells[j]:
+				probe+=(cells[j]-probe).sign()
+				if grid.is_point_solid(probe): break
+			if not grid.is_point_solid(probe): break
+			j-=1
+		var cell:=cells[i]
+		while cell!=cells[j]:
+			cell+=(cells[j]-cell).sign()
+			result.append(grid.get_point_position(cell))
+		i=j
+	return result
 
 # CAMP31: a diagonal landing can be clear while the swept hull clips a
 # parked neighbour. Exclude that step for one search, keeping the shared
@@ -197,9 +221,9 @@ func overflow_cell(goal:Vector2i,plan:LandingPlan,region:int,slots:OverflowSlots
 	return Vector2i(-1,-1)
 
 func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
-	return route(ships,target.pos,false,destinations,false,target if close_attack else null)
+	return route(ships,target.pos,false,destinations,false,target if close_attack else null,not close_attack)
 
-func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false,close_target:Sim.Unit=null) -> bool:
+func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false,close_target:Sim.Unit=null,attack:=false) -> bool:
 	var indexed:=group_units.size()>=INDEX_THRESHOLD
 	var plan:=LandingPlan.new(nav,indexed)
 	var members:={}
@@ -246,7 +270,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			if not landings.has(region): landings[region]=OverflowSlots.new()
 			cell=overflow_cell(goal,plan,region,landings[region])
 		if cell.x == -1: continue
-		var path := grid_route(nav,start,cell)
+		var path := grid_route(nav,start,cell,false,attack)
 		if path.is_empty(): continue
 		if sent==0: line=path.duplicate()
 		plan.reserve(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
@@ -472,7 +496,16 @@ func sidestep(u:Sim.Unit) -> bool:
 		if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
 		var point:=grid.get_point_position(next)
 		if point==u.previous_cell or step_blocker(u,point): continue
-		var path:=grid_route(grid,next,goal)
+		# A ship already firing at our target will stay in its cell.
+		# Include its hull in the entire bypass, not only the first step.
+		var marked:Array[Vector2i]=[]
+		var target:Sim.Unit=sim.battle.pursuit.get(u) if sim.battle and u.owner==0 and not u.close_attack else null
+		if target:
+			for other in sim.units:
+				if other!=u and other.kind<44 and other.course.is_empty() and sim.battle.pursuit.get(other)==target:
+					mask_hull(grid,u.frame.size,other.bounds,marked)
+		var path:=grid_route(grid,next,goal,false,target!=null)
+		for c in marked: grid.set_point_solid(c,false)
 		if path.is_empty() or path.size()>u.course.size()+1: continue
 		u.course=path
 		return true
