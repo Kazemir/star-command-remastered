@@ -2062,7 +2062,7 @@ print("CD placement: all six buildings lock camera, four abilities leave it free
 
 # BASIC after removing the three towers. Replay normal attack orders with
 # controlled draws, then use a constant draw for subsequent movement retries.
-def basic_fleet(order_draws):
+def basic_fleet(order_draws, tower=False):
     global cpu,draw
     cpu=fresh_cpu()
     cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
@@ -2083,7 +2083,7 @@ def basic_fleet(order_draws):
             for j in range(bottom-h+1,bottom+1):
                 grid[i*120+j]=1
     cpu.mem_write(occupancy,bytes(grid))
-    put(target+0xc,1,0,44)
+    put(target+0xc,1,4 if tower else 0,53 if tower else 44)
     put(target+0x24,65*24,21*24,65,21)
     put(target+0x4c,30,30)
     for k,(u,(i,j)) in enumerate(zip(fleet,starts)):
@@ -2107,7 +2107,7 @@ def basic_fleet(order_draws):
     fired={}
     overlap_ticks=set()
     steps=[]
-    # Stop at projectile allocation. Leave the pack intact for all four shots.
+    # Stop at projectile allocation. Leave the target intact for all four shots.
     def first_shot(machine,addr,size,_):
         fired[k]=(tick,get(u+0x2c),get(u+0x30))
         machine.emu_stop()
@@ -2136,7 +2136,46 @@ departures,shots,overlaps,steps=basic_fleet([10,13,12,11])
 assert steps==(ROOT/'game/tests/basic_fleet.txt').read_text().splitlines()
 assert departures=={0:13,1:16,2:15,3:14}
 assert shots=={2:(346,57,21),1:(401,57,23),3:(473,57,25),0:(538,57,27)}
+assert basic_fleet([10,13,12,11],tower=True)==(departures,shots,overlaps,steps)
 assert len(overlaps)==61 and min(overlaps)==162
 # Even the 16-tick timer is cut short by the retry on failed step 15.
 assert basic_fleet([0,1,13,14])[0]=={0:3,1:4,2:16,3:16}
 print("CD BASIC: shared grid, staggered departures and four first shots OK")
+
+# Controlled CD movement with explicit waypoints in a two-cell lane.
+def mixed_lane():
+    global cpu,draw
+    cpu=fresh_cpu()
+    draw=1
+    fleet=[ship+i*0x300 for i in range(3)]
+    put(world,ship)
+    put(world+8,nav_view)
+    put(world+0x10,0x250000)
+    put(world+0x18,planner,players)
+    put(planner+0x16fc,world)
+    cpu.mem_write(players+0xc86,bytes([2]))
+    grid=bytearray([1]*19200)
+    for i in range(10,61):
+        for j in (23,24): grid[i*120+j]=0
+    hulls=[(40,2,24,4,2),(42,3,23,1,1),(37,0,21,2,2)]
+    for k,(u,(kind,cls,i,w,h)) in enumerate(zip(fleet,hulls)):
+        for a in range(i,i+w):
+            for b in range(25-h,25): grid[a*120+b]=1
+        put(u+0x10,cls,kind)
+        put(u+0x24,i*24,24*24,i,24,i+8,24,i+8,24,-1,-1)
+        put(u+0x4c,30,30,10,10,10,10)
+        put(u+0xbc,rows[kind*7][9],-1)
+        put(u+0x190,rows[kind*7][7])
+        cpu.mem_write(u+0x221,bytes([1]))
+        put(u+0x226,fleet[k+1] if k<2 else 0)
+    cpu.mem_write(occupancy,bytes(grid))
+    for tick in range(1,121):
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        step,phase=divmod(tick-1,24)
+        for u,(kind,_,i,_,_) in zip(fleet,hulls):
+            assert (get(u+0x2c),get(u+0x30))==(i+step+1,24)
+            offset=min(24,(phase+1)*rows[kind*7][9])
+            assert (get(u+0x24),get(u+0x28))==((i+step)*24+offset,24*24), (tick,kind,get(u+0x24),offset)
+
+mixed_lane()
+print("CD mixed lane: carrier, droid and ROC4 lockstep for five cells OK")

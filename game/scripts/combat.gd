@@ -222,7 +222,7 @@ func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	u.close_attack=close_attack
 	# CD 0x174B3 sets 2..16 ticks per attacker. The 15th failed
 	# step forces a replan even if the original timer has not expired.
-	if not close_attack and v.kind<=Sim.PACK and not in_range(u,v):
+	if not close_attack and not in_range(u,v):
 		u.attack_delay=mini(15,2+order_rng.randi()%15)
 	pursuit[u]=v
 	goal_cells[u]=sim.cell_at(v.pos)

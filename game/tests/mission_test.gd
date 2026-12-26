@@ -437,7 +437,7 @@ func test_basic_passing():
 	var path:=field.movement.detour_path(ship,other)
 	check(path.size()>1 and field.cell_at(path[1])==Vector2i(31,15),"BASIC keeps clear left detour when right is blocked")
 
-func test_basic_approach():
+func test_basic_approach(tower:bool):
 	var sim:=Mission.new()
 	sim.battle.order_rng.seed=145402
 	sim.rng.seed=1234
@@ -448,9 +448,13 @@ func test_basic_approach():
 	var path:=Mission.Movement.grid_route(sim.nav,start,goal)
 	check(not path.is_empty() and path[-1]==sim.nav.get_point_position(goal) and path.has(sim.nav.get_point_position(Vector2i(50,26))),"BASIC long route passes below the wall")
 	sim.explored.fill(1)
-	var pack:=sim.find_type(44)
+	var target:=sim.find_type(44)
+	if tower:
+		sim.units.erase(target)
+		target=sim.spawn(53,2,target.pos,"Missile Base")
+		sim.movement.rebuild_paths()
 	sim.selected.assign(sim.explorers)
-	check(sim.commands.order(pack.pos) and sim.battle.pursuit.size()==4,"BASIC four Explorer attack orders")
+	check(sim.commands.order(target.pos) and sim.battle.pursuit.size()==4,"BASIC four Explorer attack orders")
 	# Match the four CD order timers in probe_combat.py.
 	var starts:=sim.explorers.map(func(u): return u.pos)
 	var delays:=sim.explorers.map(func(u): return u.attack_delay)
@@ -478,7 +482,7 @@ func test_basic_approach():
 				if u.bounds.intersects(other.bounds): overlap=true
 		if overlap: overlap_ticks+=1
 		for shot in sim.battle.shots:
-			if shot.source in sim.explorers and shot.target==pack:
+			if shot.source in sim.explorers and shot.target==target:
 				var index:=sim.explorers.find(shot.source)
 				if index not in fired: fired[index]=tick
 		# Keep the target alive until the last ship has fired.
@@ -488,8 +492,37 @@ func test_basic_approach():
 	check(overlap_ticks==61,"BASIC sprite rectangles overlap on the same number of ticks as CD")
 	check(fired=={0:538,1:401,2:346,3:473},"BASIC all four first shots match CD ticks")
 	check(sim.explorers.map(func(u): return sim.cell_at(u.pos).y)==[27,23,21,25],"BASIC four CD firing rows")
-	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,pack))
+	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,target))
 	check(clear and stopped and fired.size()==4,"BASIC four Explorers fire from distinct cells at CD firing boundary")
+
+func test_mixed_lane():
+	var sim:=Mission.new()
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	for x in range(10,61):
+		for y in [22,25]: sim.terrain_solid[Vector2i(x,y)]=true
+	sim.movement.rebuild_paths()
+	var goals:={}
+	var starts:={}
+	for spec in [[40,24],[42,23],[37,21]]:
+		var u:=sim.spawn(spec[0],0,Vector2.ZERO,"")
+		var grid:=sim.movement.pursuit_grid(u.frame.size)
+		u.pos=grid.get_point_position(Vector2i(spec[1],25-int(u.frame.size.y/23)))
+		starts[u]=u.pos
+		goals[u]=u.pos+Vector2.RIGHT*8*Mission.CELL
+	check(sim.movement.route(sim.units,goals[sim.units[0]],false,goals),"mixed fleet accepts lane order")
+	# CD 0xAE58 reserves the next cell on ticks 1, 25, 49, 73 and 97.
+	for tick in 120:
+		sim.step_units()
+		var step:=floori(tick/24.0)
+		for u in sim.units:
+			var expected:Vector2=starts[u]+Vector2.RIGHT*(step+1)*Mission.CELL
+			var speed:=1 if u.kind==40 else 2
+			var pixels:=step*24+mini(24,(tick%24+1)*speed)
+			if u.committed_pos!=expected or u.pos!=starts[u]+Vector2.RIGHT*pixels:
+				check(false,"mixed lane CD position for kind %d at tick %d"%[u.kind,tick+1])
+				return
+	check(true,"mixed lane CD reservations and pixel positions for 120 ticks")
 
 func test_navigation_cd():
 	for kind in [33,6,40,42]:
@@ -2064,9 +2097,11 @@ func _initialize():
 	test_special_abilities()
 	test_radio()
 	test_paths()
+	test_mixed_lane()
 	test_navigation_cd()
 	test_basic_passing()
-	test_basic_approach()
+	test_basic_approach(false)
+	test_basic_approach(true)
 	test_close_attack()
 	test_halt_ownership()
 	test_control_groups()

@@ -214,10 +214,9 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	var indexed:=group_units.size()>=INDEX_THRESHOLD
 	var plan:=LandingPlan.new(nav,indexed)
 	var members:={}
-	if indexed:
-		for u in group_units: members[u]=true
+	for u in group_units: members[u]=true
 	for v in sim.units:
-		if (v in members if indexed else v in group_units): continue
+		if v in members: continue
 		var dest := v.pos if v==close_target or v.course.is_empty() else v.course[-1]
 		plan.reserve(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	var sent := 0
@@ -234,7 +233,7 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	for u in group_order:
 		if u.frame.size!=Sim.SHIP:
 			var goal_pos:Vector2=destinations.get(u,point)
-			var path:=hull_path(u,goal_pos,plan.areas)
+			var path:=hull_path(u,goal_pos,plan.areas,true,members)
 			if path.is_empty(): continue
 			plan.reserve(Rect2(path[-1]-u.frame.size/2,u.frame.size))
 			u.course=path
@@ -274,13 +273,16 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	sim.pulse.emit(point,Color("65ffe1"))
 	return true
 
-func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true) -> PackedVector2Array:
+func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true,members:Dictionary={}) -> PackedVector2Array:
 	var grid:=pursuit_grid(u.frame.size)
 	var start:=Vector2i(((u.committed_pos-grid.offset)/Sim.CELL).round())
 	var target:=Vector2i(((goal-grid.offset)/Sim.CELL).round())
 	var marked:Array[Vector2i]=[]
+	# A group member can vacate its starting cell on the very first tick.
+	# Its destination stays reserved in taken. step_blocker checks each landing.
 	for other in sim.units:
-		if other!=u and other.kind<44 and not other.moving: mask_hull(grid,u.frame.size,other.bounds,marked)
+		if other!=u and other.kind<44 and not other.moving and other not in members:
+			mask_hull(grid,u.frame.size,other.bounds,marked)
 	for area in taken: mask_hull(grid,u.frame.size,area,marked)
 	var path:=PackedVector2Array()
 	if grid.is_in_boundsv(start) and grid.is_in_boundsv(target) and not grid.is_point_solid(start):
