@@ -420,8 +420,49 @@ func test_slots():
 		check(loaded.commander==("Пилот %d"%i if i else "Командир") and loaded.restore().stock[103]==10+i,"slot %d reloads independently"%i)
 		check(loaded.erase() and not FileAccess.file_exists(loaded.path),"erase only slot %d"%i)
 
+func test_return_during_combat():
+	var path:=OS.get_temp_dir().path_join("scr-flight-%d.save"%OS.get_process_id())
+	var game:=Campaign.new(0,path)
+	var hq:=game.begin()
+	hq.jump_to=31
+	var sim:=game.jump(hq)
+	sim.rng.seed=31
+	sim.mineral_rng.seed=31
+	for tick in 496: sim.enemy_ai.step(sim)
+	var gun:Sim.Unit=sim.units.back()
+	var enemy_state:Dictionary=sim.enemy_ai.sides.duplicate(true)
+	sim.resources.clear()
+	var point:=sim.mother.pos+Vector2(-84,0)
+	sim.mining.add_deposit(point,103,3,0)
+	sim.mother.readiness=10
+	for tick in 160:
+		sim.mining.mine()
+		if not sim.shuttles.is_empty() and sim.shuttles[0].cargo: break
+	var stock:=sim.stock.duplicate()
+	gun.readiness=10
+	sim.battle.fire_driver(gun,sim.mother)
+	check(gun.kind==14 and not sim.battle.shots.is_empty() and sim.resources.is_empty() and not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null,"CAMP31 jump during attack and cargo return")
+	sim.jump_to=32
+	hq=game.jump(sim)
+	check(hq.stock==stock and hq.shuttles.is_empty(),"no early credit or shuttle transfer")
+	var disk:=Campaign.new(0,path)
+	disk.read()
+	hq=disk.restore()
+	hq.jump_to=31
+	var back:=disk.jump(hq)
+	check(back.enemy_ai.sides==enemy_state and back.units.back().pos==gun.pos and back.units.back().readiness==gun.readiness,"disk round trip keeps AI program, position and weapon readiness")
+	check(back.battle.shots.is_empty() and back.shuttles.is_empty() and back.stock==stock,"return clears transient projectiles and shuttles")
+	check(back.resources.size()==1 and back.resources.has(point) and back.resources[point].quantity==3,"cargo returned once to original deposit")
+	back.mother.pos=sim.mother.pos
+	back.mother.readiness=10
+	for tick in 320: back.mining.mine()
+	stock[103]+=3
+	check(back.stock==stock and Campaign.field_state(back).resources.is_empty(),"recovered cargo credited exactly once")
+	disk.erase()
+
 func _init():
 	test_slots()
+	test_return_during_combat()
 	test_enemy_harvest()
 	test_defence()
 	test_campaign_specialists()

@@ -1862,3 +1862,21 @@ for start in (0x2b4f9,0x2b73b):
     put(stack+0x30,1)
     run(start,0x2b771)
 print("CD defeat: CAMPLOSE, FX 114/115/116 spaced 100 ms, keyboard or mouse, FX 62 and campaign slots")
+
+# Sector resource grid. A pickup linked to a returning shuttle still
+# occupies one grid cell. Animation and size variants share a marker.
+grid = 0x320000
+for effect,marker in [(33,0),(100,2),(102,2),(103,3),(105,3),(106,4),
+                      (108,4),(109,5),(111,5),(112,1),(117,6)]:
+    for carrier,frame,period in [(0,0,1),(target,7,2)]:
+        cpu.mem_write(impact,bytes(0x40))
+        put(impact,carrier)
+        put(impact+8,effect)
+        put(impact+0x10,135+20*24,25+30*24)
+        put(impact+0x20,frame)
+        put(impact+0x34,period)
+        address=grid+4*(20*120+30)
+        put(address,0)
+        run(0x29d61,0x29e52,ebx=impact,edi=grid)
+        assert get(address)==marker
+print("CD sector grid: same resource marker for loose and attached pickups")
