@@ -428,7 +428,7 @@ def check_placement():
                     cpu.mem_write(address,b'\x00')
     for addr,value in saved.items():
         put(addr,value)
-    print("CD placement: distant clicks, occupancy and fog on every footprint edge OK")
+    print("CD placement: occupancy and fog inside a supplied viewport OK")
 
 check_placement()
 
@@ -1957,3 +1957,32 @@ for effect,marker in [(33,0),(100,2),(102,2),(103,3),(105,3),(106,4),
         run(0x29d61,0x29e52,ebx=impact,edi=grid)
         assert get(address)==marker
 print("CD sector grid: same resource marker for loose and attached pickups")
+
+# check_placement supplies the camera origin directly. Verify which origins
+# the player can actually reach before the click, including both map edges.
+view=0x992a4
+put(view+12,world,0x250000,0x260000)
+put(0xce8ac,3)
+put(0xce8b8,0)
+for head in (world,0x250000,0x260000): put(head,0)
+put(0x1bcea,ship)
+put(ship+0x14,6)
+def camera(): return get(view+0x28),get(view+0x2c)
+
+for pos,expected in [((20,14),(11,7)),((80,60),(71,53)),((3,4),(0,0)),((155,115),(140,105))]:
+    put(ship+0x2c,*pos)
+    put(0xce8ee,0)
+    put(0x1be12+3*64,1)
+    # Check the technology flag, skip payment eligibility, then enter placement.
+    run(0x2edb0,0x2eddd)
+    assert cpu.reg_read(x.UC_X86_REG_EDI)==1
+    run(0x2edea,0x2eec1)
+    assert camera()==expected and get(0xce8ee)==1
+    put(stack,0x320000)
+    run(0x5ab9,0x320000,eax=view,edx=120,ebx=51)
+    assert camera()==expected
+    run(0x2d26e,0x2d295)
+    assert get(0xce8ee)==0
+    run(0x5ab9,0x320000,eax=view,edx=120,ebx=51)
+    assert camera()==(120,51)
+print('CD Missile Base locks camera until cancel')
