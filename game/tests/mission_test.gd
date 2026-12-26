@@ -541,9 +541,81 @@ func test_building_approach(auto_scan:bool):
 		sim.resolve_effect(target,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
 		sim.spawn(33,2,scout.pos+Vector2(100,0),"")
 		var last:=sim.spawn(33,2,scout.pos+Vector2(180,0),"")
-		sim.tick(Mission.STEP_DT)
+		# First Explorer draws 1, 9 and 0 modulo ten, as in probe_combat.py.
+		for seed_value in [5,9]:
+			sim.rng.seed=seed_value
+			sim.battle.update()
+			check(not sim.battle.targets.has(scout) and not sim.battle.pursuit.has(scout),"no forced scan after target loss")
+		sim.rng.seed=2
+		sim.battle.update()
 		check(target not in sim.units and not sim.battle.pursuit.has(scout) and sim.battle.targets.get(scout)==last,
 			"first scan after building destruction keeps last eligible target")
+
+func test_obstructed_approach():
+	# Rows are west, east, north, south. Each entry is [tick, anchor x, anchor y].
+	var samples:={
+		"wall":[[157,43,50],[148,59,52],[147,48,41],[157,50,57]],
+		"east blocked":[[159,42,52],[158,58,51],[153,53,42],[150,51,58]],
+		"surrounded":[[159,42,45],[153,58,50],[153,53,42],[152,53,58]],
+		"redirect":[[159,42,46],[158,58,51],[141,52,42],[150,52,58]]}
+	for scenario in samples:
+		var sim:=Mission.new()
+		sim.units.clear()
+		sim.terrain_solid.clear()
+		var fleet:Array[Mission.Unit]=[]
+		for cell in [Vector2i(30,50),Vector2i(70,50),Vector2i(50,30),Vector2i(50,70)]:
+			fleet.append(sim.spawn(33,0,sim.nav.get_point_position(cell),""))
+		var kind:=73 if scenario=="wall" else 61
+		var target:=sim.spawn(kind,2,Vector2.ZERO,"")
+		target.pos=Vector2(1200,1223)+target.frame.size*Vector2(0.5,-0.5)
+		match scenario:
+			"wall":
+				for y in range(46,53): sim.terrain_solid[Vector2i(37,y)]=true
+			"east blocked":
+				for y in range(47,52): sim.terrain_solid[Vector2i(52,y)]=true
+			"surrounded":
+				for x in range(49,53):
+					for y in range(46,52):
+						if x in [49,52] or y in [46,51]: sim.terrain_solid[Vector2i(x,y)]=true
+			"redirect":
+				var tower:=sim.spawn(53,2,sim.nav.get_point_position(Vector2i(30,30)),"")
+				sim.movement.rebuild_paths()
+				sim.explored.fill(1)
+				sim.selected.assign([fleet[0]])
+				sim.battle.order_rng.seed=145402
+				check(sim.commands.order(tower.pos),"attack tower before changing target")
+				for tick in 18: sim.step_units()
+				check(fleet[0].moving and sim.cell_at(fleet[0].committed_pos)==Vector2i(30,49),"redirect during northbound step")
+		sim.movement.rebuild_paths()
+		sim.explored.fill(1)
+		sim.selected.assign(fleet)
+		sim.battle.order_rng.seed=145402 if kind==73 else 321905
+		var reserved:=fleet[0].committed_pos
+		check(sim.commands.order(target.pos) and fleet[0].committed_pos==reserved,"attack keeps committed step: "+scenario)
+		var fired:={}
+		var clear:=true
+		for tick in range(1,201):
+			sim.rng.seed=7
+			sim.tick(Mission.STEP_DT)
+			for u in fleet:
+				var c:=sim.cell_at(u.committed_pos)
+				if sim.nav.is_point_solid(c) or u.reserved.intersects(target.bounds): clear=false
+				if u==fleet[0] and scenario=="wall" and tick in [85,97]:
+					check(c==(Vector2i(37,54) if tick==85 else Vector2i(38,53)),"CD turn below wall at tick %d"%tick)
+				if u==fleet[0] and scenario=="redirect" and tick in [14,15]:
+					check(c==(Vector2i(30,49) if tick==14 else Vector2i(31,48)),"CD change of heading at tick %d"%tick)
+			for shot in sim.battle.shots:
+				var k:=fleet.find(shot.source)
+				if k>=0 and k not in fired:
+					var c:=sim.cell_at(shot.source.committed_pos)
+					fired[k]=[tick,c.x,c.y] if shot.target==target else []
+			sim.battle.shots.clear()
+		check(clear and sim.nav.is_point_solid(Vector2i(50,50)),"planning leaves building solid: "+scenario)
+		for k in fleet.size():
+			var expected:Array=samples[scenario][k]
+			var stop:=Vector2i(expected[1],expected[2])
+			check(fired.get(k)==expected and fleet[k].course.is_empty() and sim.cell_at(fleet[k].pos)==stop,
+				"CD %s side %d shot and stop %s"%[scenario,k,fired.get(k)])
 
 func test_mixed_lane():
 	var sim:=Mission.new()
@@ -2194,6 +2266,7 @@ func _initialize():
 	test_paths()
 	test_building_approach(false)
 	test_building_approach(true)
+	test_obstructed_approach()
 	test_mixed_lane()
 	test_navigation_cd()
 	test_basic_passing()

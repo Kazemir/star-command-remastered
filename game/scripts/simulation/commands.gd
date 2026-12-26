@@ -200,7 +200,11 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 			return false
 		for u in approach:
 			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
-	for u in group_units: sim.battle.focus(u,enemy,shift)
+	for u in group_units:
+		sim.battle.focus(u,enemy,shift)
+		# Explicit formation slots must survive a change of weapon focus.
+		if u.attack_delay>0 and u.frame.size==Sim.SHIP and enemy.kind>=50 and not destinations.has(u):
+			sim.movement.building_approach(u,enemy,sim.battle.order_rng)
 	sim.pulse.emit(enemy.pos,Color("65ffe1"))
 	return true
 

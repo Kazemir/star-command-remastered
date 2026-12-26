@@ -557,6 +557,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 			campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
 		battle.destruction.spawn(victim.kind,victim.owner,victim.bounds)
 		battle.loss_feedback(victim)
+		battle.remove_target(victim)
 		units.erase(victim)
 		if victim.kind==PACK:
 			mining.scatter(victim.pos)

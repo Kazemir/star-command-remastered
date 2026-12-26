@@ -584,40 +584,44 @@ func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
 	if target.frame.size==Vector2(46,92):
 		var first:=rng.randi()%PERIMETER.size()
 		var base:=goal
-		var found:=false
+		# If all 17 checks fail, CD keeps the final candidate (0x175DB).
 		for i in PERIMETER.size():
 			goal=base+PERIMETER[(first+i)%PERIMETER.size()]
-			if not nav.is_in_boundsv(goal): continue
-			if not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23)):
-				found=true
-				break
-		if not found: return
+			if nav.is_in_boundsv(goal) and not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23)): break
 	if not nav.is_in_boundsv(goal): return
-	var start:=sim.cell_at(u.pos)
-	var path:=PackedVector2Array()
-	var cell:=start
-	while cell!=goal:
-		cell+=(goal-cell).sign()
-		if nav.is_point_solid(cell): break
-		path.append(nav.get_point_position(cell))
-	# A direct approach starts on the planning tick. A bend consumes
-	# that tick on the initial waypoint instead (0xB2EE).
-	if cell.distance_squared_to(goal)<=2:
-		if not path.is_empty():
-			u.course=path
-			u.attack_delay-=1
-		return
-	# Approach the closest accessible edge when the hull hides the goal.
-	# Keep the original route around intervening terrain.
-	var area:=footprint(nav,Sim.SHIP,target.bounds)
-	if not area.has_point(cell): return
-	var best:=INF
-	for edge in [Vector2i(area.position.x-1,goal.y),Vector2i(area.end.x,goal.y),
-			Vector2i(goal.x,area.position.y-1),Vector2i(goal.x,area.end.y)]:
-		var dist:=goal.distance_squared_to(edge)
-		if dist>=best or not nav.is_in_boundsv(edge) or not line_clear(nav,start,edge): continue
-		best=dist
-		u.course=grid_route(nav,start,edge).slice(1)
+	var start:=sim.cell_at(u.committed_pos)
+	if not nav.is_in_boundsv(start): return
+	# 0x21235 temporarily clears the four goal tiles, including any
+	# building or wall there. Only the nine overlapping anchors can change.
+	var tiles:=pursuit_grid(Vector2(23,23))
+	var area:=Rect2i(goal+Vector2i.UP,Vector2i(2,2))
+	var changed:Array[Vector2i]=[]
+	for x in range(goal.x-1,goal.x+2):
+		for y in range(goal.y-1,goal.y+2):
+			var cell:=Vector2i(x,y)
+			if not nav.is_in_boundsv(cell) or not nav.is_point_solid(cell): continue
+			var clear:=true
+			for offset in [Vector2i.ZERO,Vector2i.UP,Vector2i.RIGHT,Vector2i(1,-1)]:
+				var tile:Vector2i=cell+offset
+				if not tiles.is_in_boundsv(tile) or (not area.has_point(tile) and tiles.is_point_solid(tile)):
+					clear=false
+					break
+			if clear:
+				nav.set_point_solid(cell,false)
+				changed.append(cell)
+	var direct:=line_clear(nav,start,goal)
+	var path:=grid_route(nav,start,goal,false,true) if direct or target.frame.size.y>=92 else PackedVector2Array()
+	for cell in changed: nav.set_point_solid(cell,true)
+	# The exemption is for planning only. Never enter a blocked cell.
+	for i in path.size():
+		if nav.is_point_solid(sim.cell_at(path[i])):
+			path.resize(i)
+			break
+	if path.size()<2: return
+	if not u.moving: path.remove_at(0)
+	u.course=path
+	# A bent route spends its first tick on the initial waypoint.
+	if direct: u.attack_delay-=1
 
 # 0xB0F4..0xB241 plans when the attack timer expires. The first
 # step may be around a corner. Keep the existing route if the group
@@ -626,6 +630,8 @@ func departure_path(u:Sim.Unit):
 	if u.course.size()<2 or u.frame.size!=Sim.SHIP or not sim.battle: return
 	var target:Sim.Unit=sim.battle.pursuit.get(u)
 	if not target: return
+	# Keep the approach to the selected perimeter tile through the last bend.
+	if target.kind>=50 and target.frame.size.y>=92: return
 	var grid:=pursuit_grid(u.frame.size)
 	var first:=grid_cell(grid,u.course[0])
 	var bend:=u.course.size()-1

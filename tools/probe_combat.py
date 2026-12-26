@@ -2064,7 +2064,7 @@ print("CD placement: all six buildings lock camera, four abilities leave it free
 
 # BASIC after removing the three towers. Replay normal attack orders with
 # controlled draws, then use a constant draw for subsequent movement retries.
-def explorer_fleet(order_draws,kind=44,scan_draw=1):
+def explorer_fleet(order_draws,kind=44,scan_draw=1,obstacles=(),redirect=False):
     global cpu,draw
     cpu=fresh_cpu()
     cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
@@ -2081,7 +2081,9 @@ def explorer_fleet(order_draws,kind=44,scan_draw=1):
     cpu.mem_write(players+0xc86,bytes([2]))
     grid=bytearray(19200)
     blocked=set().union(*(hull_cells(*p) for p in starts))
+    blocked.update(obstacles)
     buildings=[(gx,gy,w,h)]
+    if redirect: buildings.append((30,30,2,2))
     if not large:
         blocked.update(rocks|packs)
         buildings.extend([(20,20,6,6),(22,14,2,4),(20,14,2,2)])
@@ -2106,6 +2108,17 @@ def explorer_fleet(order_draws,kind=44,scan_draw=1):
         put(u+0x190,rows[33*7][7],-50,180)
         put(stack+0x1c,impact)
         put(impact,1)
+        if redirect and k==0:
+            old=target+0x1000
+            put(old+0xc,1,4,53)
+            put(old+0x24,30*24,30*24,30,30,30,30,30,30)
+            put(old+0x4c,30,30)
+            draw=10
+            run(0x174b3,0x173ac,esi=u,edi=old,ebp=world)
+            draw=1
+            for _ in range(18):
+                run(0xae58,0x2219,limit=5000000,eax=world)
+            assert (get(u+0x2c),get(u+0x30),get(u+0xb8))==(30,49,5)
         draw=order_draws[k]
         run(0x174b3,0x173ac,esi=u,edi=target,ebp=world)
         assert get(u+0x168)==2+draw%15
@@ -2139,19 +2152,32 @@ def explorer_fleet(order_draws,kind=44,scan_draw=1):
             cpu.emu_start(0xcb8f,0xceed,count=50000)
             assert cpu.reg_read(x.UC_X86_REG_EIP) in (0xceed,0x1da71)
     if large:
-        # Simulate the list after removal. Probe selection on the next scan,
-        # without assuming how long the destruction sequence takes.
+        # Add two alternatives to the list, retaining the current target.
         a,b=target+0x300,target+0x600
-        put(fleet[-1]+0x226,a)
         for obj,dx,following in [(a,100,b),(b,180,0)]:
             put(obj+0xc,1,0,33)
             put(obj+0x24,get(ship+0x24)+dx,get(ship+0x28))
             put(obj+0x4c,30,30)
             put(obj+0x226,following)
-        put(ship,0,0)
-        put(stack,0x320000)
-        run(0x1c2a1,0x320000,eax=world,edx=ship)
-        assert get(ship)==b
+        assert get(ship)==get(ship+4)==target
+        # Run building death with sound, drawing, salvage and allocation
+        # services disabled. Skip cosmetic explosion creation at 0x15872.
+        put(world+0xc,0x240000)
+        put(world+4,b)
+        put(target+0x222,fleet[-1],a)
+        put(a+0x222,target)
+        put(b+0x222,a)
+        put(target+0x4c,0)
+        put(target+0xe8,-1)
+        for addr in (0x3656c,0x82cc,0x1f3df,0x411c0):
+            cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+        run(0x143ed,0x15872,edi=world,ebp=target,limit=50000)
+        run(0x158d8,0x158e1,edi=world,ebp=target)
+        assert get(fleet[-1]+0x226)==a and get(a+0x222)==fleet[-1]
+        assert get(ship)==get(ship+4)==get(ship+0x178)==0
+        for draw in (1,9,0):
+            run(0xcb8f,0xceed,esi=ship,edi=world,limit=50000)
+            assert get(ship)==(b if draw==0 else 0)
     return departed,fired,overlap_ticks,steps
 
 departures,shots,overlaps,steps=explorer_fleet([10,13,12,11])
@@ -2174,6 +2200,21 @@ for kind,draws,expected,automatic in [
     assert explorer_fleet(draws,kind)[1]==dict(enumerate(expected))
     assert explorer_fleet(draws,kind,0)[1]==dict(enumerate(automatic))
 print("CD four-sided attacks on Terran base and Academy with and without automatic scans OK")
+
+wall={(37,y) for y in range(46,53)}
+east={(52,y) for y in range(47,52)}
+ring={(i,j) for i in range(49,53) for j in range(46,52) if i in (49,52) or j in (46,51)}
+for kind,blocks,redirect,expected in [
+    (73,wall,False,[(157,43,50),(148,59,52),(147,48,41),(157,50,57)]),
+    (61,east,False,[(159,42,52),(158,58,51),(153,53,42),(150,51,58)]),
+    (61,ring,False,[(159,42,45),(153,58,50),(153,53,42),(152,53,58)]),
+    (61,(),True,[(159,42,46),(158,58,51),(141,52,42),(150,52,58)])]:
+    draws=[10,13,12,11] if kind==73 else [27,132,216,215]
+    _,shots,_,trace=explorer_fleet(draws,kind,obstacles=blocks,redirect=redirect)
+    assert shots==dict(enumerate(expected)),shots
+    if kind==73: assert '85 0 37 54' in trace and '97 0 38 53' in trace
+    if redirect: assert '15 0 31 48' in trace
+print("CD wall, occupied Academy perimeter, mid-step redirection and post-destruction scans OK")
 
 # Controlled CD movement with explicit waypoints in a two-cell lane.
 def mixed_lane(command=None,open_exit=False):

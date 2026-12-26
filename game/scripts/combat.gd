@@ -220,6 +220,21 @@ func forget(u:Sim.Unit):
 	goal_cells.erase(u)
 	rescan.erase(u)
 
+# CD 0x1575D clears both references before the next weapon pass.
+# A stale target would bypass the one-in-ten search gate at 0xCE86.
+func remove_target(v:Sim.Unit):
+	for u in targets.keys():
+		if targets[u]==v:
+			targets.erase(u)
+			u.pending_aim=false
+	for u in pursuit.keys():
+		if pursuit[u]!=v: continue
+		pursuit.erase(u)
+		goal_cells.erase(u)
+		u.close_attack=false
+		u.attack_delay=0
+		u.stop_after_step()
+
 func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	forget(u)
 	u.close_attack=close_attack
@@ -227,8 +242,6 @@ func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	# step forces a replan even if the original timer has not expired.
 	if not close_attack and not in_range(u,v):
 		u.attack_delay=mini(15,2+order_rng.randi()%15)
-		if u.frame.size==Sim.SHIP and v.kind>=50 and v.frame.size.y>=92 and not u.moving:
-			sim.movement.building_approach(u,v,order_rng)
 	pursuit[u]=v
 	goal_cells[u]=sim.cell_at(v.pos)
 	rescan[u]=true
