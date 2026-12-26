@@ -250,6 +250,26 @@ func test_components():
 	field=null
 	check(parts.all(func(part): return part.sim==null),"components do not retain discarded mission")
 
+func test_landing_plan():
+	var field:=Mission.new()
+	var direct:=Mission.Movement.LandingPlan.new(field.nav,false)
+	var indexed:=Mission.Movement.LandingPlan.new(field.nav,true)
+	var valid:=true
+	for anchor in [Vector2i.ZERO,Vector2i(74,49),Mission.GRID-Vector2i.ONE]:
+		var origin:=field.nav.get_point_position(anchor)
+		for size in [Vector2(23,23),Mission.SHIP,Vector2(92,46),Vector2(144,144)]:
+			var area:=Rect2(origin+Vector2(23,-11.5)-size/2,size)
+			direct.reserve(area)
+			indexed.reserve(area)
+			for y in range(-6,7):
+				for x in range(-6,7):
+					var cell:Vector2i=anchor+Vector2i(x,y)
+					if field.nav.is_in_boundsv(cell) and direct.available(cell)!=indexed.available(cell):
+						valid=false
+	check(valid,"indexed destinations match rectangle checks at map edges and for mixed hulls")
+	var fresh:=Mission.Movement.LandingPlan.new(field.nav,true)
+	check(fresh.available(Vector2i(74,49)) and not indexed.available(Vector2i(74,49)),"destination reservations expire with each order")
+
 func test_hull_masks():
 	var field:=Mission.new()
 	var grid:=field.nav
@@ -1784,6 +1804,7 @@ func test_solinite():
 func _initialize():
 	test_components()
 	test_hull_masks()
+	test_landing_plan()
 	test_traffic()
 	test_fog()
 	test_demolition()

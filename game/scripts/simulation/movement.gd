@@ -110,7 +110,35 @@ func region_for(start:Vector2i) -> int:
 			queue.append(n)
 	return id
 
-func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, approach_from:=Vector2i(-1,-1)) -> Vector2i:
+# Reservations belong to one order. Standard ships land on nav cells,
+# while droids and carriers still need exact rectangles on their own grids.
+class LandingPlan:
+	var areas:Array[Rect2]=[]
+	var blocked:=PackedByteArray()
+	var grid:AStarGrid2D
+
+	func _init(nav:AStarGrid2D,indexed:bool):
+		grid=nav
+		if indexed:
+			blocked.resize(Sim.GRID.x*Sim.GRID.y)
+			blocked.fill(0)
+
+	func reserve(area:Rect2):
+		areas.append(area)
+		if blocked.is_empty(): return
+		var cells:=Sim.Movement.footprint(grid,Sim.SHIP,area)
+		for y in range(cells.position.y,cells.end.y):
+			for x in range(cells.position.x,cells.end.x):
+				blocked[y*Sim.GRID.x+x]=1
+
+	func available(cell:Vector2i) -> bool:
+		if not blocked.is_empty(): return blocked[cell.y*Sim.GRID.x+cell.x]==0
+		var ship:=Rect2(grid.get_point_position(cell)-Sim.SHIP/2,Sim.SHIP)
+		for area in areas:
+			if ship.intersects(area): return false
+		return true
+
+func nearest_free(cell:Vector2i, plan:LandingPlan, region:int, approach_from:=Vector2i(-1,-1)) -> Vector2i:
 	var best := Vector2i(-1,-1)
 	var score := INF
 	var reach:=5
@@ -124,13 +152,7 @@ func nearest_free(cell:Vector2i, taken:Array[Rect2], region:int, approach_from:=
 				var delta:=(cell-c).abs()
 				d=maxi(delta.x,delta.y)*Sim.GRID.length_squared()+approach_from.distance_squared_to(c)
 			if d >= score: continue
-			var free := true
-			var ship := Rect2(nav.get_point_position(c)-Sim.SHIP/2,Sim.SHIP)
-			for v in taken:
-				if ship.intersects(v):
-					free = false
-					break
-			if free:
+			if plan.available(c):
 				best = c
 				score = d
 	return best
@@ -154,23 +176,26 @@ class OverflowSlots:
 			offset=0
 		return point
 
-func overflow_cell(goal:Vector2i,taken:Array[Rect2],region:int,slots:OverflowSlots) -> Vector2i:
+func overflow_cell(goal:Vector2i,plan:LandingPlan,region:int,slots:OverflowSlots) -> Vector2i:
 	while slots.radius<maxi(Sim.GRID.x,Sim.GRID.y):
 		var c:=slots.next_cell(goal)
 		if regions.get(c,-1)!=region: continue
-		var area:=Rect2(nav.get_point_position(c)-Sim.SHIP/2,Sim.SHIP)
-		if not taken.any(func(other): return area.intersects(other)): return c
+		if plan.available(c): return c
 	return Vector2i(-1,-1)
 
 func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
 	return route(ships,target.pos,false,destinations,false,target if close_attack else null)
 
 func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false,close_target:Sim.Unit=null) -> bool:
-	var taken:Array[Rect2] = []
+	var indexed:=group_units.size()>=INDEX_THRESHOLD
+	var plan:=LandingPlan.new(nav,indexed)
+	var members:={}
+	if indexed:
+		for u in group_units: members[u]=true
 	for v in sim.units:
-		if v not in group_units:
-			var dest := v.pos if v==close_target or v.course.is_empty() else v.course[-1]
-			taken.append(Rect2(dest-v.frame.size*0.5,v.frame.size))
+		if (v in members if indexed else v in group_units): continue
+		var dest := v.pos if v==close_target or v.course.is_empty() else v.course[-1]
+		plan.reserve(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	var sent := 0
 	var goal := sim.cell_at(point)
 	if sim.sector_id and sim.mother in group_units and Rect2(Vector2.ZERO,Sim.WORLD).has_point(point):
@@ -185,9 +210,9 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	for u in group_order:
 		if u.frame.size!=Sim.SHIP:
 			var goal_pos:Vector2=destinations.get(u,point)
-			var path:=hull_path(u,goal_pos,taken)
+			var path:=hull_path(u,goal_pos,plan.areas)
 			if path.is_empty(): continue
-			taken.append(Rect2(path[-1]-u.frame.size/2,u.frame.size))
+			plan.reserve(Rect2(path[-1]-u.frame.size/2,u.frame.size))
 			u.course=path
 			u.convoy=convoy
 			u.moving=false
@@ -203,15 +228,15 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			slot=sim.cell_at(line[-1-sent*2])
 		var cell:=Vector2i(-1,-1)
 		if slot!=goal or not landings.has(region):
-			cell=nearest_free(slot,taken,region,start if close_target else Vector2i(-1,-1))
+			cell=nearest_free(slot,plan,region,start if close_target else Vector2i(-1,-1))
 		if cell.x==-1 and sent>0 and slot==goal and region>=0:
 			if not landings.has(region): landings[region]=OverflowSlots.new()
-			cell=overflow_cell(goal,taken,region,landings[region])
+			cell=overflow_cell(goal,plan,region,landings[region])
 		if cell.x == -1: continue
 		var path := grid_route(nav,start,cell)
 		if path.is_empty(): continue
 		if sent==0: line=path.duplicate()
-		taken.append(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
+		plan.reserve(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
 		# On a mid-step order finish the safe segment before turning.
 		if path.size()>1 and u.pos.is_equal_approx(path[0]): path.remove_at(0)
 		u.course = path
