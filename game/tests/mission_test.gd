@@ -375,6 +375,72 @@ func test_paths():
 	var corner:=sim.nav.get_id_path(Vector2i(22,13),Vector2i(23,14))
 	check(corner.size()==2,"CD diagonal checks only the landing footprint")
 
+func test_basic_passing():
+	for vertical in [false,true]:
+		var sim:=Mission.new()
+		var a:=sim.explorers[0]
+		var b:=sim.explorers[1]
+		sim.units.assign([a,b])
+		sim.movement.rebuild_paths()
+		var center:=Vector2i(32,15) if vertical else Vector2i(32,16)
+		var axis:=Vector2i.DOWN if vertical else Vector2i.RIGHT
+		var right:=Vector2i(-axis.y,axis.x)
+		a.pos=sim.nav.get_point_position(center-axis*4)
+		b.pos=sim.nav.get_point_position(center+axis*4)
+		var end_a:=sim.nav.get_point_position(center+axis*7)
+		var end_b:=sim.nav.get_point_position(center-axis*7)
+		sim.movement.route([a],end_a)
+		sim.movement.route([b],end_b)
+		var clear:=true
+		var passed:=false
+		for i in 200:
+			sim.step_units()
+			if a.bounds.intersects(b.bounds): clear=false
+			if sim.cell_at(a.pos)==center-axis+right and sim.cell_at(b.pos)==center+axis-right:
+				passed=true
+		check(clear and passed and a.pos==end_a and b.pos==end_b,"BASIC head-on along %s passes right and resumes both orders"%axis)
+
+	# The preferred side may be blocked by a rock. Do not mirror into it.
+	var field:=Mission.new()
+	var ship:=field.explorers[0]
+	var other:=field.explorers[1]
+	field.units.assign([ship,other])
+	field.terrain_solid[Vector2i(31,17)]=true
+	field.movement.rebuild_paths()
+	ship.pos=field.nav.get_point_position(Vector2i(31,16))
+	other.pos=field.nav.get_point_position(Vector2i(33,16))
+	ship.course.append(field.nav.get_point_position(Vector2i(39,16)))
+	other.course.append(field.nav.get_point_position(Vector2i(25,16)))
+	var path:=field.movement.detour_path(ship,other)
+	check(path.size()>1 and field.cell_at(path[1])==Vector2i(31,15),"BASIC keeps clear left detour when right is blocked")
+
+func test_basic_approach():
+	var sim:=Mission.new()
+	sim.rng.seed=1234
+	for u in sim.units.duplicate():
+		if u.kind==53: sim.commands.destroy(u)
+	var start:=Vector2i(29,15)
+	var goal:=Vector2i(57,23)
+	var path:=Mission.Movement.grid_route(sim.nav,start,goal)
+	check(not path.is_empty() and path[-1]==sim.nav.get_point_position(goal) and path.has(sim.nav.get_point_position(Vector2i(50,26))),"BASIC long route passes below the wall")
+	sim.explored.fill(1)
+	var pack:=sim.find_type(44)
+	sim.selected.assign(sim.explorers)
+	check(sim.commands.order(pack.pos) and sim.battle.pursuit.size()==4,"BASIC four Explorer attack orders")
+	var fired:={}
+	var clear:=true
+	for tick in 800:
+		sim.tick(Mission.STEP_DT)
+		for shot in sim.battle.shots:
+			if shot.source in sim.explorers and shot.target==pack: fired[shot.source]=true
+		# Keep the target alive until the last ship has fired.
+		sim.battle.shots.clear()
+		for a in sim.explorers:
+			for b in sim.explorers:
+				if a!=b and a.bounds.intersects(b.bounds): clear=false
+	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,pack))
+	check(clear and stopped and fired.size()==4,"BASIC four Explorers stop at CD firing boundary and fire without overlap")
+
 func test_navigation_cd():
 	for kind in [33,6,40,42]:
 		var sim:=Mission.new()
@@ -1872,6 +1938,8 @@ func _initialize():
 	test_radio()
 	test_paths()
 	test_navigation_cd()
+	test_basic_passing()
+	test_basic_approach()
 	test_close_attack()
 	test_halt_ownership()
 	test_control_groups()

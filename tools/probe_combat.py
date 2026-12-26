@@ -479,6 +479,53 @@ for wait in (13,14,15,78,79,80,98,99):
     run(0xb6b1,0xb88e if wait in (14,79) else 0xbbae,esi=ship,edi=world)
     assert get(ship+0x16c)==(wait+1)%100
     assert get(ship+0x3c)==(50 if wait==99 else 55)
+# Replan after the first failed steps, treating the oncoming hull as parked.
+# Isolate BASIC terrain from the group scheduler and movable obstacles.
+basic=json.loads((ROOT/'game/assets/data/basic.json').read_text())
+rocks=set(map(tuple,basic['blocked']))
+def hull_cells(i,j):
+    return {(i+dx,j-dy) for dx in range(2) for dy in range(2)}
+
+def explorer_path(start,goal,obstacles):
+    grid=bytearray(19200)
+    for i,j in rocks|obstacles:
+        grid[i*120+j]=1
+    cpu.mem_write(occupancy,bytes(grid))
+    cpu.mem_write(ship,bytes(0x230))
+    put(ship+0x14,33)
+    put(ship+0x2c,*start,*goal,*goal,-1,-1)
+    put(stack,0x320000)
+    run(0x20622,0x320000,limit=5000000,eax=planner)
+    count=get(ship+0xf8)
+    assert 0<count<=50
+    return list(struct.iter_unpack('BB',cpu.mem_read(ship+0xfc,count*2)))
+
+assert explorer_path((29,15),(57,23),set())==[(29,15),(50,26),(52,25),(57,23),(57,23)]
+for start,other,goal,bend in [
+        ((31,16),(33,16),(39,16),[(31,17),(34,18)]),
+        ((33,16),(31,16),(25,16),[(33,15),(30,14)]),
+        ((32,14),(32,16),(32,22),[(31,14),(30,17)]),
+        ((32,16),(32,14),(32,8),[(33,16),(34,13)])]:
+    assert explorer_path(start,goal,hull_cells(*other))==[start,*bend,goal,goal]
+
+# All three friendly towers removed. Check the four approaches separately,
+# then test the firing boundary against the pack with the CD range routine.
+packs=hull_cells(65,21)|hull_cells(64,23)
+for start in [(29,15),(29,17),(29,19),(24,14)]:
+    path=explorer_path(start,(65,21),packs)
+    assert path==[start,(50,26),(52,25),(65,21),(65,21)]
+put(ship,target)
+put(ship+0x198,rows[33*7][10])
+put(target+0x10,0,44)
+put(target+0x24,65*24,21*24)
+for col in (56,57):
+    for row in (21,23,25,27):
+        put(ship+0x24,col*24,row*24)
+        put(stack,0x320000)
+        run(0x1c1fa,0x320000,eax=world,edx=ship)
+        assert cpu.reg_read(x.UC_X86_REG_EAX)==int(col==57)
+print("CD BASIC: wall, right-hand detours on both axes and four pack approaches OK")
+
 put(world+8,saved_view)
 print("CD routes: four footprints, diagonal line and step, detours and retry thresholds OK")
 

@@ -294,7 +294,27 @@ func clear_overlay():
 	parked.clear()
 	overlay_active=false
 
-func detour_path(u:Sim.Unit) -> PackedVector2Array:
+# CD 0x20622 routes oncoming Explorers to their respective right.
+# AStar can choose the same side for both. Reflect just the first bend
+# if it is equally short and clear on the current hull occupancy grid.
+func passing_path(path:PackedVector2Array,blocker:Sim.Unit) -> PackedVector2Array:
+	if path.size()<3 or blocker.course.is_empty() or blocker.moving: return path
+	var origin:=path[0]
+	var forward:=(path[-1]-origin).sign()
+	if forward.length_squared()!=1 or (blocker.pos-origin).sign()!=forward: return path
+	if (blocker.course[-1]-blocker.pos).sign()!=-forward: return path
+	var right:=Vector2(-forward.y,forward.x)
+	if (path[1]-origin).dot(right)>=0: return path
+	var alternate:=path.duplicate()
+	for i in range(1,path.size()):
+		var offset:=(path[i]-origin).dot(right)
+		if offset==0: break
+		alternate[i]-=2*offset*right
+		var cell:=sim.cell_at(alternate[i])
+		if not nav.is_in_boundsv(cell) or nav.is_point_solid(cell): return path
+	return alternate
+
+func detour_path(u:Sim.Unit,blocker:Sim.Unit=null) -> PackedVector2Array:
 	if not overlay_active:
 		for other in sim.units:
 			if other.kind<44 and not other.moving: mark_parked(other.bounds,1)
@@ -305,6 +325,7 @@ func detour_path(u:Sim.Unit) -> PackedVector2Array:
 	var path:=PackedVector2Array()
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
 		path=grid_route(nav,start,goal)
+		if blocker: path=passing_path(path,blocker)
 	if u.kind<44: mark_parked(u.bounds,1)
 	if not stepping: clear_overlay()
 	return path
@@ -315,7 +336,7 @@ func detour(u:Sim.Unit, blocker:Sim.Unit):
 		var alternate:=hull_path(u,u.course[-1],[],false)
 		if not alternate.is_empty(): u.course=alternate
 		return
-	var path:=detour_path(u)
+	var path:=detour_path(u,blocker)
 	var yield_path:=PackedVector2Array()
 	if path.is_empty() and blocker.owner==u.owner and blocker.mobile and blocker!=sim.mother and blocker.frame.size==Sim.SHIP and blocker.course.is_empty():
 		# A parked scout may seal the entire channel. Give it a reachable
