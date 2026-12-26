@@ -603,12 +603,21 @@ func test_mixed_lane():
 			check(sim.commands.order(Vector2(x,24)*24+Vector2(12,12),shift),"open lane click")
 			for tick in 300: sim.step_units()
 			for u in sim.units:
-				# The droid takes a free tile next to the carrier (MOVE-06).
-				var exit_cell:Vector2i={40:Vector2i(37,24),42:Vector2i(40,25),37:Vector2i(35,24)}[u.kind]
+				# CD tries only the occupied target from the adjacent diagonal.
+				var exit_cell:Vector2i={40:Vector2i(37,24),42:Vector2i(39,25),37:Vector2i(35,24)}[u.kind]
 				var anchor:=Vector2i(((u.hull_anchor()-Vector2(0,23))/24).round())
 				var arrived:bool=u.pos==starts[u]+Vector2.RIGHT*120 if x==32 else anchor==exit_cell
 				check(arrived and u.course.is_empty() and not sim.movement.step_blocker(u,u.pos),
 					"open lane shift=%s click=%d ship=%d got %s"%[shift,x,u.kind,u.pos])
+
+	var droid:=sim.units[1]
+	var diagonal:=droid.pos
+	sim.units.erase(sim.units[0])
+	sim.selected.assign([droid])
+	# With the carrier gone the exact same tile must be reachable.
+	check(sim.commands.order(Vector2(40,24)*24+Vector2(12,12)),"droid can take vacated tile")
+	for tick in 12: sim.step_units()
+	check(droid.pos==diagonal+Vector2(24,-24) and droid.course.is_empty(),"droid completes free diagonal")
 
 func test_navigation_cd():
 	for kind in [33,6,40,42]:

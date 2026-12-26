@@ -220,6 +220,18 @@ func trim_at_click(path:PackedVector2Array,size:Vector2,point:Vector2,plan:Landi
 		path.resize(i+1)
 		return
 
+# CD 0xB332/0xB4E7: an adjacent droid only tries the clicked tile.
+# A partial A* route can otherwise slide sideways along a reserved hull.
+func trim_droid_approach(u:Sim.Unit,path:PackedVector2Array,goal:Vector2):
+	const ADJACENT_SQUARED:=2*Sim.CELL*Sim.CELL
+	if not u.moving and u.pos.distance_squared_to(goal)<=ADJACENT_SQUARED:
+		path.clear()
+		return
+	for i in path.size():
+		if path[i].distance_squared_to(goal)<=ADJACENT_SQUARED:
+			path.resize(i+1)
+			return
+
 # When the lead hull seals a narrow lane, the closest free slot on
 # the far side of the wall can be an entire detour away.
 func narrow_lane(center:Vector2,half:Vector2,side:Vector2) -> bool:
@@ -280,12 +292,17 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 				for axis in 2:
 					if absf(tile[axis]-u.committed_pos[axis])<u.frame.size[axis]/2:
 						goal_pos[axis]=u.committed_pos[axis]
+			var droid_click:bool=feedback and u.frame.size.x==23 and not destinations.has(u)
+			if droid_click: goal_pos=(point/Sim.CELL).floor()*Sim.CELL+u.frame.size/2
 			var path:=hull_path(u,goal_pos,plan.areas,true,members)
 			if path.is_empty(): continue
 			if feedback and not destinations.has(u): trim_at_click(path,u.frame.size,point,plan)
 			if feedback and sent==0 and destinations.is_empty() and u.frame.size.x>Sim.SHIP.x:
 				destinations=lane_slots(u,path,group_order)
-			plan.reserve(Rect2(path[-1]-u.frame.size/2,u.frame.size))
+			if droid_click and sent>0 and path[-1]!=goal_pos:
+				trim_droid_approach(u,path,goal_pos)
+			var landing:Vector2=u.pos if path.is_empty() else path[-1]
+			plan.reserve(Rect2(landing-u.frame.size/2,u.frame.size))
 			u.course=path
 			u.convoy=convoy
 			u.waiting=0

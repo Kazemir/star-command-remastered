@@ -500,7 +500,9 @@ saved_view=get(world+8)
 put(world+8,nav_view)
 occupancy=nav_view+0x30708
 put(planner,ship)
-put(planner+0x16fc,world)
+# 0x217A3 and 0x217E2 save/restore goal tiles via the planner view.
+# This must alias the occupancy grid used by world+8.
+put(planner+0x16f8,nav_view,world)
 def nav_cell(dx,dy):
     return occupancy+120*(50+dx)+50+dy
 
@@ -2075,7 +2077,7 @@ def explorer_fleet(order_draws,kind=44,scan_draw=1):
     put(world+8,nav_view)
     put(world+0x10,0x250000)
     put(world+0x18,planner,players)
-    put(planner+0x16fc,world)
+    put(planner+0x16f8,nav_view,world)
     cpu.mem_write(players+0xc86,bytes([2]))
     grid=bytearray(19200)
     blocked=set().union(*(hull_cells(*p) for p in starts))
@@ -2183,7 +2185,7 @@ def mixed_lane(command=None,open_exit=False):
     put(world+8,nav_view)
     put(world+0x10,0x250000)
     put(world+0x18,planner,players)
-    put(planner+0x16fc,world)
+    put(planner+0x16f8,nav_view,world)
     cpu.mem_write(players+0xc86,bytes([2]))
     grid=bytearray([1]*19200)
     for i in range(10,61):
@@ -2206,16 +2208,44 @@ def mixed_lane(command=None,open_exit=False):
         put(u+0x226,fleet[k+1] if k<2 else 0)
     cpu.mem_write(occupancy,bytes(grid))
     if command is not None:
+        # Run the click loop and queue insertion, stubbing only allocation.
+        queue=0xce970
+        put(queue+0x38,world)
+        cpu.mem_write(0x4454,bytes(128))
+        put(selection,*fleet,*([0]*(100-len(fleet))))
+        put(0x992cc,24,18)
+        cpu.mem_write(0x4454+0x2a,bytes([int(command==9)]))
+        records=iter(impact+0x30*i for i in range(6))
+        def allocate(machine,addr,size,_):
+            sp=machine.reg_read(x.UC_X86_REG_ESP)
+            assert machine.reg_read(x.UC_X86_REG_EAX)==0x24
+            machine.reg_write(x.UC_X86_REG_EAX,next(records))
+            machine.reg_write(x.UC_X86_REG_EIP,get(sp))
+            machine.reg_write(x.UC_X86_REG_ESP,sp+4)
+        cpu.hook_add(UC_HOOK_CODE,allocate,begin=0x3c178,end=0x3c178)
         for click in (32,40):
-            for k,u in enumerate(fleet):
-                put(stack+0x1c,impact)
-                put(impact,command,k+1,click,24)
+            put(queue,0)
+            put(queue+0x10,0)
+            put(0x99300,135+(click-24)*24+12,25+(24-18)*24+12)
+            run(0x2e4bd,0x2e61c,esi=0)
+            order=get(queue)
+            for k in range(len(fleet)):
+                assert order and [get(order+i) for i in (0,4,8,12)]==[command,k+1,click,24]
+                put(stack+0x1c,order)
                 run(0x182ab,0x173ac,ebp=world)
+                order=get(order+0x20)
+            assert not order
             for _ in range(300):
                 run(0xae58,0x2219,limit=5000000,eax=world)
+                held=set()
+                for u,(_,_,_,w,h) in zip(fleet,hulls):
+                    for i in range(get(u+0x2c),get(u+0x2c)+w):
+                        for j in range(get(u+0x30)-h+1,get(u+0x30)+1):
+                            assert (i,j) not in held and cpu.mem_read(occupancy+i*120+j,1)[0]
+                            held.add((i,j))
             expected=[(click-dx,24) for dx in (3,4,6)]
             if open_exit and click==40:
-                expected=[(37,24),(39,25) if command==9 else (40,24),(35,24)]
+                expected=[(37,24),(39,25),(35,24)]
             for u,(i,j) in zip(fleet,expected):
                 assert (get(u+0x2c),get(u+0x30))==(i,j)
                 assert (get(u+0x24),get(u+0x28))==(i*24,j*24)
