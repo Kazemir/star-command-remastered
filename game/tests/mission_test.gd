@@ -69,8 +69,8 @@ func test_close_attack():
 	var enemy:=sim.spawn(33,2,scout.pos+Vector2(96,0),"Explorer")
 	sim.movement.rebuild_paths()
 	sim.commands.select_unit(scout)
-	check(sim.commands.order(enemy.pos) and scout.course.is_empty(),"ordinary attack holds position at 96 px")
-	check(sim.commands.order(enemy.pos,true) and not scout.convoy and not scout.course.is_empty(),"Shift attack closes inside range without forming a column")
+	check(sim.commands.order(enemy.pos) and scout.attack_delay==0 and scout.course.is_empty(),"ordinary attack holds position at 96 px")
+	check(sim.commands.order(enemy.pos,true) and scout.attack_delay==0 and not scout.convoy and not scout.course.is_empty(),"Shift attack closes inside range without forming a column")
 	scout.readiness=Mission.State.READY
 	scout.heading=PI/2
 	sim.movement.move_ship(scout)
@@ -416,6 +416,7 @@ func test_basic_passing():
 
 func test_basic_approach():
 	var sim:=Mission.new()
+	sim.battle.order_rng.seed=145402
 	sim.rng.seed=1234
 	for u in sim.units.duplicate():
 		if u.kind==53: sim.commands.destroy(u)
@@ -427,17 +428,29 @@ func test_basic_approach():
 	var pack:=sim.find_type(44)
 	sim.selected.assign(sim.explorers)
 	check(sim.commands.order(pack.pos) and sim.battle.pursuit.size()==4,"BASIC four Explorer attack orders")
+	# Match the four CD order timers in probe_combat.py.
+	var starts:=sim.explorers.map(func(u): return u.pos)
+	var delays:=sim.explorers.map(func(u): return u.attack_delay)
+	check(delays==[12,15,14,13],"BASIC attack assigns a separate delay to each Explorer")
+	var departed:={}
 	var fired:={}
 	var clear:=true
-	for tick in 800:
+	for tick in range(1,801):
 		sim.tick(Mission.STEP_DT)
+		for i in sim.explorers.size():
+			if i not in departed and sim.explorers[i].pos!=starts[i]: departed[i]=tick
 		for shot in sim.battle.shots:
-			if shot.source in sim.explorers and shot.target==pack: fired[shot.source]=true
+			if shot.source in sim.explorers and shot.target==pack:
+				var index:=sim.explorers.find(shot.source)
+				if index not in fired: fired[index]=tick
 		# Keep the target alive until the last ship has fired.
 		sim.battle.shots.clear()
 		for a in sim.explorers:
 			for b in sim.explorers:
 				if a!=b and a.bounds.intersects(b.bounds): clear=false
+	check(departed=={0:13,1:16,2:15,3:14},"BASIC group starts on CD movement ticks")
+	check(fired.keys()==[2,1,3,0] and fired[2]==346,"BASIC first shot tick and firing order match CD")
+	check(sim.explorers.map(func(u): return sim.cell_at(u.pos).y)==[27,23,21,25],"BASIC four CD firing rows")
 	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,pack))
 	check(clear and stopped and fired.size()==4,"BASIC four Explorers stop at CD firing boundary and fire without overlap")
 

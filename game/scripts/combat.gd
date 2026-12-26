@@ -142,6 +142,7 @@ var sim:Sim:
 	get: return model_ref.get_ref()
 # Idle turns should not perturb the seeded combat rolls.
 var idle_rng:=RandomNumberGenerator.new()
+var order_rng:=RandomNumberGenerator.new()
 var heat:Dictionary={}
 var cooling:Dictionary={}
 var shots:Array[Shot]=[]
@@ -206,6 +207,7 @@ func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func forget(u:Sim.Unit):
 	u.close_attack=false
+	u.attack_delay=0
 	# CD +0x215/+0x219 belong to the weapon, independent of orders.
 	if not u.alive:
 		heat.erase(u)
@@ -218,6 +220,10 @@ func forget(u:Sim.Unit):
 func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	forget(u)
 	u.close_attack=close_attack
+	# CD 0x174B3 sets 2..16 ticks per attacker. The 15th failed
+	# step forces a replan even if the original timer has not expired.
+	if not close_attack and v.kind<=Sim.PACK and not in_range(u,v):
+		u.attack_delay=mini(15,2+order_rng.randi()%15)
 	pursuit[u]=v
 	goal_cells[u]=sim.cell_at(v.pos)
 	rescan[u]=true
@@ -278,6 +284,7 @@ func follow(u:Sim.Unit):
 	# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
 	# stops on acquiring the preferred target (0xB026).
 	if not u.close_attack and in_range(u,v) and u.kind!=21:
+		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 		goal_cells.erase(u)

@@ -2059,3 +2059,68 @@ for race in range(4):
     run(0x2f178,0x2f19c)
     assert get(0xce8b0)==15 and get(0xce8ee)==0 and camera()==(120,51)
 print("CD placement: all six buildings lock camera, four abilities leave it free")
+
+# BASIC after removing the three towers. Replay normal attack orders with
+# controlled draws, then use a constant draw for subsequent movement retries.
+def basic_fleet(order_draws):
+    global cpu,draw
+    cpu=fresh_cpu()
+    cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
+    starts=[(29,15),(29,17),(29,19),(24,14)]
+    fleet=[ship+i*0x300 for i in range(4)]
+    put(world,ship)
+    put(world+8,nav_view)
+    put(world+0x10,0x250000)
+    put(world+0x18,planner,players)
+    put(planner+0x16fc,world)
+    cpu.mem_write(players+0xc86,bytes([2]))
+    grid=bytearray(19200)
+    for i,j in rocks|packs|set().union(*(hull_cells(*p) for p in starts)):
+        grid[i*120+j]=1
+    cpu.mem_write(occupancy,bytes(grid))
+    put(target+0xc,1,0,44)
+    put(target+0x24,65*24,21*24,65,21)
+    put(target+0x4c,30,30)
+    for k,(u,(i,j)) in enumerate(zip(fleet,starts)):
+        put(u+0x14,33)
+        put(u+0x24,i*24,j*24,i,j,65,21,65,21,-1,-1)
+        put(u+0x4c,30,30,10,10,10,10)
+        put(u+0x7c,10)
+        put(u+0xbc,2,-1)
+        put(u+0x17c,2,85,85)
+        put(u+0x1e4,16)
+        put(u+0x215,1,0)
+        put(u+0x190,rows[33*7][7],-50,180)
+        put(stack+0x1c,impact)
+        put(impact,1)
+        draw=order_draws[k]
+        run(0x174b3,0x173ac,esi=u,edi=target)
+        assert get(u+0x168)==2+draw%15
+        put(u+0x226,fleet[k+1] if k<3 else 0)
+    draw=1
+    departed={}
+    fired={}
+    # Stop at projectile allocation. Leave the pack intact for all four shots.
+    def first_shot(machine,addr,size,_):
+        fired[k]=(tick,get(u+0x2c),get(u+0x30))
+        machine.emu_stop()
+    cpu.hook_add(UC_HOOK_CODE,first_shot,begin=0x1da71,end=0x1da71)
+    for tick in range(1,801):
+        # The movement routine walks the entire linked list on one shared grid.
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        for k,u in enumerate(fleet):
+            if get(u+0xb8)>0: departed.setdefault(k,tick)
+            if k in fired: continue
+            cpu.reg_write(x.UC_X86_REG_ESI,u)
+            cpu.reg_write(x.UC_X86_REG_EDI,world)
+            cpu.reg_write(x.UC_X86_REG_ESP,stack)
+            cpu.emu_start(0xcb8f,0xceed,count=50000)
+            assert cpu.reg_read(x.UC_X86_REG_EIP) in (0xceed,0x1da71)
+    return departed,fired
+
+departures,shots=basic_fleet([10,13,12,11])
+assert departures=={0:13,1:16,2:15,3:14}
+assert shots=={2:(346,57,21),1:(401,57,23),3:(461,57,25),0:(526,57,27)}
+# Even the 16-tick timer is cut short by the retry on failed step 15.
+assert basic_fleet([0,1,13,14])[0]=={0:3,1:4,2:16,3:16}
+print("CD BASIC: shared grid, staggered departures and four first shots OK")

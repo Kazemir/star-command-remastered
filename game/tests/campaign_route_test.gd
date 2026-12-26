@@ -42,6 +42,7 @@ func start():
 	sim=campaign.begin()
 	sim.rng.seed=sim.sector_id
 	sim.battle.idle_rng.seed=sim.sector_id
+	sim.battle.order_rng.seed=sim.sector_id
 	check(not campaign.write_failed and sim.sector_id==32,"new campaign")
 
 # Only the live opening tests combat. For longer routes, model a won battle
@@ -67,6 +68,7 @@ func travel(dest:int) -> bool:
 	sim=campaign.jump(sim)
 	sim.rng.seed=sim.sector_id
 	sim.battle.idle_rng.seed=sim.sector_id
+	sim.battle.order_rng.seed=sim.sector_id
 	return check(not campaign.write_failed and sim.sector_id==dest,"jump to %d"%dest)
 
 func reload_game() -> bool:
@@ -82,6 +84,7 @@ func reload_game() -> bool:
 	sim=loaded
 	sim.rng.seed=sim.sector_id
 	sim.battle.idle_rng.seed=sim.sector_id
+	sim.battle.order_rng.seed=sim.sector_id
 	return true
 
 func live_start():
@@ -110,9 +113,15 @@ func live_start():
 	if not check(sim.campaign_stats[1]>kills,"destroy pursuing droids"): return
 	# Approach 35 from the west, bypassing the batteries at its southern entrance.
 	if not fly(Vector2i(58,48),sim.mother) or not fly(Vector2i(90,33),sim.mother): return
-	for dest in [44,34,35]:
+	for dest in [44,34]:
 		if not travel(dest): return
-	if not reload_game(): return
+	# Draw the northern patrol back to cover before crossing the bottleneck.
+	if not fly(Vector2i(126,94),sim.mother) or not build(48,Vector2i(120,93)): return
+	for cell in [Vector2i(124,87),Vector2i(126,87),Vector2i(122,87)]:
+		if not build(57,cell): return
+	if not fly(Vector2i(121,77),sim.mother) or not fly(Vector2i(126,94),sim.mother): return
+	sim.tick(1200*Sim.STEP_DT)
+	if not travel(35) or not reload_game(): return
 
 	if not build(48,Vector2i(7,45)) or not fly(Vector2i(15,33),sim.mother): return
 	for cell in [Vector2i(17,38),Vector2i(19,38),Vector2i(16,36)]:

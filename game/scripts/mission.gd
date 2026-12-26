@@ -53,6 +53,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var turned:=false
 	var convoy := false
 	var close_attack:=false
+	var attack_delay:=0
 	var moving := false
 	var reserved: Rect2:
 		get:

@@ -479,6 +479,9 @@ func sidestep(u:Sim.Unit) -> bool:
 	return false
 
 func move_ship(u:Sim.Unit,slot:=-1):
+	if u.attack_delay>0:
+		u.attack_delay-=1
+		if not u.moving: return
 	if u.course.is_empty(): return
 	var moving:=u.moving
 	var previous:=u.bounds
