@@ -74,7 +74,20 @@ static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=fa
 		cell+=(goal-cell).sign()
 	return grid.get_point_path(start,goal,partial)
 
-func pursue(u:Sim.Unit,point:Vector2):
+# CAMP31: a diagonal landing can be clear while the swept hull clips a
+# parked neighbour. Exclude that step for one search, keeping the shared
+# grid intact. Retry normally if no alternative step exists.
+static func retry_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,avoid:Vector2,partial:=false) -> PackedVector2Array:
+	if avoid!=Vector2.INF:
+		var cell:=Vector2i(((avoid-grid.offset)/Sim.CELL).round())
+		if (cell-start).abs()==Vector2i.ONE and cell!=goal and grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
+			grid.set_point_solid(cell)
+			var alternate:=grid_route(grid,start,goal,partial)
+			grid.set_point_solid(cell,false)
+			if alternate.size()>1: return alternate
+	return grid_route(grid,start,goal,partial)
+
+func pursue(u:Sim.Unit,point:Vector2,avoid:=Vector2.INF):
 	if u.moving: return
 	var grid:=pursuit_grid(u.frame.size)
 	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
@@ -87,7 +100,7 @@ func pursue(u:Sim.Unit,point:Vector2):
 		if u.owner>1 and other.owner==0 and not other.payload and other.mobile: continue
 		mask_hull(grid,u.frame.size,other.bounds,marked)
 	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
-		u.course=grid_route(grid,start,goal,true)
+		u.course=retry_route(grid,start,goal,avoid,true)
 		if u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
 	for cell in marked: grid.set_point_solid(cell,false)
 
@@ -324,7 +337,8 @@ func detour_path(u:Sim.Unit,blocker:Sim.Unit=null) -> PackedVector2Array:
 	if u.kind<44: mark_parked(u.bounds,-1)
 	var path:=PackedVector2Array()
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
-		path=grid_route(nav,start,goal)
+		var avoid:=u.course[0] if blocker and not blocker.moving else Vector2.INF
+		path=retry_route(nav,start,goal,avoid)
 		if blocker: path=passing_path(path,blocker)
 	if u.kind<44: mark_parked(u.bounds,1)
 	if not stepping: clear_overlay()
@@ -489,7 +503,7 @@ func advance_ship(u:Sim.Unit):
 					sim.battle.goal_cells.erase(u)
 			elif u.waiting in [15,80]:
 				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
-					pursue(u,sim.battle.pursuit[u].pos)
+					pursue(u,sim.battle.pursuit[u].pos,u.course[0] if not other.moving else Vector2.INF)
 				else: detour(u,other)
 			return
 		u.previous_cell=u.pos

@@ -162,6 +162,8 @@ func test_campaign_orders():
 	var course:=raider.course.duplicate()
 	sim.battle.acquire(raider)
 	check(not sim.battle.pursuit.has(raider) and not course.is_empty() and raider.course==course,"lost contact preserves last course")
+	ai.direct(sim,raider,{})
+	check(sim.battle.pursuit.get(raider)==base and not sim.battle.targets.has(raider),"raid resumes after lost contact on order refresh")
 	raider.campaign_tag=1
 	raider.rally=Vector2i(12,20)
 	sim.battle.targets[raider]=escort
@@ -229,6 +231,43 @@ func test_programs(field:Sim):
 			field.enemy_ai.execute(field,owner,buildings,side,row)
 			if side.pc!=(int(row[2]) if int(row[0])==-1 else i+1): ok=false
 		check(ok,"CAMP%d side %d reaches loop"%[field.sector_id,owner])
+
+# Full 20 Hz simulation from the east gate. No forced charge or skipped waits.
+func test_nomad_wave():
+	var sim:=Sim.new(31,Vector2i(155,37),31)
+	sim.rng.seed=31
+	sim.battle.idle_rng.seed=31
+	sim.battle.effects_rng.seed=31
+	sim.battle.destruction.rng.seed=31
+	var side:Dictionary=sim.enemy_ai.sides[2]
+	var wave:Array[Sim.Unit]=[]
+	var launches:=[]
+	var rally:=Vector2i(108,84)
+	var overlap:=false
+	for tick in range(1,3702):
+		var pc:int=side.pc
+		sim.tick(Sim.STEP_DT)
+		if side.pc!=pc and pc<5:
+			wave.append(sim.units.back())
+			launches.append([tick,wave.back().kind])
+		for u in wave:
+			if u.moving:
+				for other in sim.units:
+					if other!=u and other.kind<44 and u.bounds.intersects(other.bounds): overlap=true
+		if tick==3287:
+			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
+			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.level==4 and u.campaign_tag==1 and u.rally==rally and (sim.cell_at(u.pos)-rally).length()<=3),"all five trained and assembled before raid")
+		if tick==3288:
+			check(side.pc==7 and wave.all(func(u): return u.campaign_tag==3),"CAMP31 issues raid after 2000 wait ticks")
+		if tick==3289:
+			var goals:=[]
+			for u in wave:
+				if not u.course.is_empty(): goals.append(sim.cell_at(u.course[-1]))
+			var flagship:=Vector2i(155,37)
+			var base:=Vector2i(133,38)
+			check(goals==[flagship,base,flagship,base,flagship],"wave splits between flagship and Terran base")
+	check(not sim.finished and wave.size()==5 and wave.all(func(u): return sim.cell_at(u.pos).y<70),"all five leave rally and advance north")
+	check(not overlap,"CAMP31 raiders avoid hull overlap")
 
 func test_enemy_ai():
 	var sim:=Sim.new(31)
@@ -471,6 +510,7 @@ func _init():
 	test_station_aim()
 	test_campaign_scan()
 	test_enemy_ai()
+	test_nomad_wave()
 	test_campaign_losses()
 	test_solinite()
 	test_upgrades()

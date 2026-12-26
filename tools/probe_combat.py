@@ -13,9 +13,6 @@ if hashlib.sha256(exe).hexdigest() != '171ca54d7fb2db26fe2d3dfcc9acd498523d2155a
     raise ValueError('These code offsets only apply to the tested CD 1.0 executable')
 
 # Isolated model of the code object and game records. No DOS or host I/O.
-cpu = Uc(UC_ARCH_X86, UC_MODE_32)
-cpu.mem_map(0, 0x400000)
-cpu.mem_write(0, exe[0x1d000:0x1d000+0x6aba7])
 world, ship, target, impact, stack = 0x100000, 0x200000, 0x210000, 0x220000, 0x300000
 table = world + 0x44bd7
 rows = [list(map(int, line.split())) for line in (CD/'DATA/SHIPSTAT.TXT').read_text().splitlines() if line.strip()]
@@ -42,9 +39,74 @@ def stub(machine, addr, size, _):
     machine.reg_write(x.UC_X86_REG_EIP, get(sp))
     machine.reg_write(x.UC_X86_REG_ESP, sp+4)
 
-for addr in (0x43374, 0xbb):
-    cpu.hook_add(UC_HOOK_CODE, stub, begin=addr, end=addr)
+def fresh_cpu():
+    machine = Uc(UC_ARCH_X86, UC_MODE_32)
+    machine.mem_map(0, 0x400000)
+    machine.mem_write(0, exe[0x1d000:0x1d000+0x6aba7])
+    for addr in (0x43374, 0xbb):
+        machine.hook_add(UC_HOOK_CODE, stub, begin=addr, end=addr)
+    return machine
 
+# CAMP31 opening without shortening the charge cycle or the 2000-tick wait.
+def camp31_wave():
+    data=ROOT/'game/assets/data'
+    orders=json.loads((data/'camp31.json').read_text())['enemy_plans'][0]
+    costs=json.loads((data/'basic.json').read_text())['costs']
+    arena,base,view,players=0x100000,0x230000,0x240000,0x280000
+    put(arena+8,view)
+    put(arena+0x1c,players)
+    cpu.mem_write(players+0xc86+29*2,b'\x01')
+    put(arena+0x7b2c,0,1,2,3)
+    put(arena+0x7f26+52*2+4,base)
+    put(base+0x2c,136,102)
+    charge=arena+0x800e+48
+    put(charge,orders['charge'])
+    for i,cost in enumerate(costs):
+        put(arena+0x5bb07+24*i,*cost)
+    pc=arena+0x660af
+    for i,row in enumerate(orders['orders'][:7]):
+        put(arena+0x5c467+20000+20*i,*row)
+    # Free factory exit. Capture creation requests and supply an empty record.
+    builds=[]
+    def create(machine,addr,size,_):
+        builds.append((tick,machine.reg_read(x.UC_X86_REG_EBX)))
+        put(arena+4,0x210000)
+        sp=machine.reg_read(x.UC_X86_REG_ESP)
+        machine.reg_write(x.UC_X86_REG_EIP,get(sp))
+        machine.reg_write(x.UC_X86_REG_ESP,sp+12)
+    hook=cpu.hook_add(UC_HOOK_CODE,create,begin=0x6de8,end=0x6de8)
+    for tick in range(1,3289):
+        run(0x16b08,0x16afe,edi=arena,ebp=2)
+        put(stack,0x320000)
+        run(0x1aaa0,0x320000,eax=arena)
+        if tick==3287: assert get(pc)==6
+    assert get(pc)==7 and builds==[(495,14),(693,15),(891,15),(1089,14),(1287,16)]
+    cpu.hook_del(hook)
+    # Exercise academy and rally decisions for each hull type.
+    school=0x220000
+    put(arena,ship)
+    put(ship+0x226,school)
+    put(school+0xc,2,6,59)
+    put(arena+0x5c467+20000+7*20,-1,0,7,0,0)
+    for kind in (14,15,16):
+        put(ship+0xc,2,0,kind)
+        put(ship+0x188,0,0)
+        put(ship+0xe0,108,84,1)
+        for pulse in range(16):
+            if pulse: run(0x11c86,0x11fbe,edi=arena,esi=school,ebp=ship)
+            cpu.mem_write(ship+0x20c,bytes([1]))
+            put(stack,0x320000)
+            run(0x1aaa0,0x320000,eax=arena)
+            assert get(ship+0x18c)==pulse//5, (kind,pulse,get(ship+0x18c))
+            if pulse<15: assert get(ship+4)==school, (kind,pulse,get(ship+4))
+            else: assert (get(ship+4),get(ship+0x3c),get(ship+0x40))==(0,108,84)
+    print("CD CAMP31: production, wait, training and rally OK")
+
+cpu = fresh_cpu()
+draw = 1
+camp31_wave()
+
+cpu = fresh_cpu()
 # Run the loader's 29-column loop on each Explorer row.
 for level in range(7):
     row = rows[33*7+level]
@@ -1773,7 +1835,12 @@ put(world+0x44b02,1)
 put(stack,0x320000)
 run(0x1c2a1,0x320000,eax=world,edx=ship)
 assert (get(ship),get(ship+4),get(ship+0x3c),get(ship+0x40),get(ship+0x164))==(0,0,108,84,1)
-print("CD campaign: raid, regroup, periodic refresh and lost contact OK")
+put(ship+0xe8,3)
+cpu.mem_write(ship+0x20c,bytes([1]))
+put(stack,0x320000)
+run(0x1aaa0,0x320000,eax=world)
+assert (get(ship),get(ship+4))==(0,second)
+print("CD campaign: raid, regroup, periodic refresh and raid after lost contact OK")
 
 # CD 0x2C7D4: four clickable slots on the right. Follow the actual dispatch
 # table, then recall via the keyboard state read by 0x411C9.
