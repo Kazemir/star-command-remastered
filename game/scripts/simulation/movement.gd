@@ -210,6 +210,46 @@ func overflow_cell(goal:Vector2i,plan:LandingPlan,region:int,slots:OverflowSlots
 func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
 	return route(ships,target.pos,false,destinations,false,target if close_attack else null,not close_attack)
 
+# CD 0x1381C checks whether the clicked tile lies anywhere under the
+# reserved hull. Explicit formation slots already describe exact centres.
+func trim_at_click(path:PackedVector2Array,size:Vector2,point:Vector2,plan:LandingPlan):
+	var tile:=((point/Sim.CELL).floor()+Vector2.ONE*0.5)*Sim.CELL
+	for i in path.size():
+		if not Rect2(path[i]-size/2,size).has_point(tile): continue
+		if size==Sim.SHIP and not plan.available(sim.cell_at(path[i])): continue
+		path.resize(i+1)
+		return
+
+# When the lead hull seals a narrow lane, the closest free slot on
+# the far side of the wall can be an entire detour away.
+func narrow_lane(center:Vector2,half:Vector2,side:Vector2) -> bool:
+	var offset:=side*(half+Vector2.ONE*12)
+	for probe:Vector2 in [center+offset,center-offset]:
+		if Vector2i((probe/Sim.CELL).floor()) not in sim.terrain_solid: return false
+	return true
+
+func lane_slots(leader:Sim.Unit,path:PackedVector2Array,group:Array) -> Dictionary:
+	var delta:=path[-1]-leader.committed_pos
+	if delta==Vector2.ZERO or (delta.x!=0 and delta.y!=0): return {}
+	var axis:=delta.normalized()
+	var side:=axis.orthogonal()
+	var half:=leader.frame.size/2
+	var inside:=narrow_lane(path[-1],half,side)
+	if not inside and not narrow_lane(leader.committed_pos,half,side): return {}
+	var result:={}
+	var rear:=path[-1]-axis*Vector2((half/Sim.CELL).round())*Sim.CELL
+	for u in group:
+		var relative:Vector2=u.committed_pos-leader.committed_pos
+		if relative.dot(axis)>=0: continue
+		if absf(relative.dot(side))+absf(side.dot(u.frame.size/2))>absf(side.dot(half))+1: continue
+		if inside:
+			result[u]=u.committed_pos+delta
+		elif u.frame.size==Sim.SHIP:
+			# Droids can fan out at the exit. Queue full-sized ships behind the carrier.
+			result[u]=rear-axis*Sim.CELL
+			rear-=axis*Sim.CELL*2
+	return result
+
 func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary={},feedback:=false,close_target:Sim.Unit=null,attack:=false) -> bool:
 	var indexed:=group_units.size()>=INDEX_THRESHOLD
 	var plan:=LandingPlan.new(nav,indexed)
@@ -233,8 +273,18 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 	for u in group_order:
 		if u.frame.size!=Sim.SHIP:
 			var goal_pos:Vector2=destinations.get(u,point)
+			# Keep the row or column when the click already lines up with
+			# the hull. Rounding the centre can otherwise add a diagonal step.
+			if feedback and not destinations.has(u) and u.frame.size.x>Sim.SHIP.x:
+				var tile:Vector2=((point/Sim.CELL).floor()+Vector2.ONE*0.5)*Sim.CELL
+				for axis in 2:
+					if absf(tile[axis]-u.committed_pos[axis])<u.frame.size[axis]/2:
+						goal_pos[axis]=u.committed_pos[axis]
 			var path:=hull_path(u,goal_pos,plan.areas,true,members)
 			if path.is_empty(): continue
+			if feedback and not destinations.has(u): trim_at_click(path,u.frame.size,point,plan)
+			if feedback and sent==0 and destinations.is_empty() and u.frame.size.x>Sim.SHIP.x:
+				destinations=lane_slots(u,path,group_order)
 			plan.reserve(Rect2(path[-1]-u.frame.size/2,u.frame.size))
 			u.course=path
 			u.convoy=convoy
@@ -257,6 +307,9 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		if cell.x == -1: continue
 		var path := grid_route(nav,start,cell,false,attack)
 		if path.is_empty(): continue
+		if feedback and sent==0 and not destinations.has(u) and not sim.exact_arrival(u,cell):
+			trim_at_click(path,u.frame.size,point,plan)
+			cell=sim.cell_at(path[-1])
 		if sent==0: line=path.duplicate()
 		plan.reserve(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
 		# On a mid-step order finish the safe segment before turning.
@@ -501,6 +554,53 @@ func sidestep(u:Sim.Unit) -> bool:
 		u.course=path
 		return true
 	return false
+
+# CD 0x174FE walks 17 entries clockwise. The two middle entries on
+# the east side intentionally refer to the same tile.
+const PERIMETER:=[Vector2i(-1,0),Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3),
+	Vector2i(-1,-4),Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
+	Vector2i(2,-2),Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
+	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1)]
+
+func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
+	var goal:=Vector2i(((target.hull_anchor()-Vector2(0,23))/Sim.CELL).round())
+	if target.frame.size==Vector2(46,92):
+		var first:=rng.randi()%PERIMETER.size()
+		var base:=goal
+		var found:=false
+		for i in PERIMETER.size():
+			goal=base+PERIMETER[(first+i)%PERIMETER.size()]
+			if not nav.is_in_boundsv(goal): continue
+			if not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23)):
+				found=true
+				break
+		if not found: return
+	if not nav.is_in_boundsv(goal): return
+	var start:=sim.cell_at(u.pos)
+	var path:=PackedVector2Array()
+	var cell:=start
+	while cell!=goal:
+		cell+=(goal-cell).sign()
+		if nav.is_point_solid(cell): break
+		path.append(nav.get_point_position(cell))
+	# A direct approach starts on the planning tick. A bend consumes
+	# that tick on the initial waypoint instead (0xB2EE).
+	if cell.distance_squared_to(goal)<=2:
+		if not path.is_empty():
+			u.course=path
+			u.attack_delay-=1
+		return
+	# Approach the closest accessible edge when the hull hides the goal.
+	# Keep the original route around intervening terrain.
+	var area:=footprint(nav,Sim.SHIP,target.bounds)
+	if not area.has_point(cell): return
+	var best:=INF
+	for edge in [Vector2i(area.position.x-1,goal.y),Vector2i(area.end.x,goal.y),
+			Vector2i(goal.x,area.position.y-1),Vector2i(goal.x,area.end.y)]:
+		var dist:=goal.distance_squared_to(edge)
+		if dist>=best or not nav.is_in_boundsv(edge) or not line_clear(nav,start,edge): continue
+		best=dist
+		u.course=grid_route(nav,start,edge).slice(1)
 
 # 0xB0F4..0xB241 plans when the attack timer expires. The first
 # step may be around a corner. Keep the existing route if the group

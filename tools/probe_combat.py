@@ -2062,11 +2062,14 @@ print("CD placement: all six buildings lock camera, four abilities leave it free
 
 # BASIC after removing the three towers. Replay normal attack orders with
 # controlled draws, then use a constant draw for subsequent movement retries.
-def basic_fleet(order_draws, tower=False):
+def explorer_fleet(order_draws,kind=44,scan_draw=1):
     global cpu,draw
     cpu=fresh_cpu()
     cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
-    starts=[(29,15),(29,17),(29,19),(24,14)]
+    large=kind in (61,73)
+    starts=[(30,50),(70,50),(50,30),(50,70)] if large else [(29,15),(29,17),(29,19),(24,14)]
+    gx,gy=(50,50) if large else (65,21)
+    cls,w,h={44:(0,2,2),53:(4,2,2),61:(6,2,4),73:(8,6,6)}[kind]
     fleet=[ship+i*0x300 for i in range(4)]
     put(world,ship)
     put(world+8,nav_view)
@@ -2075,20 +2078,23 @@ def basic_fleet(order_draws, tower=False):
     put(planner+0x16fc,world)
     cpu.mem_write(players+0xc86,bytes([2]))
     grid=bytearray(19200)
-    for i,j in rocks|packs|set().union(*(hull_cells(*p) for p in starts)):
-        grid[i*120+j]=1
-    # Friendly headquarters, academy and parked flagship also occupy the field.
-    for left,bottom,w,h in [(20,20,6,6),(22,14,2,4),(20,14,2,2)]:
-        for i in range(left,left+w):
-            for j in range(bottom-h+1,bottom+1):
+    blocked=set().union(*(hull_cells(*p) for p in starts))
+    buildings=[(gx,gy,w,h)]
+    if not large:
+        blocked.update(rocks|packs)
+        buildings.extend([(20,20,6,6),(22,14,2,4),(20,14,2,2)])
+    for i,j in blocked: grid[i*120+j]=1
+    for left,bottom,width,height in buildings:
+        for i in range(left,left+width):
+            for j in range(bottom-height+1,bottom+1):
                 grid[i*120+j]=1
     cpu.mem_write(occupancy,bytes(grid))
-    put(target+0xc,1,4 if tower else 0,53 if tower else 44)
-    put(target+0x24,65*24,21*24,65,21)
+    put(target+0xc,1,cls,kind)
+    put(target+0x24,gx*24,gy*24,gx,gy,gx,gy,gx,gy)
     put(target+0x4c,30,30)
     for k,(u,(i,j)) in enumerate(zip(fleet,starts)):
         put(u+0x14,33)
-        put(u+0x24,i*24,j*24,i,j,65,21,65,21,-1,-1)
+        put(u+0x24,i*24,j*24,i,j,gx,gy,gx,gy,-1,-1)
         put(u+0x4c,30,30,10,10,10,10)
         put(u+0x7c,10)
         put(u+0xbc,2,-1)
@@ -2099,10 +2105,10 @@ def basic_fleet(order_draws, tower=False):
         put(stack+0x1c,impact)
         put(impact,1)
         draw=order_draws[k]
-        run(0x174b3,0x173ac,esi=u,edi=target)
+        run(0x174b3,0x173ac,esi=u,edi=target,ebp=world)
         assert get(u+0x168)==2+draw%15
-        put(u+0x226,fleet[k+1] if k<3 else 0)
-    draw=1
+        put(u+0x226,fleet[k+1] if k<3 else target)
+    draw=scan_draw
     departed={}
     fired={}
     overlap_ticks=set()
@@ -2130,20 +2136,45 @@ def basic_fleet(order_draws, tower=False):
             cpu.reg_write(x.UC_X86_REG_ESP,stack)
             cpu.emu_start(0xcb8f,0xceed,count=50000)
             assert cpu.reg_read(x.UC_X86_REG_EIP) in (0xceed,0x1da71)
+    if large:
+        # Simulate the list after removal. Probe selection on the next scan,
+        # without assuming how long the destruction sequence takes.
+        a,b=target+0x300,target+0x600
+        put(fleet[-1]+0x226,a)
+        for obj,dx,following in [(a,100,b),(b,180,0)]:
+            put(obj+0xc,1,0,33)
+            put(obj+0x24,get(ship+0x24)+dx,get(ship+0x28))
+            put(obj+0x4c,30,30)
+            put(obj+0x226,following)
+        put(ship,0,0)
+        put(stack,0x320000)
+        run(0x1c2a1,0x320000,eax=world,edx=ship)
+        assert get(ship)==b
     return departed,fired,overlap_ticks,steps
 
-departures,shots,overlaps,steps=basic_fleet([10,13,12,11])
+departures,shots,overlaps,steps=explorer_fleet([10,13,12,11])
 assert steps==(ROOT/'game/tests/basic_fleet.txt').read_text().splitlines()
 assert departures=={0:13,1:16,2:15,3:14}
 assert shots=={2:(346,57,21),1:(401,57,23),3:(473,57,25),0:(538,57,27)}
-assert basic_fleet([10,13,12,11],tower=True)==(departures,shots,overlaps,steps)
+assert explorer_fleet([10,13,12,11],kind=53)==(departures,shots,overlaps,steps)
 assert len(overlaps)==61 and min(overlaps)==162
 # Even the 16-tick timer is cut short by the retry on failed step 15.
-assert basic_fleet([0,1,13,14])[0]=={0:3,1:4,2:16,3:16}
+assert explorer_fleet([0,1,13,14])[0]=={0:3,1:4,2:16,3:16}
 print("CD BASIC: shared grid, staggered departures and four first shots OK")
 
+# West, east, north, south. Match Godot order seeds 145402 and 321905.
+# Each academy stub draw supplies both delay (%15) and perimeter (%17).
+for kind,draws,expected,automatic in [
+    (73,[10,13,12,11],[(156,43,50),(148,59,52),(147,48,41),(157,50,57)],
+                      [(156,43,50),(113,62,52),(112,48,38),(157,50,57)]),
+    (61,[27,132,216,215],[(159,42,46),(158,58,51),(141,52,42),(150,52,58)],
+                         [(147,41,46),(158,58,51),(133,52,41),(150,52,58)])]:
+    assert explorer_fleet(draws,kind)[1]==dict(enumerate(expected))
+    assert explorer_fleet(draws,kind,0)[1]==dict(enumerate(automatic))
+print("CD four-sided attacks on Terran base and Academy with and without automatic scans OK")
+
 # Controlled CD movement with explicit waypoints in a two-cell lane.
-def mixed_lane():
+def mixed_lane(command=None,open_exit=False):
     global cpu,draw
     cpu=fresh_cpu()
     draw=1
@@ -2157,6 +2188,10 @@ def mixed_lane():
     grid=bytearray([1]*19200)
     for i in range(10,61):
         for j in (23,24): grid[i*120+j]=0
+    if open_exit:
+        grid=bytearray(19200)
+        for i in range(10,36):
+            for j in (22,25): grid[i*120+j]=1
     hulls=[(40,2,24,4,2),(42,3,23,1,1),(37,0,21,2,2)]
     for k,(u,(kind,cls,i,w,h)) in enumerate(zip(fleet,hulls)):
         for a in range(i,i+w):
@@ -2166,9 +2201,25 @@ def mixed_lane():
         put(u+0x4c,30,30,10,10,10,10)
         put(u+0xbc,rows[kind*7][9],-1)
         put(u+0x190,rows[kind*7][7])
+        put(u+0xdc,k+1)
         cpu.mem_write(u+0x221,bytes([1]))
         put(u+0x226,fleet[k+1] if k<2 else 0)
     cpu.mem_write(occupancy,bytes(grid))
+    if command is not None:
+        for click in (32,40):
+            for k,u in enumerate(fleet):
+                put(stack+0x1c,impact)
+                put(impact,command,k+1,click,24)
+                run(0x182ab,0x173ac,ebp=world)
+            for _ in range(300):
+                run(0xae58,0x2219,limit=5000000,eax=world)
+            expected=[(click-dx,24) for dx in (3,4,6)]
+            if open_exit and click==40:
+                expected=[(37,24),(39,25) if command==9 else (40,24),(35,24)]
+            for u,(i,j) in zip(fleet,expected):
+                assert (get(u+0x2c),get(u+0x30))==(i,j)
+                assert (get(u+0x24),get(u+0x28))==(i*24,j*24)
+        return
     for tick in range(1,121):
         run(0xae58,0x2219,limit=5000000,eax=world)
         step,phase=divmod(tick-1,24)
@@ -2179,3 +2230,7 @@ def mixed_lane():
 
 mixed_lane()
 print("CD mixed lane: carrier, droid and ROC4 lockstep for five cells OK")
+for command in (0,9):
+    mixed_lane(command)
+    mixed_lane(command,open_exit=True)
+print("CD mixed lane: normal and Shift clicks stop at the leading hull edge twice OK")

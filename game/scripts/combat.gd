@@ -174,7 +174,9 @@ static func radius(v:Sim.Unit) -> int:
 	return 21
 
 func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
-	var diff:=(u.pos-v.pos).abs()
+	# 0x1216C/0x121B8 use (+12,-42) from the bottom left for class 6.
+	var center:=v.pos+Vector2(-11,4) if v.frame.size==Vector2(46,92) else v.pos
+	var diff:=(u.pos-center).abs()
 	# DOS compares the greater coordinate difference with range plus target size.
 	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+radius(v)
 
@@ -207,6 +209,7 @@ func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func forget(u:Sim.Unit):
 	u.close_attack=false
+	u.pending_aim=false
 	u.attack_delay=0
 	# CD +0x215/+0x219 belong to the weapon, independent of orders.
 	if not u.alive:
@@ -224,13 +227,23 @@ func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	# step forces a replan even if the original timer has not expired.
 	if not close_attack and not in_range(u,v):
 		u.attack_delay=mini(15,2+order_rng.randi()%15)
+		if u.frame.size==Sim.SHIP and v.kind>=50 and v.frame.size.y>=92 and not u.moving:
+			sim.movement.building_approach(u,v,order_rng)
 	pursuit[u]=v
 	goal_cells[u]=sim.cell_at(v.pos)
 	rescan[u]=true
 
+# 0xCBF0 tests the lower-left anchors before forcing an immediate scan.
+# A regular scan can still acquire the target by centre distance (0x1C1FA).
+func preferred_in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
+	if not in_range(u,v): return false
+	if v.kind<50 or v.frame.size==Sim.SHIP: return true
+	var delta:=(u.hull_anchor()-v.hull_anchor()).abs()
+	return maxf(delta.x,delta.y)<u.stats[10]+radius(v)
+
 func acquire(u:Sim.Unit) -> Sim.Unit:
 	var preferred:Sim.Unit=pursuit.get(u)
-	if u.owner==0 and hostile(u,preferred) and in_range(u,preferred):
+	if u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred):
 		targets[u]=preferred
 		return preferred
 	var current:Sim.Unit=targets.get(u)
@@ -276,12 +289,16 @@ func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
 	if not v or (not can_pursue(u) and not u.armed_flagship): return
 	if not hostile(u,v):
+		# The scan this tick may already have selected another enemy.
+		var replacement:Sim.Unit=targets.get(u)
 		forget(u)
+		if hostile(u,replacement): targets[u]=replacement
 		u.stop_after_step()
 		return
 	# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
 	# stops on acquiring the preferred target (0xB026).
-	if not u.close_attack and in_range(u,v) and u.kind!=21:
+	var acquired:bool=u.owner!=0 or v.kind<50 or v.frame.size==Sim.SHIP or targets.get(u)==v
+	if acquired and not u.close_attack and in_range(u,v) and u.kind!=21:
 		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
@@ -813,12 +830,17 @@ func update():
 			if u.repath_delay>0: u.repath_delay-=1
 		var forced:=rescan.erase(u)
 		var preferred:Sim.Unit=pursuit.get(u)
-		var explicit_target:=u.owner==0 and hostile(u,preferred) and in_range(u,preferred)
+		var explicit_target:=u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred)
 		# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
-		var acquiring:=alien_gun and (not targets.has(u) or not in_range(u,targets[u]))
+		# Explorer 0xFB24 also returns after a fresh scan (0xF903).
+		var acquiring:=(alien_gun or (u.kind==EXPLORER and not explicit_target)) and (not targets.has(u) or not in_range(u,targets[u]))
 		var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
+		# 0xFB64 writes the desired heading after the movement phase.
+		# On the first aiming tick an aligned Explorer may fire immediately.
+		var first_aim:=u.pending_aim
+		u.pending_aim=acquiring and v!=null and u.kind==EXPLORER
 		if acquiring and v: continue
 		if not u.pads.is_empty():
 			sortie(u,v)
@@ -843,7 +865,7 @@ func update():
 				turn_head(u,goal)
 				if u.head_dir!=goal: continue
 		else:
-			if u.course.is_empty(): u.turn_to(goal)
+			if u.course.is_empty() and not first_aim: u.turn_to(goal)
 			if posmod(roundi(u.heading*8/PI),16)!=goal: continue
 		if alien_gun or u.kind in FIXED: fire_driver(u,v)
 		else: launch(u,v)

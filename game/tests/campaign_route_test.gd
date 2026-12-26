@@ -116,7 +116,7 @@ func live_start():
 	for dest in [44,34]:
 		if not travel(dest): return
 	# Draw the northern patrol back to cover before crossing the bottleneck.
-	if not fly(Vector2i(126,94),sim.mother) or not build(48,Vector2i(120,93)): return
+	if not fly(Vector2i(126,93),sim.mother) or not build(48,Vector2i(120,93)): return
 	for cell in [Vector2i(124,87),Vector2i(126,87),Vector2i(122,87)]:
 		if not build(57,cell): return
 	if not fly(Vector2i(121,77),sim.mother) or not fly(Vector2i(126,94),sim.mother): return

@@ -51,6 +51,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var waiting := 0
 	var previous_cell:=Vector2.INF
 	var turned:=false
+	var pending_aim:=false
 	var convoy := false
 	var close_attack:=false
 	var attack_delay:=0
@@ -358,13 +359,21 @@ func goal_reached() -> bool:
 	if sector_id in [21,38]: return lock_open
 	return not units.any(func(u): return u.objective and u.owner>1 and u.alive)
 
+const FLAGSHIP_LOCK:=Vector2i(126,117)
+const DROID_LOCK:=Vector2i(2,102)
+
+func exact_arrival(u:Unit,cell:Vector2i) -> bool:
+	if not sector_id: return false
+	if u==mother: return gate_at(cell)!=0 or (sector_id==38 and cell==FLAGSHIP_LOCK)
+	return sector_id==21 and u.kind==21 and cell==DROID_LOCK
+
 func check_gates():
 	var cell:=cell_at(mother.pos)
 	if not lock_open and sector_id in [21,38]:
-		if sector_id==38 and cell==Vector2i(126,117): unlock()
+		if sector_id==38 and cell==FLAGSHIP_LOCK: unlock()
 		if sector_id==21:
 			for u in units:
-				if u.kind==21 and u.owner==0 and cell_at(u.pos)==Vector2i(2,102):
+				if u.kind==21 and u.owner==0 and cell_at(u.pos)==DROID_LOCK:
 					unlock()
 					break
 	if sector_id not in completed and goal_reached():
@@ -381,14 +390,18 @@ func check_gates():
 		campaign_won=victory_ticks>101
 		return
 
+	var dest:=gate_at(cell)
+	if dest: jump_to=dest
+
+func gate_at(cell:Vector2i) -> int:
 	for gate:Vector2i in gates:
 		var delta:=cell-gate
 		var vertical:=absi(int(gates[gate])-sector_id)==10
 		var along:=delta.x if vertical else delta.y
 		var across:=delta.y if vertical else delta.x
 		if across==0 and along>=-1 and along<=2:
-			jump_to=gates[gate]
-			return
+			return gates[gate]
+	return 0
 
 func cell_at(p:Vector2) -> Vector2i:
 	return Vector2i(((p-nav.offset)/CELL).round())

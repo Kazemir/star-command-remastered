@@ -172,7 +172,7 @@ func test_group():
 	run_for(18)
 	var line:=true
 	for i in 4:
-		if m.explorers[i].pos!=Vector2(527+i*48,216): line=false
+		if m.explorers[i].pos!=Vector2(503+i*48,216): line=false
 	check(line,"convoy holds order at 48 px spacing")
 	var a=m.explorers[0]
 	var b=m.explorers[1]
@@ -495,12 +495,64 @@ func test_basic_approach(tower:bool):
 	var stopped:=sim.explorers.all(func(u): return u.course.is_empty() and sim.cell_at(u.pos).x==57 and sim.battle.in_range(u,target))
 	check(clear and stopped and fired.size()==4,"BASIC four Explorers fire from distinct cells at CD firing boundary")
 
+func test_building_approach(auto_scan:bool):
+	for kind in [73,61]:
+		var sim:=Mission.new()
+		sim.units.clear()
+		sim.terrain_solid.clear()
+		sim.battle.order_rng.seed=145402 if kind==73 else 321905
+		var fleet:Array[Mission.Unit]=[]
+		for cell in [Vector2i(30,50),Vector2i(70,50),Vector2i(50,30),Vector2i(50,70)]:
+			fleet.append(sim.spawn(33,0,sim.nav.get_point_position(cell),""))
+		var target:=sim.spawn(kind,2,Vector2.ZERO,"")
+		target.pos=Vector2(1200,1223)+target.frame.size*Vector2(0.5,-0.5)
+		sim.movement.rebuild_paths()
+		sim.explored.fill(1)
+		sim.selected.assign(fleet)
+		check(sim.commands.order(target.pos),"four-sided attack on %d"%kind)
+		var fired:={}
+		for tick in range(1,201):
+			# Hold the optional scans off, then force them on every tick.
+			if auto_scan:
+				for u in fleet: sim.battle.rescan[u]=true
+			sim.rng.seed=7
+			sim.tick(Mission.STEP_DT)
+			for shot in sim.battle.shots:
+				var k:=fleet.find(shot.source)
+				if k>=0 and k not in fired: fired[k]=[tick,sim.cell_at(shot.source.committed_pos)]
+			sim.battle.shots.clear()
+		var expected:=[[156,Vector2i(43,50)],[148,Vector2i(59,52)],[147,Vector2i(48,41)],[157,Vector2i(50,57)]]
+		if kind==61:
+			expected=[[159,Vector2i(42,46)],[158,Vector2i(58,51)],[141,Vector2i(52,42)],[150,Vector2i(52,58)]]
+		if auto_scan:
+			if kind==61:
+				expected[0]=[147,Vector2i(41,46)]
+				expected[2]=[133,Vector2i(52,41)]
+			else:
+				expected[1]=[113,Vector2i(62,52)]
+				expected[2]=[112,Vector2i(48,38)]
+		for k in fleet.size():
+			var u:=fleet[k]
+			check(fired.get(k)==expected[k] and u.course.is_empty() and sim.cell_at(u.pos)==expected[k][1],
+				"CD building %d side %d first shot and stop"%[kind,k])
+
+		# Remove the preferred target and offer two alternatives in list order.
+		var scout:=fleet[0]
+		sim.resolve_effect(target,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+		sim.spawn(33,2,scout.pos+Vector2(100,0),"")
+		var last:=sim.spawn(33,2,scout.pos+Vector2(180,0),"")
+		sim.tick(Mission.STEP_DT)
+		check(target not in sim.units and not sim.battle.pursuit.has(scout) and sim.battle.targets.get(scout)==last,
+			"first scan after building destruction keeps last eligible target")
+
 func test_mixed_lane():
 	var sim:=Mission.new()
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	for x in range(10,61):
+	for x in range(9,62):
 		for y in [22,25]: sim.terrain_solid[Vector2i(x,y)]=true
+	for x in [9,61]:
+		for y in [23,24]: sim.terrain_solid[Vector2i(x,y)]=true
 	sim.movement.rebuild_paths()
 	var goals:={}
 	var starts:={}
@@ -523,6 +575,40 @@ func test_mixed_lane():
 				check(false,"mixed lane CD position for kind %d at tick %d"%[u.kind,tick+1])
 				return
 	check(true,"mixed lane CD reservations and pixel positions for 120 ticks")
+
+	for shift in [false,true]:
+		for u in sim.units:
+			u.pos=starts[u]
+			u.stop_after_step()
+		sim.selected.assign(sim.units)
+		for x in [32,40]:
+			check(sim.commands.order(Vector2(x,24)*24+Vector2(12,12),shift),"mixed lane click")
+			for tick in 300: sim.step_units()
+			for k in sim.units.size():
+				var u:=sim.units[k]
+				var expected:Vector2=starts[u]+Vector2.RIGHT*(x-27)*24
+				check(u.course.is_empty() and u.pos==expected,"CD lane shift=%s click=%d ship=%d got %s"%[shift,x,u.kind,u.pos])
+
+	# A wall with open ends must not send the followers around its outside.
+	for x in range(36,62):
+		for y in range(22,26): sim.terrain_solid.erase(Vector2i(x,y))
+	for y in [23,24]: sim.terrain_solid.erase(Vector2i(9,y))
+	sim.movement.rebuild_paths()
+	for shift in [false,true]:
+		for u in sim.units:
+			u.course.clear()
+			u.moving=false
+			u.pos=starts[u]
+		for x in [32,40]:
+			check(sim.commands.order(Vector2(x,24)*24+Vector2(12,12),shift),"open lane click")
+			for tick in 300: sim.step_units()
+			for u in sim.units:
+				# The droid takes a free tile next to the carrier (MOVE-06).
+				var exit_cell:Vector2i={40:Vector2i(37,24),42:Vector2i(40,25),37:Vector2i(35,24)}[u.kind]
+				var anchor:=Vector2i(((u.hull_anchor()-Vector2(0,23))/24).round())
+				var arrived:bool=u.pos==starts[u]+Vector2.RIGHT*120 if x==32 else anchor==exit_cell
+				check(arrived and u.course.is_empty() and not sim.movement.step_blocker(u,u.pos),
+					"open lane shift=%s click=%d ship=%d got %s"%[shift,x,u.kind,u.pos])
 
 func test_navigation_cd():
 	for kind in [33,6,40,42]:
@@ -2097,6 +2183,8 @@ func _initialize():
 	test_special_abilities()
 	test_radio()
 	test_paths()
+	test_building_approach(false)
+	test_building_approach(true)
 	test_mixed_lane()
 	test_navigation_cd()
 	test_basic_passing()
