@@ -100,6 +100,21 @@ func payment_issue(id:int) -> String:
 	if sim.production<Sim.CAPACITY: return "До готовности %.1f с"%cooldown()
 	return ""
 
+# CD 0x2EDFC and 0x5AB9 center the 20x15 viewport once, at order entry.
+# The cursor is confined, but the building may extend beyond the viewport.
+const BUILD_VIEW:=Vector2i(20,15)
+
+func build_window() -> Rect2i:
+	var origin:=sim.cell_at(sim.mother.pos)-Vector2i(9,7)
+	return Rect2i(origin.clamp(Vector2i.ZERO,Sim.GRID-BUILD_VIEW),BUILD_VIEW)
+
+func placement_issue(id:int,point:Vector2,window:=Rect2i()) -> String:
+	if id%16!=15:
+		if not window.has_area(): window=build_window()
+		if not window.has_point(Vector2i((point/Sim.CELL).floor())):
+			return "За пределами зоны строительства"
+	return site_issue(site(id,point))
+
 func site(id:int,point:Vector2) -> Rect2:
 	var frame:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
 	var size:=Vector2(frame[1],frame[2])
@@ -153,7 +168,7 @@ func pay(id:int):
 	sim.production=maxi(0,sim.production-int(cost[5]))
 	sim.charge_ticks=0
 
-func build(id:int,point:=Vector2.ZERO) -> bool:
+func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 	var problem:=restriction(id)
 	var pos:=Vector2.ZERO
 	if problem.is_empty():
@@ -171,9 +186,8 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 			pos=berth(sim.owned(70+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
 			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
 		else:
-			var area:=site(id,point)
-			problem=site_issue(area)
-			pos=area.get_center()
+			problem=placement_issue(id,point,window)
+			pos=site(id,point).get_center()
 	if not problem.is_empty():
 		sim.notice.emit(problem)
 		return false

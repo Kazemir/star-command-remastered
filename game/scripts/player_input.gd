@@ -16,7 +16,19 @@ var panning := false
 var follow: Sim.Unit
 var follow_key:=0
 var faction:=3
-var placing:=-1
+var placing:=-1:
+	set(value):
+		if placing==value: return
+		placing=value
+		if value>=0 and value%16!=15:
+			cancel_drag()
+			follow=null
+			follow_key=0
+			app.camera.placement=sim.construction.build_window()
+		elif app.camera.placement.has_area():
+			app.camera.placement=Rect2i()
+		else: return
+		app.update_camera()
 
 func setup(host,ui:CanvasLayer):
 	app=host
@@ -54,11 +66,13 @@ func box() -> Rect2:
 	return Rect2(press,corner-press).abs()
 
 func pan_map(point:Vector2):
+	if app.camera.placement.has_area(): return
 	follow=null
 	app.focus=point
 	app.update_camera()
 
 func change_zoom(amount:float):
+	if app.camera.placement.has_area(): return
 	app.camera.zoom_at(pointer,amount)
 	follow=null
 	app.update_camera()
@@ -130,6 +144,7 @@ func release_camera():
 		follow_key=0
 
 func center_selected(held_key:=0):
+	if app.camera.placement.has_area(): return
 	if not sim.selected.is_empty():
 		follow_key=held_key
 		follow=sim.selected[0]
@@ -213,6 +228,7 @@ func field_key(e:InputEventKey,code:int):
 		KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
 
 func field_motion(e:InputEvent):
+	if app.camera.placement.has_area(): return
 	if e is InputEventPanGesture:
 		follow=null
 		app.focus+=e.delta*24*app.prefs.values.camera/100.0/app.zoom
@@ -254,7 +270,8 @@ func field_click(e:InputEventMouseButton):
 	if placing>=0 and id==MOUSE_BUTTON_RIGHT:
 		placing=-1
 		return
-	if hud.minimap.press(e,sim.sector_id!=0): return
+	if app.camera.placement.has_area() and id!=MOUSE_BUTTON_LEFT: return
+	if not app.camera.placement.has_area() and hud.minimap.press(e,sim.sector_id!=0): return
 	if over_hud(): return
 	var point:Vector2=app.unproject(pointer)
 	match id:
@@ -263,7 +280,7 @@ func field_click(e:InputEventMouseButton):
 		MOUSE_BUTTON_MIDDLE: panning=true
 		MOUSE_BUTTON_LEFT:
 			if placing>=0:
-				if sim.construction.build(placing,point): placing=-1
+				if sim.construction.build(placing,point,app.camera.placement): placing=-1
 				else: app.audio.button_sound(false)
 			elif e.ctrl_pressed or e.meta_pressed:
 				sim.commands.destroy(sim.commands.player_unit_at(point,0))
@@ -297,7 +314,7 @@ func _process(dt):
 	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
 	if app.menu.visible or app.test_view or app.session.paused or sim.finished: return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
-	if not dir.is_zero_approx():
+	if not app.camera.placement.has_area() and not dir.is_zero_approx():
 		follow=null
 		app.focus+=dir.normalized()*dt*650*app.prefs.values.camera/100.0/app.zoom
 		app.update_camera()

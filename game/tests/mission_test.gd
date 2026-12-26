@@ -1515,6 +1515,25 @@ func test_build_sites():
 	var sim:=Mission.new()
 	sim.terrain_solid.clear()
 	sim.explored.fill(1)
+	for pair in [[Vector2i(20,14),Vector2i(11,7)],[Vector2i(3,4),Vector2i.ZERO],[Vector2i(155,115),Vector2i(140,105)]]:
+		sim.mother.pos=sim.nav.get_point_position(pair[0])
+		check(sim.construction.build_window()==Rect2i(pair[1],Vector2i(20,15)),"CD viewport at %s"%pair[0])
+	sim.mother.pos=sim.nav.get_point_position(Vector2i(80,60))
+	var window:=sim.construction.build_window()
+	sim.units.assign([sim.mother])
+	for id in [48,56,57,58,59,62]:
+		var valid:=true
+		for x in [70,71,80,90,91]:
+			for y in [52,53,60,67,68]:
+				if x==80 and y==60: continue
+				var cursor:=Vector2(x,y)*Mission.CELL+Vector2(12,12)
+				var allowed:bool=x>=71 and x<=90 and y>=53 and y<=67
+				if sim.construction.placement_issue(id,cursor).is_empty()!=allowed: valid=false
+		check(valid,"CD cursor limit on axes and diagonals %d"%id)
+	sim.mother.pos=sim.nav.get_point_position(Vector2i(20,14))
+	var far:=Vector2(90,67)*Mission.CELL
+	check(sim.construction.placement_issue(57,far,window).is_empty() and not sim.construction.placement_issue(57,far).is_empty(),"moving flagship leaves active window fixed")
+	sim.units.append(sim.explorers[0])
 	var scout:=sim.explorers[0]
 	var click:=Vector2i(140,100)
 	var point:=Vector2(click*Mission.CELL)+Vector2(12,12)
@@ -1525,7 +1544,7 @@ func test_build_sites():
 		var area:=sim.construction.site(id,point)
 		var clear:=sim.construction.site_issue(area).is_empty()
 		var same_tile:=sim.construction.site(id,point-Vector2(12,12))==area and sim.construction.site(id,point+Vector2(11,11))==area
-		check(clear and same_tile and sim.construction.site_issue(sim.construction.site(id,Vector2(2892,348))).is_empty(),"CD distant axis and diagonal sites %d"%id)
+		check(clear and same_tile and sim.construction.site_issue(sim.construction.site(id,Vector2(2892,348))).is_empty(),"footprint alone ignores cursor distance %d"%id)
 		var terrain_ok:=true
 		var fog_ok:=true
 		var ship_ok:=true
@@ -1553,13 +1572,17 @@ func test_build_sites():
 	sim.terrain_solid.clear()
 	sim.production=Mission.CAPACITY
 	var before:=sim.stock.duplicate()
+	sim.mother.pos=sim.nav.get_point_position(click-Vector2i(8,0))
 	check(not sim.construction.build(57,point) and sim.production==Mission.CAPACITY and sim.stock==before,"unexplored site costs nothing")
+	sim.mother.pos=sim.mother.home
 	scout=sim.explorers[0]
 	scout.pos=point
 	sim.update_exploration()
 	scout.pos=scout.home
 	sim.update_exploration()
-	check(sim.construction.build(57,point) and sim.cell_at(sim.last_built.pos)==click,"build on previously explored terrain after scout leaves")
+	check(not sim.construction.build(57,point) and sim.production==Mission.CAPACITY and sim.stock==before,"explored terrain outside viewport costs nothing")
+	sim.mother.pos=sim.nav.get_point_position(click-Vector2i(8,0))
+	check(sim.construction.build(57,point) and sim.cell_at(sim.last_built.pos)==click,"build on explored terrain once flagship is near")
 
 func test_build_bay():
 	var sim:=Mission.new()

@@ -5,7 +5,15 @@ const Sim=preload("../mission.gd")
 const START_FOCUS:=Vector2(504,364)
 const START_ZOOM:=1.8
 var focus:=START_FOCUS
-var magnification:=START_ZOOM
+var placement:=Rect2i()
+var preferred_zoom:=START_ZOOM
+var magnification:float:
+	get:
+		if not placement.has_area(): return preferred_zoom
+		var field:=get_viewport().get_visible_rect().size-Vector2(0,Hud.TOP+Hud.BASE)
+		var fit:=field/(Vector2(placement.size)*Sim.CELL)
+		return minf(preferred_zoom,minf(fit.x,fit.y))
+	set(value): preferred_zoom=value
 @onready var sky:ColorRect=$Backdrop/Sky
 
 func menu_background():
@@ -19,6 +27,7 @@ func world_rect() -> Rect2:
 	return Rect2(focus-s*.5,s)
 
 func update_camera():
+	if placement.has_area(): focus=Rect2(placement).get_center()*Sim.CELL
 	var edge:=world_rect().size*.5
 	focus=focus.clamp(edge,Sim.WORLD-edge)
 	zoom=Vector2.ONE*magnification

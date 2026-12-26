@@ -1969,20 +1969,26 @@ put(0x1bcea,ship)
 put(ship+0x14,6)
 def camera(): return get(view+0x28),get(view+0x2c)
 
-for pos,expected in [((20,14),(11,7)),((80,60),(71,53)),((3,4),(0,0)),((155,115),(140,105))]:
-    put(ship+0x2c,*pos)
-    put(0xce8ee,0)
-    put(0x1be12+3*64,1)
-    # Check the technology flag, skip payment eligibility, then enter placement.
-    run(0x2edb0,0x2eddd)
-    assert cpu.reg_read(x.UC_X86_REG_EDI)==1
-    run(0x2edea,0x2eec1)
-    assert camera()==expected and get(0xce8ee)==1
-    put(stack,0x320000)
-    run(0x5ab9,0x320000,eax=view,edx=120,ebx=51)
-    assert camera()==expected
-    run(0x2d26e,0x2d295)
-    assert get(0xce8ee)==0
-    run(0x5ab9,0x320000,eax=view,edx=120,ebx=51)
-    assert camera()==(120,51)
-print('CD Missile Base locks camera until cancel')
+# Start after the eligibility checks, whose successful result is 1.
+# All six building slots center and lock, including the main base.
+for slot,start in [(0,0x2e960),(8,0x2ed6c),(9,0x2edea),(10,0x2ee72),
+                   (11,0x2ef63),(14,0x2f0f3)]:
+    for pos,expected in [((20,14),(11,7)),((80,60),(71,53)),
+                         ((3,4),(0,0)),((155,115),(140,105))]:
+        put(ship+0x2c,*pos)
+        put(0xce8ee,0)
+        run(start,0x2e9ad if slot==0 else 0x2eec1,edi=1,ebp=1,esi=1)
+        assert get(0xce8b0)==slot and camera()==expected and get(0xce8ee)==1
+        put(stack,0x320000)
+        run(0x5ab9,0x320000,eax=view,edx=120,ebx=51)
+        assert camera()==expected
+        run(0x2d26e,0x2d295)
+        assert get(0xce8ee)==0
+        run(0x5ab9,0x320000,eax=view,edx=120,ebx=51)
+        assert camera()==(120,51)
+# Slot 15 targets a station ability, including Foldspace for Computron.
+for race in range(4):
+    put(0xce8ac,race)
+    run(0x2f178,0x2f19c)
+    assert get(0xce8b0)==15 and get(0xce8ee)==0 and camera()==(120,51)
+print("CD placement: all six buildings lock camera, four abilities leave it free")

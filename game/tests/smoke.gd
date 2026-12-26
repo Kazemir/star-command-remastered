@@ -874,9 +874,17 @@ func run(scene):
 	await snap("industry")
 	click(app.hud.buttons["make57"].get_center())
 	await step(0)
-	check(app.controls.placing==57,"preview station")
+	var zone:Rect2i=app.camera.placement
+	var locked_focus:Vector2=app.focus
+	var locked_zoom:float=app.zoom
+	check(app.controls.placing==57 and zone==m.construction.build_window() and app.world_rect().grow(.01).encloses(Rect2(Vector2(zone.position)*24,Vector2(zone.size)*24)),"preview station")
+	app.controls.pan_map(Vector2(2300,1600))
+	app.controls.change_zoom(1.2)
+	key(KEY_SPACE)
+	check(app.focus==locked_focus and app.zoom==locked_zoom and app.camera.placement==zone,"construction locks radar, zoom and centering")
+
 	key(KEY_ESCAPE)
-	check(app.controls.placing==-1 and not app.session.paused,"cancel without pausing")
+	check(app.controls.placing==-1 and not app.session.paused and not app.camera.placement.has_area(),"cancel without pausing")
 	click(app.hud.buttons["make57"].get_center())
 	app.controls.pointer=app.project(m.mother.pos)
 	await step(0)
@@ -887,7 +895,7 @@ func run(scene):
 	check(not app.hud.build_card.visible,"hide build card during placement")
 	await snap("placement")
 	click(app.project(Vector2(407,336)))
-	check(m.last_built!=null and m.last_built.kind==53 and app.controls.placing==-1,"confirm station")
+	check(m.last_built!=null and m.last_built.kind==53 and app.controls.placing==-1 and not app.camera.placement.has_area(),"confirm station")
 	await step(20)
 	check(not app.hud.placement.visible,"hide preview after construction")
 	click(app.hud.buttons["make49"].get_center())
@@ -1000,7 +1008,7 @@ func terran_panel(m):
 			if spot!=Vector2.ZERO: break
 			for y in range(12,20):
 				var point:=Vector2(23+24*x,24*y)
-				if m.construction.site_issue(m.construction.site(id,point)).is_empty():
+				if m.construction.placement_issue(id,point).is_empty():
 					spot=point
 					break
 		app.controls.pointer=app.project(spot)
@@ -1047,6 +1055,7 @@ func other_panels(m):
 			m.production=15
 			click(app.hud.buttons["make"+str(id)].get_center())
 			if not m.is_unit_order(id):
+				check(app.camera.placement.has_area()==(slot!=15),"camera lock for order %d"%id)
 				var offset:Vector2={0:Vector2(-120,0),11:Vector2(48,-72),14:Vector2(120,72),15:Vector2(220,-72)}[slot]
 				app.controls.pointer=app.project(m.mother.pos+offset)
 				await step(0)

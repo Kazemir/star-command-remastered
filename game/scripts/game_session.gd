@@ -23,7 +23,7 @@ var basic_zoom:float
 func setup(host,testing:bool):
 	app=host
 	basic_focus=app.focus
-	basic_zoom=app.zoom
+	basic_zoom=app.camera.preferred_zoom
 	movie=app.menu.get_node("Movie")
 	movie.finished.connect(advance_movie)
 	var base:="user://campaign.save"
@@ -60,7 +60,7 @@ func show_training():
 func switch_field(model:Sim):
 	if sim==basic:
 		basic_focus=app.focus
-		basic_zoom=app.zoom
+		basic_zoom=app.camera.preferred_zoom
 	if model==basic: app.zoom=basic_zoom
 	sim.notice.disconnect(app.hud.toast)
 	sim=model
