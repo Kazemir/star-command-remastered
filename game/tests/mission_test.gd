@@ -28,6 +28,37 @@ func run_for(seconds:float):
 				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
 				if station.mobile and station!=ship and ship.bounds.intersects(station.bounds): clipped=true
 
+func test_burst_orders():
+	var sim:=Mission.new()
+	sim.fog_enabled=false
+	sim.rng.seed=1234
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	var gun:=sim.spawn(14,0,Vector2(503,480),"Spreadfire")
+	var enemy:=sim.spawn(33,2,Vector2(599,480),"Explorer")
+	sim.movement.rebuild_paths()
+	sim.commands.select_unit(gun)
+	sim.commands.order(enemy.pos)
+	var volleys:Array[int]=[]
+	for tick in 120:
+		sim.tick(Mission.STEP_DT)
+		if sim.battle.shots.any(func(s): return s.source==gun):
+			volleys.append(tick)
+			if volleys.size()==11:
+				sim.commands.order(enemy.pos)
+				sim.commands.order(enemy.pos,true)
+				sim.commands.halt()
+				sim.commands.order(gun.pos+Vector2(0,96))
+				sim.commands.order(enemy.pos)
+				check(sim.battle.heat.get(gun)==55 and sim.battle.cooling.has(gun),"Spreadfire orders preserve burst heat")
+			if volleys.size()==12: break
+		sim.battle.shots.clear()
+	check(volleys.size()==12 and volleys[11]-volleys[10]==55,"Spreadfire waits 55 ticks after repeated attack")
+	sim.resolve_effect(gun,PackedInt32Array([0,0,0,0,0,0,200,0]),2)
+	check(gun.owner==2 and sim.battle.heat.get(gun)==5 and not sim.battle.pursuit.has(gun),"capture retains heat and cancels pursuit")
+	sim.resolve_effect(gun,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+	check(not gun.alive and not sim.battle.heat.has(gun) and not sim.battle.cooling.has(gun),"destroyed Spreadfire releases weapon state")
+
 func test_close_attack():
 	var sim:=Mission.new()
 	sim.fog_enabled=false
@@ -1802,6 +1833,7 @@ func test_solinite():
 	check(other.hp[0]==100,"halt cancels solinite fire")
 
 func _initialize():
+	test_burst_orders()
 	test_components()
 	test_hull_masks()
 	test_landing_plan()

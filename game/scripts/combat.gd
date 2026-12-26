@@ -206,8 +206,10 @@ func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 func forget(u:Sim.Unit):
 	u.close_attack=false
-	heat.erase(u)
-	cooling.erase(u)
+	# CD +0x215/+0x219 belong to the weapon, independent of orders.
+	if not u.alive:
+		heat.erase(u)
+		cooling.erase(u)
 	targets.erase(u)
 	pursuit.erase(u)
 	goal_cells.erase(u)

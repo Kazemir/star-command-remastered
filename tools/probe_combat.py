@@ -1792,6 +1792,24 @@ run(0xb6b1,0xb749,esi=ship,edi=world)
 assert get(ship+0x3c)==20 and get(ship+4)==target
 print("CD attack: order 10 advances at 48..168 px, refreshes after two cells, retains target on blockage")
 
+# Spreadfire: charge eleven volleys, repeat the attack while cooling.
+for command in (1,10):
+    cpu.mem_write(ship,bytes(0x230))
+    put(ship,target,target)
+    put(ship+0x14,14)
+    put(ship+0x215,1,0)
+    for volley in range(11):
+        run(0x10b4d,0xceed,esi=ship)
+        assert get(ship+0x215)==int(volley<10)
+    put(stack+0x1c,impact)
+    put(impact,command)
+    run(0x1773f,0x173ac,esi=ship,edi=target)
+    assert get(ship+0x215)==0 and get(ship+0x219)==55
+    for remaining in reversed(range(55)):
+        run(0x108fd,0x10921,esi=ship)
+        assert get(ship+0x219)==remaining and get(ship+0x215)==int(remaining==0)
+print("CD Spreadfire: repeat attack and Shift attack preserve 55 cooling ticks")
+
 # The DOS input loop clears its short-press latches at 0x2CDA0.
 # Hold each key across a move, then release it and check the skip branch.
 put(0xce8b8,0)
