@@ -103,24 +103,25 @@ func payment_issue(id:int) -> String:
 func site(id:int,point:Vector2) -> Rect2:
 	var frame:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
 	var size:=Vector2(frame[1],frame[2])
-	var pos:=Vector2(sim.cell_at(point))*sim.nav.cell_size+sim.nav.offset
-	if size.x==144: pos+=Vector2(1,-1)
-	elif size.y==92: pos+=Vector2(1 if size.x==92 else 0,-23)
-	return Rect2(pos-size/2,size)
+	# CD 0x2D6A6 dispatches from the clicked tile to a lower-left anchor.
+	var anchor:=(point/Sim.CELL).floor()
+	if size.x==144: anchor+=Vector2(-2,2)
+	elif size.x==92: anchor+=Vector2(-1,1)
+	elif size.y==92: anchor.y+=1
+	return Rect2(anchor*Sim.CELL+Vector2(0,23-size.y),size)
 
-func site_issue(area:Rect2,order_id:=-1) -> String:
-	if order_id==15:
-		if not Rect2(Vector2.ZERO,Sim.WORLD).encloses(area): return "За пределами карты"
-		sim.update_exploration()
-		var start:=Vector2i((area.position/Sim.CELL).floor())
-		for y in range(start.y,start.y+4):
-			for x in range(start.x,start.x+4):
-				if not sim.explored[y*Sim.GRID.x+x]: return "Сначала разведай всю площадку"
-		if sim.occupied(area): return "Место занято"
-		return ""
-	var delta:=(area.get_center()-sim.mother.pos).abs()
-	if maxf(delta.x,delta.y)>sim.mother.stats[10]: return "Слишком далеко от флагмана"
-	if sim.occupied(area): return "Место занято"
+func site_issue(area:Rect2) -> String:
+	# CD 0xC278 and 0x84FC check occupied and unexplored cells separately.
+	# The 144px sprite starts one pixel above its six rows of terrain.
+	var tiles:=Rect2i(Vector2i((area.position/Sim.CELL).round()),Vector2i((area.size/Sim.CELL).round()))
+	if not Rect2i(Vector2i.ZERO,Sim.GRID).encloses(tiles): return "За пределами карты"
+	for y in range(tiles.position.y,tiles.end.y):
+		for x in range(tiles.position.x,tiles.end.x):
+			var cell:=Vector2i(x,y)
+			if not sim.is_explored(cell): return "Сначала разведай всю площадку"
+			if cell in sim.terrain_solid: return "Место занято"
+	for u in sim.units:
+		if area.intersects(u.reserved): return "Место занято"
 	return ""
 
 func berth(station:Sim.Unit,size:=Sim.SHIP) -> Vector2:
@@ -171,7 +172,7 @@ func build(id:int,point:=Vector2.ZERO) -> bool:
 			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
 		else:
 			var area:=site(id,point)
-			problem=site_issue(area,id)
+			problem=site_issue(area)
 			pos=area.get_center()
 	if not problem.is_empty():
 		sim.notice.emit(problem)

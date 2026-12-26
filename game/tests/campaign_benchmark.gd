@@ -58,7 +58,7 @@ func build_tower(m:Sim) -> bool:
 	for y in range(-5,6):
 		for x in range(-5,6):
 			var point:=m.mother.pos+Vector2(x,y)*Sim.CELL
-			if m.construction.site_issue(m.construction.site(57,point),57).is_empty():
+			if m.construction.site_issue(m.construction.site(57,point)).is_empty():
 				return m.construction.build(57,point)
 	return false
 

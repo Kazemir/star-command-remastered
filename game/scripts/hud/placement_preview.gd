@@ -32,20 +32,10 @@ func _draw():
 		return
 	var area:=sim.construction.site(id,app.unproject(mouse))
 	problem=sim.construction.restriction(id)
-	if problem.is_empty(): problem=sim.construction.site_issue(area,id)
+	if problem.is_empty(): problem=sim.construction.site_issue(area)
 	var col:=Hud.CYAN if problem.is_empty() else Hud.TINTS[0]
 	var rect:=Rect2(app.project(area.position),area.size*app.zoom)
 	var bounds:Rect2=$Playfield.get_rect()
-	var reach:float=sim.mother.stats[10]*app.zoom
-	var zone:=Rect2(app.project(sim.mother.pos)-Vector2.ONE*reach,Vector2.ONE*2*reach)
-	if id==15: zone=Rect2()
-	if zone.intersects(bounds): draw_rect(zone.intersection(bounds),Color(Hud.CYAN,.05))
-	for edge in [zone.position,zone.end]:
-		if not zone.intersects(bounds): break
-		if edge.x>=bounds.position.x and edge.x<=bounds.end.x:
-			draw_line(Vector2(edge.x,maxf(bounds.position.y,zone.position.y)),Vector2(edge.x,minf(bounds.end.y,zone.end.y)),Color(Hud.CYAN,.45))
-		if edge.y>=bounds.position.y and edge.y<=bounds.end.y:
-			draw_line(Vector2(zone.position.x,edge.y),Vector2(zone.end.x,edge.y),Color(Hud.CYAN,.45))
 	var sprite:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
 	var src:=Rect2(0,sprite[0],sprite[1],sprite[2])
 	var sheet:Texture2D=app.sector.units.atlas

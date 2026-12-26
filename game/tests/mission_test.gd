@@ -606,6 +606,7 @@ func test_all_panels():
 			var kind:=Mission.Research.kind_for(id)
 			var point:=Vector2(503+slot*168,600)
 			sim.mother.pos=point+Vector2(0,120)
+			sim.update_exploration()
 			sim.production=15
 			if slot==11: check(not sim.construction.build(panel+12),"factory required %d"%race)
 			if slot==14: check(not sim.construction.build(panel+15,point),"station required %d"%race)
@@ -799,6 +800,7 @@ func test_faction_progression():
 		var base:=race*16
 		var branch:Mission.Research=sim.research[58+race]
 		sim.mother.pos=Vector2(503+race*600,600)
+		sim.update_exploration()
 		var site:=sim.mother.pos+Vector2(-120,0)
 		var campus:=sim.mother.pos+Vector2(48,24)
 		sim.production=15
@@ -1509,6 +1511,56 @@ func test_production_particles():
 		check(fx.fragments.size()==24 and fx.fragments.all(func(p): return p.pos==u.pos+shift and p.row>=24),"production anchor and neutral palette for type %d"%kind)
 		for i in 15: fx.advance()
 
+func test_build_sites():
+	var sim:=Mission.new()
+	sim.terrain_solid.clear()
+	sim.explored.fill(1)
+	var scout:=sim.explorers[0]
+	var click:=Vector2i(140,100)
+	var point:=Vector2(click*Mission.CELL)+Vector2(12,12)
+	for spec in [[57,2,2],[56,2,4],[62,4,4],[48,6,6]]:
+		var id:int=spec[0]
+		var span:=Vector2i(spec[1],spec[2])
+		var first:=click+Vector2i(1,0)-span/2
+		var area:=sim.construction.site(id,point)
+		var clear:=sim.construction.site_issue(area).is_empty()
+		var same_tile:=sim.construction.site(id,point-Vector2(12,12))==area and sim.construction.site(id,point+Vector2(11,11))==area
+		check(clear and same_tile and sim.construction.site_issue(sim.construction.site(id,Vector2(2892,348))).is_empty(),"CD distant axis and diagonal sites %d"%id)
+		var terrain_ok:=true
+		var fog_ok:=true
+		var ship_ok:=true
+		for x in range(-1,span.x+1):
+			for y in range(-1,span.y+1):
+				var cell:=first+Vector2i(x,y)
+				var outside:=not Rect2i(first,span).has_point(cell)
+				var index:=cell.y*Mission.GRID.x+cell.x
+				sim.explored[index]=0
+				if sim.construction.site_issue(area).is_empty()!=outside: fog_ok=false
+				sim.explored[index]=1
+				sim.terrain_solid[cell]=true
+				if sim.construction.site_issue(area).is_empty()!=outside: terrain_ok=false
+				sim.terrain_solid.erase(cell)
+				scout.pos=sim.nav.get_point_position(cell)
+				var overlaps:=Rect2i(first,span).intersects(Rect2i(cell+Vector2i.UP,Vector2i(2,2)))
+				if sim.construction.site_issue(area).is_empty()==overlaps: ship_ok=false
+				scout.pos=scout.home
+		check(fog_ok and terrain_ok and ship_ok,"CD footprint %d fog, rock and ship edges"%id)
+		var corner:=Vector2((span/2-Vector2i(1,0))*Mission.CELL)
+		check(sim.construction.site_issue(sim.construction.site(id,corner)).is_empty() and not sim.construction.site_issue(sim.construction.site(id,corner-Vector2.ONE)).is_empty(),"CD map corner %d"%id)
+
+	# Explore with a scout, then leave before placing the tower.
+	sim=Mission.new()
+	sim.terrain_solid.clear()
+	sim.production=Mission.CAPACITY
+	var before:=sim.stock.duplicate()
+	check(not sim.construction.build(57,point) and sim.production==Mission.CAPACITY and sim.stock==before,"unexplored site costs nothing")
+	scout=sim.explorers[0]
+	scout.pos=point
+	sim.update_exploration()
+	scout.pos=scout.home
+	sim.update_exploration()
+	check(sim.construction.build(57,point) and sim.cell_at(sim.last_built.pos)==click,"build on previously explored terrain after scout leaves")
+
 func test_build_bay():
 	var sim:=Mission.new()
 	sim.resources.clear()
@@ -1555,7 +1607,7 @@ func test_production():
 	sim.tick(198*Mission.STEP_DT)
 	var snapshot:=sim.stock.duplicate()
 	check(is_equal_approx(sim.construction.recharge_after(57),19.8) and is_equal_approx(sim.construction.recharge_after(49),9.9),"predicted cooldown matches CD charge drain")
-	check(not sim.construction.build(57,sim.mother.pos) and not sim.construction.build(57,Vector2(3000,2240)) and sim.production==15 and sim.stock==snapshot,"blocked and distant sites are free")
+	check(not sim.construction.build(57,sim.mother.pos) and not sim.construction.build(57,Vector2(3000,2240)) and sim.production==15 and sim.stock==snapshot,"blocked and unexplored sites cost nothing")
 	check(sim.construction.build(57,Vector2(407,336)) and sim.production==3 and sim.nav.is_point_solid(sim.cell_at(sim.last_built.pos)),"place Missile Base and reserve footprint")
 	sim=Mission.new()
 	for i in 50: sim.training.study(61)
@@ -1908,6 +1960,7 @@ func _initialize():
 	test_demolition()
 	test_destruction()
 	test_salvage()
+	test_build_sites()
 	test_build_bay()
 	test_production_particles()
 	test_support_orders()

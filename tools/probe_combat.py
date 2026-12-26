@@ -402,6 +402,36 @@ for kind, category in [(14,0),(15,0),(18,2),(20,3),(21,3),(31,3),(32,3)]:
     assert get(ship)==get(ship+4)==0 and get(ship+0x168)==10
 print("Nomad and Trium mobile scan boundaries and hit response OK")
 
+# Execute the actual click dispatch until the order is queued or rejected.
+# Keep the world pointer and the interface globals local to this probe.
+def check_placement():
+    saved={addr:get(addr) for addr in (0x13d9c,0x992cc,0x992d0,0x99300,0x99304,0xce8ac,0xce8b0)}
+    view=0x340000
+    put(0x13d9c,view)
+    put(0xce8ac,3)
+    put(0x99300,135+5*24+12,25+5*24+12)
+    for slot,queue,dx,dy,w,h in [(9,0x2d783,0,0,2,2),(8,0x2d41d,0,1,2,4),
+                                (10,0x2d4a5,0,0,2,2),(11,0x2d52c,0,1,2,4),
+                                (14,0x2d5b0,-1,1,4,4),(0,0x2d39a,-2,2,6,6)]:
+        put(0xce8b0,slot)
+        for col,row in [(50,50),(120,14),(140,100)]:
+            put(0x992cc,col-5,row-5)
+            run(0x2d6a6,queue)
+            assert (get(stack-12),get(stack-8))==(col+dx,row+dy)
+        # One dark or occupied tile, including the ring just outside.
+        for i in range(-1,w+1):
+            for j in range(-1,h+1):
+                cell=(col+dx+i)*120+row+dy-j
+                for address in (view+0x30708+cell,view+0x1db09+2*cell):
+                    cpu.mem_write(address,b'\x01')
+                    run(0x2d6a6,0x2d295 if 0<=i<w and 0<=j<h else queue)
+                    cpu.mem_write(address,b'\x00')
+    for addr,value in saved.items():
+        put(addr,value)
+    print("CD placement: distant clicks, occupancy and fog on every footprint edge OK")
+
+check_placement()
+
 # Execute the actual occupancy query before the factory probe replaces it.
 nav_view, planner = 0x280000, 0x290000
 saved_view=get(world+8)

@@ -1036,6 +1036,7 @@ func other_panels(m):
 		m.units.clear()
 		m.units.append(m.mother)
 		m.mother.pos=Vector2(1007,816)
+		m.update_exploration()
 		m.movement.rebuild_paths()
 		m.research[58+race].slots.assign(range(16))
 		click(app.hud.buttons["race"+str(race)].get_center())
