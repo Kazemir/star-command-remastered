@@ -1618,9 +1618,11 @@ put(world+0x44b02,0)
 weapons=[0,1,2,3,4,5,9,10,11,12,14,15,20,21,22,23,24,25,26,27,31,32,33,34,36,37,38,42,43,50,51,52,53,66]
 draw=0
 tested=0
+flight_records={}
 for kind in weapons:
     for level in range(7 if kind<44 else 1):
         v=salvo(kind,level)
+        if level==0: flight_records[kind]=bytes(cpu.mem_read(created[0],0x8c))
         row=rows[kind*7+level]
         reset=rows[kind*7][8]
         double=kind in (3,5) and level==6
@@ -1676,6 +1678,19 @@ for kind,expected in [(12,(11,138,-2)),(37,(37,137,-3)),(11,(19,142,2)),
         if get(a+0x78): break
     assert (tick,get(a+0x28)-112,get(a+0x2c)-188)==expected,kind
 print('Six guided trajectories from launch to arrival OK')
+
+# Keep one initialized round per weapon for the destruction tests below.
+for kind in (67,68,69):
+    created.clear()
+    put(world+8,view)
+    put(view+0x20,0,0)
+    put(stack+0x1c,0x2d0000)
+    put(stack+0x14,0)
+    put(0x2d0000+4,0,309,107)
+    put(world+0x7f46,ship)
+    put(ship+0x1e4,rows[kind*7][11])
+    run(0x17fc8,0x18036,ebp=world,esi=0)
+    flight_records[kind]=bytes(cpu.mem_read(created[0],0x8c))
 
 # Fog edge pass, one tile of the 20 x 15 viewport. N, E, S, W bits.
 put(view+0x28,50,50)
@@ -1802,6 +1817,7 @@ for race,kind in enumerate((7,18,29,40,56)):
     for shot in created[1:]:
         assert (get(shot),get(shot+4),get(shot+0x30),get(shot+0x34))==(0,ship,109,185)
         assert get(shot+0x20)==int(kind in (7,40))
+    flight_records[kind]=bytes(cpu.mem_read(created[1],0x8c))
     # Keep the generated shot and normalize damage to one shield point.
     a=created[1]
     put(a+0x28,112,188)
@@ -2829,6 +2845,8 @@ for case in cases:
     crossing_fire(kind,offset,other,arrival,first_loss,second_loss)
 print("CD Nomad crossing: 17 cases including misses, friendly fire and two credits OK")
 
+missile_rows=[list(map(int,l.split())) for l in (CD/'DATA/MISSSTAT.TXT').read_text().splitlines() if l.strip()]
+
 def launch_test_rounds(kind):
     global draw
     spread,rifle,base,scout=setup_nomad_raid(False)
@@ -2845,8 +2863,7 @@ def launch_test_rounds(kind):
     put(other+0x24,1200,960)
     put(gun+0x1a4,*rows[kind*7][12:28])
     model=rows[kind*7][11]
-    stats=[list(map(int,l.split())) for l in (CD/'DATA/MISSSTAT.TXT').read_text().splitlines() if l.strip()]
-    put(world+0x58907+model*64,*stats[model])
+    put(world+0x58907+model*64,*missile_rows[model])
     draw=50 if kind==15 else 0
     run(0x120c8,0xceed,esi=gun,edi=world)
     # Link the captured rounds for the CD death pass.
@@ -2924,3 +2941,75 @@ def laser_after_launch(death_tick):
 
 for death_tick in (None,1,3): laser_after_launch(death_tick)
 print("CD Point Laser: intact base, destruction before or during interception OK")
+
+
+def round_loss(kind,record,loss):
+    global draw
+    # Replay the initialized round against a stationary hull. Only the
+    # actor links move into the raid fixture, preserving the flight state.
+    gun,_,_,victim=setup_nomad_raid(False)
+    for addr in (0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    a=0x2d0000
+    cpu.mem_write(a,record)
+    assert get(a+4)==gun and not get(a+8) and get(a+0x1c)==rows[kind*7][11]
+    if get(a): put(a,victim)
+    put(victim+0x24,160,200)
+    put(get(world+0x10),a)
+    put(a+0x84,0,0)
+    model=get(a+0x1c)
+    path=[]
+    for tick in range(1,301):
+        draw=tick%5
+        if loss and tick==(1 if loss=='early' else 2):
+            destroy_launcher_or_target(gun if loss=='source' else victim)
+            assert not get(a+0x78)
+            assert get(a+4)==(0 if loss=='source' else gun)
+            if loss!='source': assert not get(a)
+        put(stack,0x320000)
+        run(0x1eb17,0x320000,eax=get(world+0x10))
+        path.append((get(a+0x28),get(a+0x2c)))
+        if get(a+0x78): break
+    assert 1<len(path)<300,(kind,loss,len(path))
+    if loss=='source':
+        # Isolate the hit from accuracy. Set a single damaged hull exactly
+        # at impact so changes to all eight subsystem values are visible.
+        put(world,victim)
+        put(victim+0x226,0)
+        put(victim+0x24,path[-1][0]-12,path[-1][1]+12)
+        for i in range(4): put(victim+0x4c+12*i,50,75)
+        if model==117: put(victim+0x70,1)  # Controller exhausts control.
+        row=missile_rows[model]
+        put(world+0x58907+model*64,*row)
+        draw=0
+        run(0x15c27,0x163bf,edi=world,ebp=a)
+        result=[get(victim+0x4c+12*(i//2)+4*(i%2)) for i in range(8)]
+        expected=[v-d for v,d in zip([50,75]*4,row[1::2])]
+        if model==117: expected[6]=0
+        assert get(victim+0xc)==0
+        assert result==expected,(kind,model,result,expected)
+        assert not get(gun+0x188)
+    return path
+
+samples=[]
+for kind,record in flight_records.items():
+    baseline=round_loss(kind,record,None)
+    for loss in ('source','target'):
+        assert round_loss(kind,record,loss)==baseline,(kind,loss)
+    r=struct.unpack('<35i',record)
+    sx,sy=r[10:12] if r[8] else map(int,struct.unpack_from('<ff',record,0x5c))
+    early=round_loss(kind,record,'early') if r[8] and r[0] else baseline
+    samples.append([kind,r[7],r[8],int(bool(r[0])),sx,sy,*r[12:16],r[17],r[19],r[31],len(baseline),*baseline[-1],len(early),*early[-1]])
+
+assert {r[1] for r in samples}==(set(range(39))-{33}) | set(range(114,118))
+expected_samples=(ROOT/'game/tests/projectile_loss.txt').read_text().splitlines()
+assert samples==[list(map(int,line.split())) for line in expected_samples]
+print("CD projectile loss: 42 models, launch and mid-flight loss, eight effect fields OK")
+
+# Moving the muzzle 600 pixels east lengthens the flight to the initial
+# (0,0) destination when tracking is lost before the first update.
+long_round=bytearray(flight_records[9])
+struct.pack_into('<i',long_round,0x28,702)
+path=round_loss(9,bytes(long_round),'early')
+assert (len(path),path[119],path[-1])==(188,(281,70),(9,2))
+print("CD model 21: still flying after 120 ticks, arrives on tick 188 OK")

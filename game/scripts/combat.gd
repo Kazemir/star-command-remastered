@@ -226,9 +226,10 @@ func forget(u:Sim.Unit):
 # A stale target would bypass the one-in-ten search gate at 0xCE86.
 func remove_target(v:Sim.Unit):
 	# CD 0x15800..0x15812 clears references without ending the flight.
-	for s in shots:
-		if s.target==v: s.target=null
-		if s.source==v: s.source=null
+	for pool in [shots,repairs]:
+		for s:Shot in pool:
+			if s.target==v: s.target=null
+			if s.source==v: s.source=null
 	for u in targets.keys():
 		if targets[u]==v:
 			targets.erase(u)
@@ -630,7 +631,8 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 		var s:=Shot.new()
 		s.source=u
 		s.target=v
-		s.endpoint=v.pos
+		# Only these models get a destination before the first tracking pass.
+		if u.stats[11] in [24,27,30,34,37]: s.endpoint=v.pos
 		s.speed=3 if u.kind==0 else u.stats[6]
 		s.model=u.stats[11]
 		s.primary=sector(v.pos-u.pos)
@@ -747,6 +749,7 @@ func auto_repair(u:Sim.Unit):
 func launch_station_charge(station:Sim.Unit,point:Vector2):
 	var s:=Shot.new()
 	s.source=station
+	s.extra_radius=50
 	s.model=station.stats[11]
 	s.pos=station.pos+Vector2(23,-47)
 	s.endpoint=point
@@ -756,14 +759,12 @@ func launch_station_charge(station:Sim.Unit,point:Vector2):
 
 func fly_repairs():
 	for s:Shot in repairs.duplicate():
-		if not s.source.alive or s.durability<=0 or (s.target and not hostile(s.source,s.target)):
+		if s.durability<=0 or (s.source and s.target and not hostile(s.source,s.target)):
 			repairs.erase(s)
 			continue
 		s.ticks+=1
-		var tracking:=s.target!=null
-		if tracking: s.endpoint=s.target.pos
-		if guide_to(s,s.endpoint,null,s.turn_period):
-			resolve_area(s.pos,5 if tracking else 50,s.source,s.model)
+		if guide(s):
+			resolve_area(s.pos,s.extra_radius,s.source,s.model)
 			repairs.erase(s)
 
 # CD 0x14551 dispatches by class, even when loot is suppressed.
@@ -947,7 +948,6 @@ func fly():
 	var active:Array[Shot]=[]
 	for s in shots:
 		s.ticks+=1
-		if s.ticks>6*Sim.STEP_HZ: continue
 		if not s.fixed and s.source and s.target and not hostile(s.source,s.target): continue
 		if s.durability<=0: continue
 		if s.fixed:

@@ -316,7 +316,129 @@ func test_laser_after_launch():
 			var expected:=[10-2*pulses,10,2-int(intercepted),-30 if intercepted else 10,int(intercepted)]
 			check(actual==expected,"Point Laser base loss %d tick %d %s"%[death_tick,tick,actual])
 
+# Reproduce the zero remainders used in the CD damage probe.
+func minimum_roll_seed(stats:Array) -> int:
+	var rng:=RandomNumberGenerator.new()
+	for n in 100000:
+		rng.seed=n
+		var matched:=true
+		for i in 8:
+			if rng.randi()%int(stats[2*i])!=0:
+				matched=false
+				break
+		if matched: return n
+	return -1
+
+# Replay CD launch records in their native pixel coordinates. The first
+# two loss cases share the stationary baseline after one guidance step.
+func test_projectile_loss():
+	var sim:=Duel.Sim.new(31)
+	sim.terrain_solid.clear()
+	var models:={}
+	for line in FileAccess.get_file_as_string("res://tests/projectile_loss.txt").split("\n",false):
+		var r:=PackedInt32Array(Array(line.split_floats(" ")))
+		var kind:=r[0]
+		var repair:=Duel.Sim.REPAIRS.has(kind)
+		models[r[1]]=true
+		for loss in ["source","target","early"]:
+			if loss=="early" and not (r[2] and r[3]): continue
+			sim.units.clear()
+			var battle:=FlightProbe.new(sim)
+			sim.battle=battle
+			var gun:=sim.spawn(kind,0,Vector2(112,188),"")
+			var victim:=sim.spawn(33,0 if repair else 2,Vector2(172,188),"")
+			var origin:=Vector2(r[4],r[5])
+			var aim:=Vector2(r[6],r[7])
+			var s:Duel.Combat.Shot
+			gun.readiness=10
+			gun.heading=PI/2
+			gun.head_dir=4
+			if repair:
+				victim.hp[Duel.Sim.REPAIRS[kind]]=1
+				battle.targets[gun]=victim
+				battle.auto_repair(gun)
+				s=battle.repairs[0]
+			elif kind in [67,68,69]:
+				gun.pos=origin-Vector2(23,-47)
+				battle.launch_station_charge(gun,aim)
+				s=battle.repairs[0]
+			elif r[2] and r[3]:
+				if kind in [9,20,31,42]: gun.pos=Vector2(100,200)
+				battle.launch(gun,victim)
+				s=battle.shots[0]
+				battle.shots.resize(1)
+			else:
+				# Use the CD spread result for straight and fighter rounds.
+				s=Duel.Combat.Shot.new()
+				s.source=gun
+				if r[3]: s.target=victim
+				s.model=r[1]
+				s.pos=origin
+				s.endpoint=aim
+				s.speed=r[8]
+				s.primary=r[9]
+				s.secondary=r[10]
+				s.turn_period=r[11]
+				s.extra_radius=r[12]
+				s.fixed=r[2]==0
+				if s.fixed:
+					var delta:=aim-origin
+					var distance:=maxf(absf(delta.x),absf(delta.y))
+					s.flight_pos=origin
+					s.direction=delta/distance
+					s.remaining=floori(distance/s.speed)
+				battle.shots.append(s)
+			var index:=16 if loss=="early" else 13
+			var arrival:=r[index]
+			var point:=Vector2(r[index+1],r[index+2])
+			var recipient:Duel.Sim.Unit
+			var stats:Array=Duel.Combat.missile_stats[r[1]]
+			var ok:=s.model==r[1] and s.extra_radius==r[12] and s.endpoint==aim
+			for tick in range(1,arrival+1):
+				if tick==(1 if loss=="early" else 2):
+					var dead:=gun if loss=="source" else victim
+					sim.resolve_effect(dead,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+					ok=ok and not dead.alive and s.source!=dead and s.target!=dead
+				if tick==arrival and loss=="source":
+					recipient=sim.spawn(33,2,point,"")
+					sim.units.erase(recipient)
+					sim.units.push_front(recipient)
+					recipient.hp.fill(50)
+					recipient.maximum.fill(75)
+					if s.model==117: recipient.hp[3]=1
+					var seed_value:=minimum_roll_seed(stats)
+					ok=ok and seed_value>=0
+					sim.rng.seed=seed_value
+				battle.draw=tick%5
+				battle.fly()
+				ok=ok and battle.shots.size()+battle.repairs.size()==int(tick<arrival)
+			if recipient:
+				ok=ok and recipient.owner==2 and gun.xp==0 and battle.contacts>0
+				for i in 4:
+					var expected:=0 if s.model==117 and i==3 else 50-int(stats[4*i+1])
+					ok=ok and recipient.hp[i]==expected and recipient.maximum[i]==75-int(stats[4*i+3])
+			check(ok and s.pos==point,"model %d loss %s at %s expected %s"%[r[1],loss,s.pos,point])
+	check(models.size()==42,"all CD combat projectile models")
+
+func test_long_flight():
+	var sim:=Duel.Sim.new(31)
+	sim.units.clear()
+	var battle:=FlightProbe.new(sim)
+	sim.battle=battle
+	var gun:=sim.spawn(9,0,Vector2(700,200),"")
+	var victim:=sim.spawn(33,2,Vector2(772,188),"")
+	battle.guided_volley(gun,victim)
+	var s:=battle.shots[0]
+	sim.resolve_effect(victim,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+	for tick in range(1,189):
+		battle.draw=tick%5
+		battle.fly()
+		if tick==120: check(s.pos==Vector2(281,70),"CD model 21 at six seconds")
+	check(s.ticks==188 and s.pos==Vector2(9,2) and battle.shots.is_empty(),"CD model 21 long flight")
+
 func _initialize():
+	test_long_flight()
+	test_projectile_loss()
 	test_laser_after_launch()
 	test_after_death()
 	test_carrier_flight()
