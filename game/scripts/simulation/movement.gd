@@ -113,21 +113,34 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i],align_finish:=fal
 		i=j
 	return result
 
-func pursue(u:Sim.Unit,point:Vector2):
-	if u.moving: return
+func pursue(u:Sim.Unit,point:Vector2,captor:Sim.Unit=null):
+	if u.moving and not captor: return
+	var origin:=u.committed_pos
 	var grid:=pursuit_grid(u.frame.size)
-	var start:=Vector2i(((u.pos-grid.offset)/Sim.CELL).round())
+	var start:=Vector2i(((origin-grid.offset)/Sim.CELL).round())
 	var goal:=Vector2i(((point-grid.offset)/Sim.CELL).round()).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
 	var marked:Array[Vector2i]=[]
 	for other in sim.units:
-		if other==u or other.kind>=44 or other.moving: continue
+		if other==u or other==captor or other.kind>=44 or other.moving: continue
 		# CD 0xB1BE plans through the player's mobile fleet. Physical
 		# contact is checked separately when committing each step.
 		if u.owner>1 and other.owner==0 and not other.payload and other.mobile: continue
 		mask_hull(grid,u.frame.size,other.bounds,marked)
 	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
 		u.course=grid_route(grid,start,goal,true,u.owner==0)
-		if u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
+		if u.moving:
+			# Keep the reserved cell even if the new route is unreachable.
+			if u.course.is_empty(): u.course.append(origin)
+			else: u.course[0]=origin
+		elif u.course.size()>0 and u.pos.is_equal_approx(u.course[0]): u.course.remove_at(0)
+		if captor:
+			# CD 0x1381C ends the order when the hull covers the clicked tile.
+			# A mobile captor can vacate it before the ship gets there.
+			var tile:=sim.nav.get_point_position(sim.cell_at(point))+Vector2(-12,12)
+			for i in u.course.size():
+				if Rect2(u.course[i]-u.frame.size/2,u.frame.size).has_point(tile):
+					u.course.resize(i+1)
+					break
 	for cell in marked: grid.set_point_solid(cell,false)
 
 const DIRECTIONS:=[Vector2i.UP,Vector2i(1,-1),Vector2i.RIGHT,Vector2i(1,1),
@@ -751,21 +764,26 @@ func move_ship(u:Sim.Unit,slot:=-1):
 		if not moving and (u.moving or previous!=u.bounds): mark_parked(previous,-1)
 		if not u.moving and (moving or previous!=u.bounds): mark_parked(u.bounds,1)
 
+# 0xB6B1..0xB781 counts consecutive failed steps. A player keeps
+# the movement target and can refresh the route after the timeout.
+func blocked_timeout(u:Sim.Unit) -> bool:
+	u.waiting+=1
+	if u.waiting<100: return false
+	u.waiting=0
+	u.course.clear()
+	if u.computer_pilot and sim.battle:
+		sim.battle.pursuit.erase(u)
+		sim.battle.goal_cells.erase(u)
+	return true
+
 func advance_ship(u:Sim.Unit):
 	if not u.moving:
 		var other:=step_blocker(u,u.course[0])
 		# CD 0xBEF9 also rejects an immediate return to the last cell.
 		var reversing:=u.academy_target!=null and u.course[0]==u.previous_cell
 		if (other or reversing) and (u.convoy or not sidestep(u)):
-			# 0xB6B1..0xB781 counts consecutive failed steps.
-			u.waiting+=1
-			if u.waiting>=100:
-				u.waiting=0
-				u.course.clear()
-				if u.computer_pilot and sim.battle:
-					sim.battle.pursuit.erase(u)
-					sim.battle.goal_cells.erase(u)
-			elif u.waiting in [15,80]:
+			if blocked_timeout(u): return
+			if u.waiting in [15,80]:
 				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
 					pursue(u,sim.battle.pursuit[u].pos)
 				elif other: detour(u,other)

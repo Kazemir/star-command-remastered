@@ -2922,8 +2922,7 @@ for k in (15,53):
     for dies in (True,False):after_death(k,dies)
 print("CD Rifleman and Missile Base: flight, impact and credit after death OK")
 
-def change_side(u,owner):
-    controller=0x2e0000
+def change_side(u,owner,controller=0x2e0000):
     put(controller+0xc,owner)
     put(impact+4,controller)
     put(u+0x70,0)
@@ -3091,3 +3090,57 @@ struct.pack_into('<i',long_round,0x28,702)
 path=round_loss(9,bytes(long_round),'early')
 assert (len(path),path[119],path[-1])==(188,(281,70),(9,2))
 print("CD model 21: still flying after 120 ticks, arrives on tick 188 OK")
+
+# Stationary StatCon or a ship which departs after the first approach.
+# Run movement before the captured ship's weapon pass, like 0x2F641.
+def capture_orders(owner,station=False,enemy=False,scan=True,kind=14,release=False):
+    global draw
+    u,gun,foe,_=setup_nomad_raid(False)
+    shots=capture_raid_rounds()
+    row=rows[kind*7]
+    put(u+0xc,2-owner,0,kind)
+    put(u+0x17c,row[6],row[4],row[5])
+    put(u+0x190,row[7],row[8],row[10])
+    put(u+0x1e4,row[11])
+    put(gun+0xc,owner,7 if station else 0,69 if station else 38)
+    put(foe+0xc,2-owner)
+    put(gun+0x226,foe if enemy else 0)
+    put(foe+0x226,0)
+    for addr in (0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    def place(obj,i,j,size=2):
+        for x0,y in hull_cells(get(obj+0x2c),get(obj+0x30)):
+            cpu.mem_write(occupancy+x0*120+y,b'\0')
+        put(obj+0x24,24*i,24*j,i,j,i,j,i,j)
+        for x0 in range(i,i+size):
+            for y in range(j-size+1,j+1):cpu.mem_write(occupancy+x0*120+y,b'\1')
+    place(gun,40,50,4 if station else 2)
+    if enemy:place(foe,35,45)
+    change_side(u,owner,gun)
+    assert get(u+4)==gun and not get(u)
+    if release: put(u+4,0)
+    for tick in range(1,4 if enemy else 221):
+        if tick==110 and not station:place(gun,46,50)
+        draw=30 if tick in (1,110) else 1
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        draw=0 if scan else 1
+        if get(u+0x7c)<10:run(0x158fd,0x15964,ebp=u)
+        run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+        if enemy:
+            assert get(u)==foe and get(u+4)==(foe if owner else (0 if release else gun))
+            assert len(shots)==int(tick>=2)
+        else:
+            assert not get(u) and not shots
+            linked=not owner or (not scan and not (station and tick>=172))
+            assert get(u+4)==(gun if linked else 0),(owner,station,scan,tick,get(u+4))
+            cell=36+min(2,(tick-1)//24)
+            if tick>=110 and not station:cell=39+((tick-110)//24 if linked else 0)
+            assert (get(u+0x2c),get(u+0x30))==(cell,50),(owner,station,scan,tick,cell)
+
+for owner in (0,2):
+    for station in (True,False):
+        for scan in (True,False): capture_orders(owner,station,scan=scan)
+    for kind in (14,15):
+        capture_orders(owner,enemy=True,kind=kind)
+        if owner==0: capture_orders(owner,enemy=True,kind=kind,release=True)
+print("CD capture orders: follow, StatCon approach, scan and independent fire OK")

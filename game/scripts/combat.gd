@@ -316,9 +316,32 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 					u.stop_after_step()
 	return best
 
+# +4 can reference a friendly captor independently of the weapon lock.
+# Solinite and Target are explicit attack orders even on the same side.
+func follows_captor(u:Sim.Unit,v:Sim.Unit) -> bool:
+	return v!=null and u.owner==v.owner and v.kind not in [Sim.PACK,57]
+
+func refresh_capture(u:Sim.Unit):
+	var v:Sim.Unit=pursuit.get(u)
+	if not follows_captor(u,v): return
+	# CD 0xAE6D checks this before movement and the automatic weapon scan.
+	# The destination is the lower-left tile, including for a 4x4 StatCon.
+	var anchor:=v.committed_pos+Vector2(-1,1)*(v.frame.size-Sim.SHIP)/2
+	var cell:=sim.cell_at(anchor)
+	var goal:Vector2i=goal_cells.get(u,sim.cell_at(u.committed_pos))
+	var delta:Vector2i=(cell-goal).abs()
+	if maxi(delta.x,delta.y)>=2 and order_rng.randi()%30==0:
+		goal_cells[u]=cell
+		u.waiting=0
+		sim.movement.pursue(u,anchor,v)
+	elif u.course.is_empty() and goal!=sim.cell_at(u.pos):
+		# A partial route stops at the hull. CD still counts blocked
+		# steps toward the occupied destination (e.g. StatCon).
+		if sim.movement.blocked_timeout(u): goal_cells.erase(u)
+
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
-	if not v or (not can_pursue(u) and not u.armed_flagship): return
+	if not v or follows_captor(u,v) or (not can_pursue(u) and not u.armed_flagship): return
 	if not hostile(u,v):
 		# The scan this tick may already have selected another enemy.
 		var replacement:Sim.Unit=targets.get(u)
@@ -869,7 +892,7 @@ func update():
 		# Explorer 0xFB24 also returns after a fresh scan (0xF903).
 		# Campaign Spreadfire and Rifleman also return via 0xF903 on a miss.
 		var delayed_aim:=u.kind==BASE or (u.kind==EXPLORER and not explicit_target)
-		var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and u.owner>1 and u.kind in [14,15])
+		var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and not explicit_target and u.kind in [14,15])
 		var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
 		var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null

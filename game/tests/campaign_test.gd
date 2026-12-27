@@ -179,6 +179,61 @@ func test_raid_contacts():
 		battle.update()
 		check(gun.readiness<10 and battle.shots.any(func(s): return s.source==gun and s.target==scout),"raider %d fires on new contact next tick"%kind)
 
+# CD capture_orders. Keep the 1/30 movement refresh separate from the
+# weapon scan, which may replace the AI's movement target on that tick.
+func test_capture_orders():
+	for owner in [0,2]:
+		for station in [false,true]:
+			for scan in [false,true]:
+				var sim:=Sim.new(31)
+				sim.units.clear()
+				sim.terrain_solid.clear()
+				var u:=sim.spawn(14,2-owner,sim.nav.get_point_position(Vector2i(35,50)),"")
+				var point:=sim.nav.get_point_position(Vector2i(40,50))
+				var gun:=sim.spawn(69 if station else 38,owner,point+(Vector2(24,-24) if station else Vector2.ZERO),"")
+				sim.contact(gun,u,PackedInt32Array([0,0,0,0,0,0,100,0]))
+				u.readiness=10
+				var ok:=true
+				for tick in range(1,221):
+					if tick==110 and not station: gun.pos=sim.nav.get_point_position(Vector2i(46,50))
+					sim.battle.order_rng.seed=24 if tick in [1,110] else 1
+					sim.step_units()
+					if scan: sim.battle.acquire(u)
+					sim.battle.follow(u)
+					var linked:bool=owner==0 or (not scan and not (station and tick>=172))
+					var x:=36+mini(2,floori((tick-1)/24.0))
+					if tick>=110 and not station: x=39+(floori((tick-110)/24.0) if linked else 0)
+					var cell:=sim.cell_at(u.committed_pos)
+					if cell!=Vector2i(x,50) or sim.battle.pursuit.get(u)!=(gun if linked else null) or sim.battle.targets.has(u):
+						check(false,"capture owner %d station %s scan %s tick %d cell %s linked %s"%[owner,station,scan,tick,cell,sim.battle.pursuit.has(u)])
+						ok=false
+						break
+				if ok: check(true,"capture route owner %d station %s scan %s"%[owner,station,scan])
+		for kind in [14,15]:
+			test_capture_lock(owner,kind,false)
+			if owner==0: test_capture_lock(owner,kind,true)
+
+func test_capture_lock(owner:int,kind:int,release:bool):
+	var sim:=Sim.new(31)
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	var u:=sim.spawn(kind,2-owner,sim.nav.get_point_position(Vector2i(35,50)),"")
+	var gun:=sim.spawn(38,owner,sim.nav.get_point_position(Vector2i(40,50)),"")
+	var foe:=sim.spawn(53,2-owner,sim.nav.get_point_position(Vector2i(35,45)),"")
+	sim.contact(gun,u,PackedInt32Array([0,0,0,0,0,0,100,0]))
+	if release:
+		sim.commands.select_unit(u)
+		sim.commands.halt()
+		check(not sim.battle.pursuit.has(u),"halt releases captor")
+	u.readiness=10
+	sim.battle.order_rng.seed=24
+	sim.battle.rescan[u]=true
+	for tick in range(1,4):
+		sim.step_units()
+		sim.battle.update()
+		var preferred:=foe if owner!=0 else (null if release else gun)
+		check(sim.battle.targets.get(u)==foe and sim.battle.pursuit.get(u)==preferred and sim.battle.shots.size()==int(tick>=2),"capture %d owner %d released %s tick %d"%[kind,owner,release,tick])
+
 func test_raid_pair():
 	var sim:=Sim.new(31)
 	sim.units.clear()
@@ -897,6 +952,7 @@ func _init():
 	test_campaign_specialists()
 	test_computer_repair()
 	test_raid_contacts()
+	test_capture_orders()
 	test_raid_pair()
 	test_raid_battle(true)
 	test_raid_battle(false)

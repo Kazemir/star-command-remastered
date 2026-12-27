@@ -518,7 +518,7 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2
 			if source.kind==4: effect[4]+=10 # CD 0x15E6A
 		if source.kind==27 and victim.owner==source.owner and victim.kind!=57:
 			effect=PackedInt32Array([0,0,0,0,0,0,0,-1]) # CD 0x15EB2
-	resolve_effect(victim,effect,source.owner,point)
+	resolve_effect(victim,effect,source.owner,point,source)
 
 # CD 0x163BF. Any repair takes precedence, including repairs to a limit.
 # Ties in current damage favour the earlier subsystem.
@@ -532,7 +532,7 @@ static func impact_wave(victim:Unit,effect:PackedInt32Array) -> int:
 			channel=Wave.SHIELD+(i>>1)
 	return channel
 
-func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2.INF):
+func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2.INF,source:Unit=null):
 	if victim not in units or not victim.alive: return
 	var previous:=victim.owner
 	var channel:=impact_wave(victim,effect)
@@ -572,8 +572,13 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 			shuttles.clear()
 			selected.clear()
 			sound.emit(3)
-	elif victim.mobile and victim.kind in SCOUTS:
-		explorers.append(victim)
+	else:
+		if victim.mobile and victim.kind in SCOUTS: explorers.append(victim)
+		# CD 0x1639B assigns the capturing ship or station as the movement target.
+		if source and victim.kind<44 and victim.step_size>0:
+			victim.computer_pilot=victim.owner!=0
+			battle.pursuit[victim]=source
+			battle.goal_cells[victim]=cell_at(victim.pos)
 	movement.rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
 		battle.droid_blast(victim.pos)
@@ -597,7 +602,9 @@ func step_units():
 		if u.kind in STATION_FRAMES:
 			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]
 		if u!=mother and u.readiness<State.READY: u.recharge(rng.randi())
-		if u.navigating: movement.move_ship(u,i)
+		if u.navigating:
+			if battle and battle.pursuit.has(u): battle.refresh_capture(u)
+			movement.move_ship(u,i)
 	movement.end_step()
 
 func tick(dt:float):
