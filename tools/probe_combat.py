@@ -545,6 +545,77 @@ cpu.mem_write(players+0xc86+29*2,b'\x01')
 put(ship+0xc,2,0,33)
 assert scan(100,180)==(second,second)
 assert scan(600,650)==(0,target) and scan(601,650)==(0,0)
+# Campaign raiders: run the weapon dispatch through acquisition, then
+# stop at the ready-to-fire branch before any projectile allocation.
+def raid_contacts():
+    saved=[(u,bytes(cpu.mem_read(u,0x230))) for u in (ship,target,second,impact)]
+    put(impact+4,target)
+    for kind,fire in [(14,0xe49c),(15,0xe5e2)]:
+        put(ship+0x10,0,kind)
+        reach=rows[kind*7][10]+400+33
+        put(ship+0x198,rows[kind*7][10])
+        put(ship+0x215,1)
+        put(target+0x10,6,58)
+        put(second+0x10,0,33)
+        # Class 6: the scan point is 11 left and 4 down from sprite centre.
+        for dx,dy,other,expected in [(reach+7,0,900,target),(reach+10,0,900,target),
+                                     (reach+11,0,900,0),(11-reach,0,900,0),
+                                     (0,reach-4,900,0),(410,0,405,target),
+                                     (411,0,400,target),(412,0,400,second)]:
+            put(ship,0,0)
+            put(target+0x24,dx,dy+23)
+            put(second+0x24,0,-other)
+            put(stack,0x320000)
+            run(0x1c2a1,0x320000,eax=world,edx=ship)
+            assert (get(ship),get(ship+4))==(0,expected),(kind,dx,dy,get(ship+4))
+        put(target+0x24,180,23)
+        put(second+0x24,0,-96)
+        put(target+0x4c,10)
+        put(second+0x4c,30)
+        put(ship,0,second)
+        run(0x120c8,0xceed,esi=ship,edi=world)
+        assert get(ship)==get(ship+4)==target
+        # A raid order changes pursuit. The next valid lock restores it,
+        # even while charging and even if another shield is now weaker.
+        put(ship+4,second)
+        put(second+0x4c,5)
+        put(ship+0x7c,9)
+        run(0x120c8,0xceed,esi=ship,edi=world)
+        assert get(ship)==get(ship+4)==target
+        put(ship+0x7c,10)
+        run(0x120c8,fire,esi=ship,edi=world)
+        run(0x16076,0x16186,edi=world,esi=ship,ebp=impact)
+        assert get(ship)==get(ship+4)==0 and get(ship+0x178)==1
+        run(0x120c8,0xceed,esi=ship,edi=world)
+        assert get(ship)==get(ship+4)==second
+        run(0x120c8,fire,esi=ship,edi=world)
+    # Both attackers see the same tower and escort. Only Spreadfire is hit.
+    wing=ship+0x1000
+    cpu.mem_write(wing,bytes(cpu.mem_read(ship,0x230)))
+    put(ship+0x226,wing)
+    put(wing+0x24,0,72)
+    put(target+0x10,4,53)
+    put(target+0x24,168,36)
+    put(target+0x4c,10)
+    put(second+0x24,96,36)
+    put(second+0x4c,30)
+    for u,kind in [(ship,14),(wing,15)]:
+        put(u,0,0)
+        put(u+0x14,kind)
+        put(u+0x198,rows[kind*7][10])
+        run(0x120c8,0xceed,esi=u,edi=world)
+        assert get(u)==get(u+4)==target
+    put(second+0x4c,5)
+    run(0x16076,0x16186,edi=world,esi=ship,ebp=impact)
+    run(0x120c8,0xceed,esi=ship,edi=world)
+    run(0x120c8,0xe5e2,esi=wing,edi=world)
+    assert get(ship)==get(ship+4)==second and get(wing)==get(wing+4)==target
+    cpu.mem_write(wing,bytes(0x230))
+    for u,record in saved: cpu.mem_write(u,record)
+    print("CD campaign: Spreadfire and Rifleman pursuit, lock, hit and reacquisition OK")
+
+raid_contacts()
+
 for enemy,cls in [(33,0),(40,2),(42,3),(53,4),(56,5),(66,6)]:
     put(ship+0x10,cls,enemy)
     for victim in [10,32]:

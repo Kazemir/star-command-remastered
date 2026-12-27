@@ -137,6 +137,68 @@ func test_computer_repair():
 		for tick in 80: sim.battle.fly_repairs()
 		check(ally.hp[system]>1,"repair %d restores allied subsystem"%kind)
 
+func test_raid_contacts():
+	for kind in [14,15]:
+		var sim:=Sim.new(31)
+		sim.units.clear()
+		var origin:=Vector2(1000,1000)
+		var gun:=sim.spawn(kind,2,origin,"Raider")
+		var school:=sim.spawn(58,0,origin,"Academy")
+		var scout:=sim.spawn(33,0,origin,"Explorer")
+		var battle=sim.battle
+		gun.readiness=Sim.State.READY
+		# Offsets from the raider to sprite centres. Same cases as raid_contacts on CD.
+		var reach:=gun.stats[10]+400+33
+		for row in [[reach+7,0,900,school],[reach+10,0,900,school],[reach+11,0,900,null],
+				[11-reach,0,900,null],[0,reach-4,900,null],[410,0,405,school],
+				[411,0,400,school],[412,0,400,scout]]:
+			school.pos=origin+Vector2(row[0],row[1])
+			scout.pos=origin+Vector2(0,-row[2])
+			battle.forget(gun)
+			check(battle.acquire(gun)==null and battle.pursuit.get(gun)==row[3],"raider %d pursuit at %s vs %d"%[kind,school.pos-origin,row[2]])
+		school.pos=origin+Vector2(180,0)
+		scout.pos=origin+Vector2(0,-96)
+		school.hp[0]=10
+		scout.hp[0]=30
+		battle.pursuit[gun]=scout
+		battle.rescan[gun]=true
+		battle.update()
+		check(battle.targets.get(gun)==school and battle.pursuit.get(gun)==school and gun.readiness==10,"raider %d acquires weaker shield before firing"%kind)
+		battle.pursuit[gun]=scout
+		scout.hp[0]=5
+		gun.readiness=9
+		battle.update()
+		check(battle.targets.get(gun)==school and battle.pursuit.get(gun)==school,"raider %d retains lock over new pursuit while charging"%kind)
+		gun.readiness=10
+		battle.update()
+		check(gun.readiness<10 and battle.shots.any(func(s): return s.source==gun and s.target==school),"raider %d fires on locked school"%kind)
+		battle.respond(gun)
+		gun.readiness=10
+		battle.update()
+		check(battle.targets.get(gun)==scout and battle.pursuit.get(gun)==scout and gun.readiness==10,"raider %d hit prompts fresh choice"%kind)
+		battle.update()
+		check(gun.readiness<10 and battle.shots.any(func(s): return s.source==gun and s.target==scout),"raider %d fires on new contact next tick"%kind)
+
+func test_raid_pair():
+	var sim:=Sim.new(31)
+	sim.units.clear()
+	var spread:=sim.spawn(14,2,Vector2(480,480),"Spreadfire")
+	var rifle:=sim.spawn(15,2,Vector2(480,552),"Rifleman")
+	var tower:=sim.spawn(53,0,Vector2(648,516),"Missile Base")
+	var scout:=sim.spawn(33,0,Vector2(576,516),"Explorer")
+	tower.hp[0]=10
+	scout.hp[0]=30
+	for u in [spread,rifle]:
+		u.readiness=Sim.State.READY
+		sim.battle.rescan[u]=true
+	sim.battle.update()
+	check(sim.battle.targets.get(spread)==tower and sim.battle.targets.get(rifle)==tower,"both raiders prefer the weaker tower to a closer escort")
+	scout.hp[0]=5
+	sim.battle.respond(spread)
+	sim.battle.update()
+	check(sim.battle.targets.get(spread)==scout and sim.battle.pursuit.get(spread)==scout and spread.readiness==10,"hit raider switches to the damaged escort")
+	check(sim.battle.targets.get(rifle)==tower and sim.battle.pursuit.get(rifle)==tower and rifle.readiness<10,"unhit wingman keeps firing on tower")
+
 func test_campaign_orders():
 	var sim:=Sim.new(31)
 	sim.units.clear()
@@ -676,6 +738,8 @@ func _init():
 	test_defence()
 	test_campaign_specialists()
 	test_computer_repair()
+	test_raid_contacts()
+	test_raid_pair()
 	test_campaign_orders()
 	test_station_aim()
 	test_campaign_scan()

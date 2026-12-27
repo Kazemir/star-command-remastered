@@ -173,12 +173,14 @@ static func radius(v:Sim.Unit) -> int:
 	if v.frame.size.y==92: return 33
 	return 21
 
-func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
+static func scan_distance(u:Sim.Unit,v:Sim.Unit) -> float:
 	# 0x1216C/0x121B8 use (+12,-42) from the bottom left for class 6.
 	var center:=v.pos+Vector2(-11,4) if v.frame.size==Vector2(46,92) else v.pos
 	var diff:=(u.pos-center).abs()
-	# DOS compares the greater coordinate difference with range plus target size.
-	return can_target(u,v) and maxf(diff.x,diff.y)<u.stats[10]+radius(v)
+	return maxf(diff.x,diff.y)
+
+func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
+	return can_target(u,v) and scan_distance(u,v)<u.stats[10]+radius(v)
 
 # CD 0xFD15 reuses the Switcher slot for an armed campaign ship.
 func armed_switcher(u:Sim.Unit) -> bool:
@@ -260,7 +262,12 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		targets[u]=preferred
 		return preferred
 	var current:Sim.Unit=targets.get(u)
-	if hostile(u,current) and in_range(u,current): return current
+	if hostile(u,current) and in_range(u,current):
+		# 0x1C28C restores pursuit of a valid gun target even during reload.
+		if u.owner!=0 and can_pursue(u) and u.step_size>0 and preferred!=current:
+			pursuit[u]=current
+			goal_cells.erase(u)
+		return current
 	targets.erase(u)
 	if u.owner!=0 and u.readiness<Sim.State.READY: return null
 	var best:Sim.Unit
@@ -274,14 +281,13 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		if offensive and player==(v.owner==0): continue
 		# CD 0x1CADD: solinite needs an explicit target, never a scan.
 		if v.kind==Sim.PACK or (v.kind==57 and v.owner==u.owner) or not can_target(u,v): continue
-		if in_range(u,v):
+		var d:=scan_distance(u,v)
+		if d<u.stats[10]+radius(v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
 		elif u.owner!=0 and can_pursue(u) and u.step_size>0:
 			# 0x1D2D9 skips pursuit, but the shorter scan at 0x1D572 still fires.
 			if sim.sector_id and v.kind==10 and u.kind%11 in [9,10]: continue
-			var diff:=(u.pos-v.pos).abs()
-			var d:=maxf(diff.x,diff.y)
 			if d<u.stats[10]+radius(v)+400 and d<distance:
 				distance=d
 				chase=v
@@ -846,7 +852,9 @@ func update():
 		var explicit_target:=u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred)
 		# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
 		# Explorer 0xFB24 also returns after a fresh scan (0xF903).
-		var acquiring:=(alien_gun or (u.kind==EXPLORER and not explicit_target)) and (not targets.has(u) or not in_range(u,targets[u]))
+		# Campaign Spreadfire and Rifleman also return via 0xF903 on a miss.
+		var scan_only:=alien_gun or (u.kind==EXPLORER and not explicit_target) or (sim.sector_id!=0 and u.owner>1 and u.kind in [14,15])
+		var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
 		var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
