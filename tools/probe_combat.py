@@ -188,7 +188,7 @@ def camp31_wave(isolated=False,rifleman=None):
         if rifleman and tick>=693:
             rifle_cell=rifle_steps.get(tick,rifle_cell)
             check_nomad_position(fleet[1],rifle_cell,rifle_pixel,tick)
-        if not isolated and not rifleman and tick<=1587:
+        if not isolated and not rifleman and tick<=1635:
             for n,u in enumerate(fleet):
                 if (tick,n) in events: states[n]=events[tick,n]
                 cell,xp=states[n]
@@ -1622,6 +1622,9 @@ flight_records={}
 for kind in weapons:
     for level in range(7 if kind<44 else 1):
         v=salvo(kind,level)
+        if kind in (0,33):
+            assert radio==([0] if kind==0 else [35])
+            assert all(a[0]==(0 if kind==0 else 16) for a in v)
         if level==0: flight_records[kind]=bytes(cpu.mem_read(created[0],0x8c))
         row=rows[kind*7+level]
         reset=rows[kind*7][8]
@@ -1889,6 +1892,8 @@ def control(kind,owner,tag):
     run(0x6e11,0x6e52,esi=world,ebp=owner,ebx=kind,edi=kind)
     put(ship+0x14,kind)
     put(ship+0xe8,tag)
+    run(0x18bf2,0x18c1a if tag in (-2,-3) else 0x18c67,esi=ship)
+    if tag in (-2,-3): assert cpu.reg_read(x.UC_X86_REG_ECX)==0x1bd
     put(ship+0x4c,90,90)
     put(ship+0x70,0,45)
     run(0x16289,0x163bf,edi=world,ebp=impact,esi=ship)
@@ -3234,3 +3239,50 @@ for owner in (0,2):
             for moving in (False,True):
                 for gate in (1,8):capture_fire(owner,kind,ready,moving,gate)
 print("CD capture fire: 32 cases, forced search, weapon lock and first shot OK")
+
+def retarget_after_hit():
+    global draw
+    gun,other,base,_=setup_nomad_raid(False)
+    shots=capture_raid_rounds()
+    for addr in (0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    row=rows[33*7]
+    put(gun,base,base)
+    put(gun+0xc,0,0,33)
+    put(gun+0x24,1056,1200,44,50)
+    put(gun+0x17c,row[6],row[4],row[5])
+    put(gun+0x190,row[7],row[8],row[10])
+    put(gun+0x1a4,*row[12:28])
+    put(gun+0x1e4,row[11])
+    put(base+0xc,2)
+    put(base+0x4c,1,100)
+    put(base+0x226,0)
+    put(world+4,base)
+    put(other+0x24,1152,1200,48,50)
+    put(world+0x58907+16*64,*missile_rows[16])
+    draw=0
+    put(base+0xe8,-1)
+    # Skip hit graphics, death graphics and spent missile disposal.
+    def skip_fx(machine,addr,*args):
+        machine.reg_write(x.UC_X86_REG_EIP,{0x163bf:0x16608,0x15872:0x158d8,0x16833:0x16a2e}[addr])
+    for addr in (0x163bf,0x15872,0x16833):
+        cpu.hook_add(UC_HOOK_CODE,skip_fx,begin=addr,end=addr)
+    for tick in range(1,62):
+        draw={18:1,19:9,20:0}.get(tick,1)
+        run(0xcb8f,0xceed,esi=gun,edi=world,limit=50000)
+        assert len(shots)==1+int(tick==61)
+        if tick in (1,61):put(get(world+0x10),shots[-1])
+        draw=0
+        put(stack,0x320000)
+        run(0x1eb17,0x320000,eax=get(world+0x10))
+        run(0x143e0,0x16a2e,eax=world,limit=50000)
+        assert (get(base+0x4c)==0)==(tick>=17)
+        assert get(other+0x226)==(base if tick<=17 else 0)
+        assert get(gun)==(base if tick<=17 else 0 if tick<20 else other)
+        if tick==17:
+            assert get(shots[0]+0x78)==1
+            put(get(world+0x10),0,0)
+    assert get(shots[1])==other
+
+retarget_after_hit()
+print("CD Explorer: impact 17, removal 18, new lock 20, next launch 61 OK")

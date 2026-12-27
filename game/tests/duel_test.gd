@@ -91,6 +91,34 @@ func test_carrier_flight():
 			var credit:=0 if kind==56 else (1 if hp==30 else 2)
 			check(other.hp[0]==hp-1 and parent.xp==credit,"carrier credit %d for hit at %d HP"%[kind,hp])
 
+# CD retarget_after_hit, with fixed steering and search draws.
+func test_retarget_after_hit():
+	var sim:=Duel.Sim.new()
+	sim.units.clear()
+	var battle:=FlightProbe.new(sim)
+	sim.battle=battle
+	var gun:=sim.spawn(33,0,Vector2(1056,1200),"")
+	var other:=sim.spawn(15,2,Vector2(1152,1200),"")
+	var base:=sim.spawn(53,2,Vector2(1200,1200),"")
+	other.readiness=-100
+	base.readiness=-100
+	base.hp[0]=1
+	gun.readiness=10
+	gun.heading=PI/2
+	battle.targets[gun]=base
+	battle.pursuit[gun]=base
+	var events:=[]
+	for tick in range(1,63):
+		sim.step_units()
+		if tick in [18,19,20]: sim.rng.seed=[5,9,2][tick-18]
+		battle.update()
+		if events.is_empty() and base not in sim.units: events.append(tick)
+		if events.size()==1 and battle.targets.get(gun)==other: events.append(tick)
+		if events.size()==2 and battle.shots.any(func(s):return s.source==gun and s.target==other):
+			events.append(tick)
+			break
+	check(events==[17,20,61],"CD building death, new lock and second launch %s"%str(events))
+
 func test_guidance():
 	var d:=Duel.new()
 	var probe:=FlightProbe.new(d.sim)
@@ -515,6 +543,7 @@ func _initialize():
 	test_after_death()
 	test_carrier_flight()
 	test_targets()
+	test_retarget_after_hit()
 	test_guidance()
 	test_charges()
 	var demo:=Duel.new()

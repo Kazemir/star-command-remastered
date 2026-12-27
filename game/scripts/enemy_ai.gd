@@ -251,8 +251,7 @@ func advance_to_academy(sim:Sim,u:Sim.Unit):
 		return
 	u.waiting+=1
 	if u.waiting in [15,80]:
-		u.academy_goal=sim.movement.perimeter_goal(base,sim.rng.randi()%Sim.Movement.PERIMETER.size(),[u])
-		u.academy_delay=maxi(1,sim.rng.randi()%maxi(1,u.stats[7]))
+		sim.movement.retry_academy(u,base)
 	elif u.waiting>=100:
 		u.academy_target=null
 		u.waiting=0

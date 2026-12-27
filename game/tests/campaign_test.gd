@@ -725,7 +725,7 @@ func test_nomad_academy():
 	var wave:Array[Sim.Unit]=[]
 	var side:Dictionary=sim.enemy_ai.sides[2]
 	var orders:Array=sim.data.enemy_plans[0].orders
-	for tick in range(1,1588):
+	for tick in range(1,1636):
 		sim.time=tick*Sim.STEP_DT
 		for u in wave:
 			if tick%300==0 or u.refresh_order: sim.enemy_ai.direct(sim,u,buildings)
@@ -735,7 +735,10 @@ func test_nomad_academy():
 			side.charge=15
 			sim.enemy_ai.execute(sim,2,buildings,side,orders[side.pc])
 			wave.append(sim.units.back())
-		for u in wave: sim.movement.move_ship(u)
+		for u in wave:
+			# Draw 1 for the perimeter and retry timer, as on CD.
+			sim.rng.seed=3411
+			sim.movement.move_ship(u)
 		if tick%40==5: sim.training.train()
 		while cursor<events.size() and events[cursor][0]==tick:
 			var row:PackedInt32Array=events[cursor]
@@ -750,7 +753,7 @@ func test_nomad_academy():
 			if sim.cell_at(u.committed_pos)!=cells[i] or u.pos!=pixels[i]+sim.nav.offset or (u.level-1)*5+u.xp!=credits[i]:
 				check(false,"CAMP31 academy ship %d tick %d expected %s at %s XP %d, got %s at %s XP %d"%[i,tick,cells[i],pixels[i],credits[i],sim.cell_at(u.committed_pos),u.pos-sim.nav.offset,(u.level-1)*5+u.xp])
 				return
-	check(cursor==events.size() and wave.size()==5,"five ships match CD positions and academy pulses through tick 1587")
+	check(cursor==events.size() and wave.size()==5,"five ships match CD positions and academy pulses through tick 1635")
 
 func test_nomad_wave():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
@@ -787,9 +790,9 @@ func test_nomad_wave():
 		if tick==720:
 			check(sim.cell_at(wave[1].committed_pos)==Vector2i(136,96),"seed 31 central exit free from tick 720")
 		if tick==3287:
-			check(first_pulses==[765,965,1165,1365,1565],"seed 31 first academy pulses")
-			check(promotions==[1605,2285,2365,3085,0] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(129,102),Vector2i(110,84),Vector2i(129,100),Vector2i(125,100)],"seed 31 positions before the raid")
+			check(first_pulses==[765,965,1285,1365,1605],"seed 31 first academy pulses")
+			check(promotions==[1765,2285,2405,2565,3205] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(108,86),Vector2i(127,88),Vector2i(129,100)],"seed 31 positions before the raid")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.campaign_tag==1 and u.rally==rally),"all five share the rally order")
 		if tick==3288:
@@ -1246,6 +1249,12 @@ func test_rewards():
 			if kind==51: check(shooter.readiness==(9 if owner==0 else 0),"Mass Driver recharge %d"%owner)
 
 func test_campaign_losses():
+	var switcher:=Sim.new(31).spawn(35,2,Vector2.ZERO,"Switcher")
+	var normal_title:=switcher.title
+	for tag in [-1,-2,-3,-4]:
+		switcher.campaign_tag=tag
+		var title:=preload("res://scripts/hud/selection_card.gd").display_title(switcher)
+		check(title==("ALIEN SHIP" if tag in [-2,-3] else normal_title),"CD selection title tag %d"%tag)
 	var disable:=PackedInt32Array([0,0,0,0,0,0,200,0])
 	var lethal:=PackedInt32Array([200,0,0,0,0,0,0,0])
 	for number in [13,23,30,31,32,34,35,53,57]:

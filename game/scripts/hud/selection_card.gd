@@ -99,6 +99,9 @@ func rank_for(u:Sim.Unit) -> String:
 		return rank
 	return ""
 
+static func display_title(u:Sim.Unit) -> String:
+	return "ALIEN SHIP" if u.alien else u.title
+
 func draw_single(title:String,status:String,rank:String,lines:Array):
 	text(title,$Title.position+Vector2(0,19),19,Hud.WHITE,true)
 	var box:Rect2=$Status.get_rect()
@@ -161,7 +164,7 @@ func _draw():
 	else:
 		var lines:=unit_traits(u.kind,u.level)
 		if u.armed_flagship: lines=lines+["Две самонаводящиеся ракеты"]
-		draw_single(u.title,status_for(u),rank_for(u),lines)
+		draw_single(display_title(u),status_for(u),rank_for(u),lines)
 		draw_gauges(u.hp,u.maximum)
 		if hovered_system>=0:
 			var area:Rect2=$Tooltip.get_rect()

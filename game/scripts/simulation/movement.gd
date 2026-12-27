@@ -657,6 +657,11 @@ func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
 		goal=perimeter_goal(goal,rng.randi()%PERIMETER.size())
 	route_to_building(u,goal,target.frame.size.y>=92,false)
 
+func retry_academy(u:Sim.Unit,base:Vector2i):
+	u.course.clear()
+	u.academy_goal=perimeter_goal(base,sim.rng.randi()%PERIMETER.size(),[u])
+	u.academy_delay=maxi(1,sim.rng.randi()%maxi(1,u.stats[7]))
+
 func academy_path(u:Sim.Unit):
 	# A stationary garrison also blocks the bends between base and school.
 	var marked:Array[Vector2i]=[]
@@ -786,6 +791,8 @@ func advance_ship(u:Sim.Unit):
 			if u.waiting in [15,80]:
 				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
 					pursue(u,sim.battle.pursuit[u].pos)
+				elif u.academy_target:
+					retry_academy(u,Vector2i((u.academy_target.hull_anchor()/Sim.CELL).floor()))
 				elif other: detour(u,other)
 			return
 		u.previous_cell=u.pos

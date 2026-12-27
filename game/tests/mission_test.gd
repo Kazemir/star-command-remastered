@@ -2088,7 +2088,9 @@ func test_weapon_dispatch():
 	sim.units.clear()
 	var v:=sim.spawn(33,1,Vector2(644,500),"")
 	var battle=sim.battle
-	for kind in [3,5,11,26,27,37,52,66]:
+	var sounds:Array[int]=[]
+	sim.sound.connect(func(index:int): sounds.append(index))
+	for kind in [0,33,3,5,11,26,27,37,52,66]:
 		var gun:=sim.spawn(kind,0,Vector2(500,500),"")
 		var reset:int=gun.stats[8]
 		for level in range(1,8):
@@ -2111,6 +2113,9 @@ func test_weapon_dispatch():
 				gun.recharge(0)
 				battle.fire_driver(gun,v)
 				check(battle.shots.size()==2 and gun.readiness==reset and not gun.follow_up,"second round resets %d"%kind)
+			if kind in [0,33]:
+				var model:=0 if kind==0 else 16
+				check(sounds.back()==(63 if kind==0 else 11) and battle.shots.all(func(s): return s.model==model),"CD scout sound and model %d level %d"%[kind,level])
 			if kind==11 and level==7:
 				check(battle.shots[0].secondary==8 and battle.shots[1].secondary==8,"parallel Scout salvo")
 			if kind==37 and level==7:
