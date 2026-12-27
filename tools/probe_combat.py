@@ -2656,13 +2656,7 @@ nomad_raid(True)
 nomad_raid(False)
 print("CD Nomad raid: tower turn, 989 ticks of movement, targets and salvos OK")
 
-# Independent first two salvos. Feed only turn and damage draws to CD.
-# The shared trace supplies comparison values after each flight step.
-def nomad_missiles():
-    global draw
-    fleet=setup_nomad_raid(False)
-    wing=fleet[1]
-    put(target+0x1a4,*rows[53*7][12:28])
+def capture_raid_rounds():
     created=[]
     def allocate(machine,addr,size,_):
         # The standard salvo probe's storage overlaps the navigation grid.
@@ -2672,6 +2666,16 @@ def nomad_missiles():
         skip_creation_service(machine,addr,size,_)
     cpu.hook_add(UC_HOOK_CODE,allocate,begin=0x1da71,end=0x1da71)
     cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=0x3656c,end=0x3656c)
+    return created
+
+# Independent first two salvos. Feed only turn and damage draws to CD.
+# The shared trace supplies comparison values after each flight step.
+def nomad_missiles():
+    global draw
+    fleet=setup_nomad_raid(False)
+    wing=fleet[1]
+    put(target+0x1a4,*rows[53*7][12:28])
+    created=capture_raid_rounds()
     trace={}
     for line in (ROOT/'game/tests/nomad_missiles.txt').read_text().splitlines():
         tick,index,*sample=map(int,line.split())
@@ -2709,3 +2713,59 @@ def nomad_missiles():
 
 nomad_missiles()
 print("CD Missile Base: 118 guidance steps and four independent Rifleman impacts OK")
+
+# Use the raid's launch schedule and random draws. CD dispatch sets the
+# aim point, velocity and lifetime. Resolve simultaneous arrivals in order.
+def nomad_return_fire():
+    global draw
+    ship,wing,target,_=setup_nomad_raid(False)
+    created=capture_raid_rounds()
+    # Stop on contact before the cosmetic effects, or at 0x16833 on a miss.
+    cpu.hook_add(UC_HOOK_CODE,lambda machine,*args: machine.emu_stop(),begin=0x163bf,end=0x163bf)
+    lines=(ROOT/'game/tests/nomad_return_fire.txt').read_text().splitlines()
+    expected=[list(map(int,line.split())) for line in lines]
+    launches={row[0]:row[1:5] for row in expected}
+    assert len(launches)==len(expected)==18
+    for u in (ship,wing):
+        put(u,target,target)
+        put(u+0x1a4,*rows[get(u+0x14)*7][12:28])
+    active={}
+    records=[]
+    for tick in range(122,238):
+        if tick in launches:
+            kind,dy,dx,x0=launches[tick]
+            u=ship if kind==14 else wing
+            put(u+0x24,x0,1200)
+            put(u+0x7c,10)
+            draw=iter([dy,dx])
+            run(0x120c8,0xceed,esi=u,edi=world)
+            assert len(created)==len(records)+1
+            a=created[-1]
+            assert get(a+4)==u and get(a+0x1c)==rows[kind*7][11]
+            row=[tick,kind,dy,dx,x0,get(a+0x30)-12,get(a+0x34)+12,0,0]
+            active[a]=row
+            records.append(row)
+        for a,row in list(active.items()):
+            put(stack,0x320000)
+            run(0x1eac4,0x320000,edx=a)
+            point=[get(a+0x28)-12,get(a+0x2c)+12]
+            if not get(a+0x78):
+                row.extend(point)
+                continue
+            assert point==row[5:7]
+            del active[a]
+            before=get(target+0x4c)
+            draw=0
+            cpu.reg_write(x.UC_X86_REG_EDI,world)
+            cpu.reg_write(x.UC_X86_REG_EBP,a)
+            cpu.reg_write(x.UC_X86_REG_ESP,stack)
+            cpu.emu_start(0x15c27,0x16833,count=50000)
+            assert cpu.reg_read(x.UC_X86_REG_EIP) in (0x163bf,0x16833)
+            row[7:9]=[tick,before-get(target+0x4c)]
+    assert not active and len(records)==len(expected)
+    for row,wanted in zip(records,expected):
+        assert row==wanted,(row,wanted)
+    assert get(target+0x4c)==42
+
+nomad_return_fire()
+print("CD Nomad return fire: 18 shots, 238 flight positions and eight hits OK")

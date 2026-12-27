@@ -945,7 +945,9 @@ func fly():
 			if s.remaining>0:
 				s.remaining-=1
 				s.flight_pos+=s.direction*s.speed
-				s.pos=s.endpoint if s.remaining==0 else s.flight_pos
+				# CD 0x1EAC4 keeps fractional progress but publishes integer
+				# map pixels for drawing and interception (0x41246).
+				s.pos=s.endpoint if s.remaining==0 else s.flight_pos.floor()
 				active.append(s)
 			else:
 				s.pos=s.endpoint

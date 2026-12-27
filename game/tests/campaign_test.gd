@@ -207,6 +207,37 @@ class RaidFlight extends "res://scripts/combat.gd":
 	var samples:=PackedStringArray()
 	var copy:=RandomNumberGenerator.new()
 
+	# First burst and concurrent Rifleman shots, in launch order.
+	var rounds:Dictionary[Shot,Array]={}
+
+	func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
+		copy.state=sim.rng.state
+		super.fixed_shot(u,v,origin,speed,index)
+		if tick>221: return
+		var s:=shots[-1]
+		var aim:=s.endpoint-sim.nav.offset
+		rounds[s]=[tick,u.kind,copy.randi()%u.stats[5],copy.randi()%u.stats[4],
+			int(origin.x-sim.nav.offset.x),int(aim.x),int(aim.y),0,0]
+
+	func fly():
+		super.fly()
+		if tick>237: return
+		for s in shots:
+			if rounds.has(s):
+				var p:=s.pos-sim.nav.offset
+				rounds[s].append_array([p.x,p.y])
+
+	func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
+		if tick<=237 and model in [8,9]:
+			for s in rounds:
+				if s.source!=source or s.endpoint!=origin or rounds[s][7]!=0: continue
+				var before:=s.target.hp[0]
+				super.resolve_area(origin,extra,source,model)
+				rounds[s][7]=tick
+				rounds[s][8]=before-s.target.hp[0]
+				return
+		super.resolve_area(origin,extra,source,model)
+
 	func guide(s:Shot)->bool:
 		if tick>=142 or s.model!=37: return super.guide(s)
 		if not missiles.has(s): missiles.append(s)
@@ -279,6 +310,12 @@ func test_raid_battle(turn_first:bool):
 	if not turn_first:
 		var samples:=FileAccess.get_file_as_string("res://tests/nomad_missiles.txt").split("\n",false)
 		check(samples.size()==118 and samples==sim.battle.samples,"four Missile Base rounds match CD flight samples")
+		var shots:=FileAccess.get_file_as_string("res://tests/nomad_return_fire.txt").split("\n",false)
+		var actual:Array=sim.battle.rounds.values()
+		check(actual.size()==shots.size() and shots.size()==18,"complete Nomad return fire")
+		for i in mini(actual.size(),shots.size()):
+			var wanted:=shots[i].split_floats(" ")
+			check(PackedFloat64Array(actual[i])==wanted,"CD return fire at tick %d: aim, flight and impact"%wanted[0])
 	check(true,"Missile Base turns before firing" if turn_first else "Nomad raid through tower destruction, lost contact and new orders")
 
 func test_campaign_orders():
