@@ -107,6 +107,9 @@ func live_start():
 	if not fly(Vector2i(29,86),sim.mother): return
 	sim.tick(2500*Sim.STEP_DT)
 	if not check(sim.packs>packs,"second solinite deposit broken"): return
+	for point in [Vector2i(24,85),Vector2i(28,92),Vector2i(16,95)]:
+		if not fly(point,sim.mother): return
+		sim.tick(1600*Sim.STEP_DT)
 	if not fly(Vector2i(40,75),sim.mother): return
 	if not travel(42) or not reload_game(): return
 	# Collect the crystals at the north gate before leaving for 43.
@@ -157,7 +160,24 @@ func live_start():
 	# Both enemy flagships guard the same corridor. Controller can hit
 	# both without sending a scout through the batteries.
 	if not cross_front_line(): return
-	print("Live opening reached 38 with shields ",sim.mother.hp[0])
+	if not cross_buffer_zone(): return
+	print("Live opening reached 48 with shields ",sim.mother.hp[0]," and solinite ",sim.stock[106])
+
+func cross_buffer_zone() -> bool:
+	# Start at the western gate. The carriers can destroy the Nomad base
+	# before the full treaty, so build after the first four projects.
+	if not build(16,Vector2i(7,72)) or not build(24,Vector2i(5,66)): return false
+	sim.tick(820*Sim.STEP_DT)
+	if not build(27,Vector2i(8,64)): return false
+	for i in 6:
+		if not build(28): return false
+	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind==20))
+	if not check(sim.selected.size()==6 and sim.commands.order(sim.nav.get_point_position(Vector2i(90,71))),"Battlemech escort"): return false
+	sim.tick(215*Sim.STEP_DT)
+	if not check(not sim.lock_open and 48 not in sim.gates.values(),"south gate initially locked"): return false
+	if not fly(Sim.FLAGSHIP_LOCK,sim.mother): return false
+	if not check(sim.lock_open and 38 in sim.completed,"flagship opened the south gate"): return false
+	return travel(48) and reload_game()
 
 func cross_front_line() -> bool:
 	if not fly(Vector2i(23,71),sim.mother) or not build(48,Vector2i(18,70)): return false
