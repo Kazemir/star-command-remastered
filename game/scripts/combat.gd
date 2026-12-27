@@ -853,15 +853,16 @@ func update():
 		# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
 		# Explorer 0xFB24 also returns after a fresh scan (0xF903).
 		# Campaign Spreadfire and Rifleman also return via 0xF903 on a miss.
-		var scan_only:=alien_gun or (u.kind==EXPLORER and not explicit_target) or (sim.sector_id!=0 and u.owner>1 and u.kind in [14,15])
+		var delayed_aim:=u.kind==BASE or (u.kind==EXPLORER and not explicit_target)
+		var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and u.owner>1 and u.kind in [14,15])
 		var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
 		var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 		var v:Sim.Unit=acquire(u) if scan else null
 		follow(u)
-		# 0xFB64 writes the desired heading after the movement phase.
-		# On the first aiming tick an aligned Explorer may fire immediately.
+		# 0xFB64 and 0x10FAE set the heading after movement. On the first
+		# aiming tick only an already aligned weapon can fire.
 		var first_aim:=u.pending_aim
-		u.pending_aim=acquiring and v!=null and u.kind==EXPLORER
+		u.pending_aim=acquiring and v!=null and delayed_aim
 		if acquiring and v: continue
 		if not u.pads.is_empty():
 			sortie(u,v)

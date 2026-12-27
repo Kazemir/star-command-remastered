@@ -199,6 +199,58 @@ func test_raid_pair():
 	check(sim.battle.targets.get(spread)==scout and sim.battle.pursuit.get(spread)==scout and spread.readiness==10,"hit raider switches to the damaged escort")
 	check(sim.battle.targets.get(rifle)==tower and sim.battle.pursuit.get(rifle)==tower and rifle.readiness<10,"unhit wingman keeps firing on tower")
 
+# Tick, actor, reserved x/y, gun target, pursuit, remaining shield, new shots.
+# Only changes and shots are stored. CD consumes the same shield losses.
+func test_raid_battle(turn_first:bool):
+	var sim:=Sim.new(31)
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	sim.rng.seed=8
+	sim.battle.effects_rng.seed=31
+	sim.battle.destruction.rng.seed=31
+	for row in [[14,35,50],[15,65,50],[53,50,50],[33,50,35]]:
+		var u:=sim.spawn(row[0],2 if row[0]<20 else 0,sim.nav.get_point_position(Vector2i(row[1],row[2])),"")
+		u.readiness=Sim.State.READY
+		u.heading=0.0 if turn_first else PI/2
+	var fleet:=sim.units.duplicate()
+	sim.movement.rebuild_paths()
+	var trace:={}
+	for line in FileAccess.get_file_as_string("res://tests/nomad_raid.txt").split("\n",false):
+		var row:=line.split_floats(" ")
+		trace[Vector2i(row[0],row[1])]=PackedInt32Array(Array(row.slice(2)))
+	var expected:={}
+	for tick in range(1,67 if turn_first else 990):
+		sim.time+=Sim.STEP_DT
+		# Hold idle headings and allow a fresh search on every weapon pass.
+		sim.battle.idle_rng.seed=31
+		if tick==901: fleet[3].pos=sim.nav.get_point_position(Vector2i(100,35))
+		if tick==964:
+			var flagship:=sim.spawn(6,0,sim.nav.get_point_position(Vector2i(10,46)),"Flagship")
+			fleet[0].campaign_tag=3
+			sim.enemy_ai.direct(sim,fleet[0],{})
+			check(sim.battle.pursuit.get(fleet[0])==flagship,"renewed raid order selects distant flagship")
+		sim.step_units()
+		for u in fleet:
+			if u.alive: sim.battle.rescan[u]=true
+		sim.battle.update()
+		for k in 3:
+			var u:Sim.Unit=fleet[k]
+			var key:=Vector2i(tick,k)
+			if trace.has(key): expected[k]=trace[key]
+			var row:PackedInt32Array=expected[k]
+			var shots:=0
+			for s in sim.battle.shots:
+				if s.source==u and s.ticks==1: shots+=1
+			var count:=row[5] if trace.has(key) else 0
+			if turn_first and k==2: count=2 if tick==66 else 0
+			var cell:=sim.cell_at(u.committed_pos)
+			var actual:=[cell.x,cell.y,fleet.find(sim.battle.targets.get(u)),fleet.find(sim.battle.pursuit.get(u)),u.hp[0],shots]
+			var wanted:=[row[0],row[1],row[2],row[3],row[4],count]
+			if actual!=wanted:
+				check(false,"raid tick %d actor %d expected %s got %s"%[tick,k,wanted,actual])
+				return
+	check(true,"Missile Base turns before firing" if turn_first else "Nomad raid through tower destruction, lost contact and new orders")
+
 func test_campaign_orders():
 	var sim:=Sim.new(31)
 	sim.units.clear()
@@ -740,6 +792,8 @@ func _init():
 	test_computer_repair()
 	test_raid_contacts()
 	test_raid_pair()
+	test_raid_battle(true)
+	test_raid_battle(false)
 	test_campaign_orders()
 	test_station_aim()
 	test_campaign_scan()

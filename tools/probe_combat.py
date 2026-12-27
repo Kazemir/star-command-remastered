@@ -2554,3 +2554,98 @@ for command in (0,9):
     mixed_lane(command,open_exit=True)
     mixed_lane(command,wall=True)
 print("CD mixed lane: normal and Shift clicks stop at the leading hull edge twice OK")
+
+# Replay shared damage inputs, independently running movement, weapons,
+# hit response and death. Projectile creation is counted, not simulated.
+def nomad_raid(turn_first):
+    global cpu,draw,requests,request_args
+    wing,scout=ship+0x300,target+0x300
+    cpu=fresh_cpu()
+    cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
+    put(world,ship,scout,nav_view,0x240000,0x250000)
+    put(world+0x18,planner,players)
+    put(planner+0x16f8,nav_view,world)
+    put(world+0x44b02,1)
+    for n,role in enumerate([2,2,1,1]): cpu.mem_write(players+0xc86+29*n,bytes([role]))
+    fleet=[ship,wing,target,scout]
+    for k,(u,i,j,kind) in enumerate([(ship,35,50,14),(wing,65,50,15),(target,50,50,53),(scout,50,35,33)]):
+        row=rows[kind*7]
+        put(u+0xc,2 if k<2 else 0,4 if k==2 else 0,kind)
+        put(u+0x24,24*i,24*j,i,j,i,j,i,j,-1,-1)
+        for m in range(4): put(u+0x4c+12*m,row[m],row[m])
+        put(u+0x7c,10)
+        put(u+0x84,*([0 if turn_first else 4]*4))
+        put(u+0xbc,row[9],-1)
+        put(u+0x17c,row[6],row[4],row[5])
+        put(u+0x190,row[7],row[8],row[10])
+        put(u+0x1e4,row[11])
+        put(u+0x215,1,0)
+        put(u+0x222,fleet[k-1] if k else 0,fleet[k+1] if k<3 else 0)
+        for x0 in (i,i+1):
+            for y in (j,j-1):cpu.mem_write(nav_view+0x30708+x0*120+y,b'\1')
+    requests,request_args=[],[]
+    cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
+    for addr in (0x3656c,0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    def idx(a): return fleet.index(a) if a else -1
+    trace={}
+    for line in (ROOT/'game/tests/nomad_raid.txt').read_text().splitlines():
+        t,k,*state=map(int,line.split())
+        trace[t,k]=state
+    prev={}
+    for tick in range(1,67 if turn_first else 990):
+        if tick==901:
+            # Move the scout outside scan range while Spreadfire is mid-step.
+            for i,j in hull_cells(50,35):
+                cpu.mem_write(occupancy+i*120+j,b'\0')
+                cpu.mem_write(occupancy+(i+50)*120+j,b'\1')
+            put(scout+0x24,2400,840,100,35,100,35,100,35)
+        draw=1 if 901<=tick<964 else 30
+        if tick==964:
+            # Force the next raid refresh with a registered distant flagship.
+            base=scout+0x300
+            put(base+0xc,0,1,6)
+            put(base+0x24,240,1104,10,46,10,46,10,46)
+            put(base+0x4c,50,50)
+            put(world+0x7f56,base)
+            put(world+0x7b2c,0,1,2,3)
+            put(world+0x5c467+20000,-1,0,0,0,0)
+            put(ship+0xe8,3)
+            cpu.mem_write(ship+0x20c,b'\1')
+            put(stack,0x320000)
+            run(0x1aaa0,0x320000,eax=world)
+            assert get(ship+4)==base, get(ship+4)
+
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        draw=0  # open the 0xCE86 scan gate on every weapon pass
+        shots={}
+        for k,u in enumerate(fleet[:3]):
+            if get(u+0x4c)<=0: continue
+            if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
+            requests.clear()
+            run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+            shots[u]=len(requests)
+        for k,u in enumerate(fleet[:3]):
+            # Replay Godot impact timing after all weapons have fired.
+            if (tick,k) in trace:
+                prev[k]=trace[tick,k][:5]
+                hp=prev[k][4]
+                if hp<get(u+0x4c):
+                    put(u+0x4c,hp)
+                    if hp:
+                        put(impact+4,target if k!=2 else ship)
+                        run(0x16076,0x16186,edi=world,esi=u,ebp=impact)
+                    else:
+                        put(u+0xe8,-1)
+                        run(0x143ed,0x15872,edi=world,ebp=u,limit=50000)
+                        run(0x158d8,0x158e1,edi=world,ebp=u)
+        for k,u in enumerate(fleet[:3]):
+            if not prev[k][4]: continue
+            exp=prev[k]+[trace.get((tick,k),[0])[-1]]
+            actual=[get(u+0x2c),get(u+0x30),idx(get(u)),idx(get(u+4)),get(u+0x4c),shots[u]]
+            if turn_first and k==2: exp[-1]=2 if tick==66 else 0
+            assert actual==exp,(tick,k,actual,exp)
+
+nomad_raid(True)
+nomad_raid(False)
+print("CD Nomad raid: tower turn, 989 ticks of movement, targets and salvos OK")
