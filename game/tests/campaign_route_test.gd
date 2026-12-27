@@ -100,8 +100,19 @@ func live_start():
 	if not check(sim.commands.order(sim.nav.get_point_position(Vector2i(39,81))),"cover solinite harvest"): return
 	sim.tick(3000*Sim.STEP_DT)
 	if not check(sim.packs>0,"solinite deposit broken"): return
+	# Fund the Computron base, school and Shield DOC in sector 36.
+	var packs:=sim.packs
+	sim.selected.assign(sim.explorers)
+	if not check(sim.commands.order(sim.nav.get_point_position(Vector2i(25,84))),"second pack"): return
+	if not fly(Vector2i(29,86),sim.mother): return
+	sim.tick(2500*Sim.STEP_DT)
+	if not check(sim.packs>packs,"second solinite deposit broken"): return
 	if not fly(Vector2i(40,75),sim.mother): return
-	if not travel(42) or not reload_game() or not travel(43): return
+	if not travel(42) or not reload_game(): return
+	# Collect the crystals at the north gate before leaving for 43.
+	if not fly(Vector2i(91,9),sim.mother): return
+	sim.tick(3000*Sim.STEP_DT)
+	if not travel(43): return
 
 	# Hold the western approach and draw the two ComDroid groups into range.
 	if not fly(Vector2i(30,65),sim.mother) or not build(48,Vector2i(25,65)): return
@@ -113,6 +124,8 @@ func live_start():
 	if not check(sim.campaign_stats[1]>kills,"destroy pursuing droids"): return
 	# Approach 35 from the west, bypassing the batteries at its southern entrance.
 	if not fly(Vector2i(58,48),sim.mother) or not fly(Vector2i(90,33),sim.mother): return
+	if not fly(Vector2i(141,35),sim.mother): return
+	sim.tick(500*Sim.STEP_DT)
 	for dest in [44,34]:
 		if not travel(dest): return
 	# Draw the northern patrol back to cover before crossing the bottleneck.
@@ -130,7 +143,40 @@ func live_start():
 	for cell in [Vector2i(64,18),Vector2i(90,32),Vector2i(115,48)]:
 		if not fly(cell,sim.mother): return
 	if not travel(36) or not reload_game(): return
-	print("Live opening reached 36 with shields ",sim.mother.hp[0])
+	# Keep out of the central droid patrol until shield repairs finish.
+	var shield:=sim.mother.hp[0]
+	if not fly(Vector2i(47,21),sim.mother) or not build(0,Vector2i(42,20)): return
+	if not build(8,Vector2i(48,21)): return
+	sim.tick(2060*Sim.STEP_DT)
+	if not build(2): return
+	sim.tick(1400*Sim.STEP_DT)
+	if not check(sim.mother.hp[0]>shield,"Shield DOC repaired the flagship"): return
+	print("Sector 36 shields ",shield," -> ",sim.mother.hp[0])
+	if not travel(37) or not reload_game(): return
+	print("Live opening reached 37 with shields ",sim.mother.hp[0])
+	# Both enemy flagships guard the same corridor. Controller can hit
+	# both without sending a scout through the batteries.
+	if not cross_front_line(): return
+	print("Live opening reached 38 with shields ",sim.mother.hp[0])
+
+func cross_front_line() -> bool:
+	if not fly(Vector2i(23,71),sim.mother) or not build(48,Vector2i(18,70)): return false
+	if not build(62,Vector2i(26,70)): return false
+	# Remove the two flagships, then the two pairs of armed Switchers.
+	for point in [Vector2i(74,73),Vector2i(133,65),Vector2i(133,69)]:
+		for i in 8:
+			if not build(63,point): return false
+		if point.x==133: sim.tick(250*Sim.STEP_DT)
+	if not check(37 in sim.completed and sim.mother.step_size==3,"front line engine upgrade"): return false
+	if not check(not sim.units.any(func(u): return u.owner==3 and u.kind==35),"eastern guards defeated"): return false
+	# M-160s draw the central batteries away from the flagship.
+	if not build(59,Vector2i(29,72)): return false
+	for i in 8:
+		if not build(60): return false
+	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind==42))
+	if not check(sim.selected.size()==8 and sim.commands.order(sim.nav.get_point_position(Vector2i(104,75))),"M-160 escort"): return false
+	sim.tick(175*Sim.STEP_DT)
+	return travel(38) and reload_game()
 
 func main_route():
 	start()
