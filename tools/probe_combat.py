@@ -35,7 +35,7 @@ def stub(machine, addr, size, _):
     if addr == 0x43374:  # file input, leave destination selection to DOS code
         put(machine.reg_read(x.UC_X86_REG_EDX), next(numbers))
     else:  # controlled random draw
-        machine.reg_write(x.UC_X86_REG_EAX, draw)
+        machine.reg_write(x.UC_X86_REG_EAX, draw if isinstance(draw,int) else next(draw))
     machine.reg_write(x.UC_X86_REG_EIP, get(sp))
     machine.reg_write(x.UC_X86_REG_ESP, sp+4)
 
@@ -2555,10 +2555,8 @@ for command in (0,9):
     mixed_lane(command,wall=True)
 print("CD mixed lane: normal and Shift clicks stop at the leading hull edge twice OK")
 
-# Replay shared damage inputs, independently running movement, weapons,
-# hit response and death. Projectile creation is counted, not simulated.
-def nomad_raid(turn_first):
-    global cpu,draw,requests,request_args
+def setup_nomad_raid(turn_first):
+    global cpu
     wing,scout=ship+0x300,target+0x300
     cpu=fresh_cpu()
     cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
@@ -2583,6 +2581,14 @@ def nomad_raid(turn_first):
         put(u+0x222,fleet[k-1] if k else 0,fleet[k+1] if k<3 else 0)
         for x0 in (i,i+1):
             for y in (j,j-1):cpu.mem_write(nav_view+0x30708+x0*120+y,b'\1')
+    return fleet
+
+# Replay shared damage inputs, independently running movement, weapons,
+# hit response and death. Projectile creation is counted, not simulated.
+def nomad_raid(turn_first):
+    global cpu,draw,requests,request_args
+    fleet=setup_nomad_raid(turn_first)
+    _,wing,_,scout=fleet
     requests,request_args=[],[]
     cpu.hook_add(UC_HOOK_CODE,count_request,begin=0x1dae5,end=0x1dae5)
     for addr in (0x3656c,0x82cc,0x1f3df,0x411c0):
@@ -2649,3 +2655,57 @@ def nomad_raid(turn_first):
 nomad_raid(True)
 nomad_raid(False)
 print("CD Nomad raid: tower turn, 989 ticks of movement, targets and salvos OK")
+
+# Independent first two salvos. Feed only turn and damage draws to CD.
+# The shared trace supplies comparison values after each flight step.
+def nomad_missiles():
+    global draw
+    fleet=setup_nomad_raid(False)
+    wing=fleet[1]
+    put(target+0x1a4,*rows[53*7][12:28])
+    created=[]
+    def allocate(machine,addr,size,_):
+        # The standard salvo probe's storage overlaps the navigation grid.
+        record=0x2d0000+0x100*len(created)
+        created.append(record)
+        put(machine.reg_read(x.UC_X86_REG_EAX)+4,record)
+        skip_creation_service(machine,addr,size,_)
+    cpu.hook_add(UC_HOOK_CODE,allocate,begin=0x1da71,end=0x1da71)
+    cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=0x3656c,end=0x3656c)
+    trace={}
+    for line in (ROOT/'game/tests/nomad_missiles.txt').read_text().splitlines():
+        tick,index,*sample=map(int,line.split())
+        trace[tick,index]=sample
+    assert len(trace)==118
+    contacts=[]
+    for tick in range(1,142):
+        draw=30
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        draw=0
+        for u in fleet[:3]:
+            if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
+            run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+        # Exclude Rifleman's unguided return fire.
+        missiles=[a for a in created if get(a+0x1c)==37]
+        for index,a in enumerate(missiles):
+            if get(a+0x78): continue
+            assert get(a)==wing and get(a+4)==target
+            sample=trace.pop((tick,index))
+            draw=iter(sample[:3])
+            put(stack,0x320000)
+            run(0x1e8bd,0x320000,eax=world,edx=a)
+            # Class 0 aim offset (+12,-12) relative to lower-left tile.
+            actual=[get(a+0x28)-12,get(a+0x2c)+12,get(a+0x3c),get(a+0x44),
+                    int(get(a+0x48)==1),get(a+0x78),get(wing+0x24)]
+            assert actual==sample[3:10],(tick,index,actual,sample)
+            if get(a+0x78):
+                # CD rolls current values before limits. Only shield and
+                # engine have a nontrivial random range for model 37.
+                draw=iter(sample[10:]+[0]*6)
+                run(0x15c27,0x163bf,edi=world,ebp=a)
+                contacts.append((tick,index,get(wing+0x4c)))
+    assert not trace and len(missiles)==4
+    assert contacts==[(85,0,29),(100,1,27),(128,3,25),(129,2,23)],contacts
+
+nomad_missiles()
+print("CD Missile Base: 118 guidance steps and four independent Rifleman impacts OK")

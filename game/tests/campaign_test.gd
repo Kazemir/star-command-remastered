@@ -199,10 +199,36 @@ func test_raid_pair():
 	check(sim.battle.targets.get(spread)==scout and sim.battle.pursuit.get(spread)==scout and spread.readiness==10,"hit raider switches to the damaged escort")
 	check(sim.battle.targets.get(rifle)==tower and sim.battle.pursuit.get(rifle)==tower and rifle.readiness<10,"unhit wingman keeps firing on tower")
 
+# Observe the unmodified seeded fight. Read future draws on a copy so
+# capturing a turn or damage roll never advances the simulation RNG.
+class RaidFlight extends "res://scripts/combat.gd":
+	var tick:=0
+	var missiles:Array[Shot]=[]
+	var samples:=PackedStringArray()
+	var copy:=RandomNumberGenerator.new()
+
+	func guide(s:Shot)->bool:
+		if tick>=142 or s.model!=37: return super.guide(s)
+		if not missiles.has(s): missiles.append(s)
+		copy.state=sim.rng.state
+		var arrived:=super.guide(s)
+		var p:=s.pos-sim.nav.offset
+		var sample:="%d %d %d %d %d %d %d %d %d %d %d %d"%[
+			tick,missiles.find(s),copy.randi()%12,copy.randi()%12,copy.randi()%12,
+			p.x,p.y,s.primary,s.secondary,int(s.locked),int(arrived),s.target.pos.x-sim.nav.offset.x]
+		if arrived:
+			copy.state=sim.rng.state
+			var shield:=copy.randi()%2
+			copy.randi() # Maximum shield uses a separate roll.
+			sample+=" %d %d"%[shield,copy.randi()%2]
+		samples.append(sample)
+		return arrived
+
 # Tick, actor, reserved x/y, gun target, pursuit, remaining shield, new shots.
 # Only changes and shots are stored. CD consumes the same shield losses.
 func test_raid_battle(turn_first:bool):
 	var sim:=Sim.new(31)
+	sim.battle=RaidFlight.new(sim)
 	sim.units.clear()
 	sim.terrain_solid.clear()
 	sim.rng.seed=8
@@ -220,6 +246,7 @@ func test_raid_battle(turn_first:bool):
 		trace[Vector2i(row[0],row[1])]=PackedInt32Array(Array(row.slice(2)))
 	var expected:={}
 	for tick in range(1,67 if turn_first else 990):
+		sim.battle.tick=tick
 		sim.time+=Sim.STEP_DT
 		# Hold idle headings and allow a fresh search on every weapon pass.
 		sim.battle.idle_rng.seed=31
@@ -249,6 +276,9 @@ func test_raid_battle(turn_first:bool):
 			if actual!=wanted:
 				check(false,"raid tick %d actor %d expected %s got %s"%[tick,k,wanted,actual])
 				return
+	if not turn_first:
+		var samples:=FileAccess.get_file_as_string("res://tests/nomad_missiles.txt").split("\n",false)
+		check(samples.size()==118 and samples==sim.battle.samples,"four Missile Base rounds match CD flight samples")
 	check(true,"Missile Base turns before firing" if turn_first else "Nomad raid through tower destruction, lost contact and new orders")
 
 func test_campaign_orders():
