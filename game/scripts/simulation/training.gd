@@ -47,8 +47,8 @@ func train():
 			for u in sim.units:
 				if u.owner!=school.owner or u.campaign_tag<=0 or not u.course.is_empty(): continue
 				if u.can_study(school.kind) and school.bounds.grow(Sim.CELL+4).has_point(u.pos):
+					# CD 0x11FB9 promotes without forcing a new group order.
 					var level_up:=u.gain_credit(true)
 					u.start_wave(Sim.Wave.LEVEL if level_up else Sim.Wave.GREEN,sim.time)
-					if not u.can_study(school.kind): u.refresh_order=true
 	if pulse: sim.sound.emit(Sim.LEARN_SOUND)
 	if promoted: sim.sound.emit(Sim.LEVEL_SOUND)

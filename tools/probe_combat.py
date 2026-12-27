@@ -50,8 +50,11 @@ def fresh_cpu():
 # CAMP31 opening without shortening the charge cycle or the 2000-tick wait.
 def camp31_wave():
     data=ROOT/'game/assets/data'
-    orders=json.loads((data/'camp31.json').read_text())['enemy_plans'][0]
-    costs=json.loads((data/'basic.json').read_text())['costs']
+    global draw
+    sector=json.loads((data/'camp31.json').read_text())
+    orders=sector['enemy_plans'][0]
+    basic=json.loads((data/'basic.json').read_text())
+    costs=basic['costs']
     arena,base,view,players=0x100000,0x230000,0x240000,0x280000
     put(arena+8,view)
     put(arena+0x1c,players)
@@ -66,24 +69,106 @@ def camp31_wave():
     pc=arena+0x660af
     for i,row in enumerate(orders['orders'][:7]):
         put(arena+0x5c467+20000+20*i,*row)
-    # Free factory exit. Capture creation requests and supply an empty record.
-    builds=[]
+    sprites=basic['sprites']
+    # The sector is static except for the first wave. Register the last
+    # player object per objective slot, as on entry through the east gate.
+    planner=0x290000
+    put(arena+0x10,0x2d0000)
+    put(arena+0x18,planner)
+    put(planner+0x16f8,view,arena)
+    put(arena+0x44b02,1)
+    cpu.mem_write(players+0xc86,bytes([2]))
+    cpu.mem_write(0x29c,exe[0x8829c:0x882b0])
+    put(arena+0x5c467+20000+7*20,-1,0,7,0,0)
+    grid=bytearray(19200)
+    for i,j in sector['blocked']: grid[i*120+j]=1
+    school=impact
+    def locate(u,owner,cls,kind,i,j):
+        put(u+0xc,owner,cls,kind)
+        put(u+0x24,i*24,j*24,i,j,i,j,i,j,-1,-1)
+        put(u+0x4c,30,30,10,10,10,10)
+        put(u+0x7c,10)
+        put(u+0xe8,-1)
+        put(u+0xbc,0,-1)
+    for o in sector['objects']:
+        k,i,j=o['type'],o['x'],o['y']
+        if k==6 and o['owner']==0: i,j=155,37
+        if k==59: locate(school,2,6,k,i,j)
+        if k in (6,73,65) and o['owner']==0:
+            slot={6:12,73:3,65:7}[k]
+            u=target+slot*0x300
+            locate(u,0,{6:1,73:8,65:5}[k],k,i,j)
+            put(arena+0x7f26+4*slot,u)
+        _,w,h=sprites[str(k)][:3]
+        for a in range(i,i+round(w/23)):
+            for b in range(j-round(h/23)+1,j+1): grid[a*120+b]=1
+    occupancy=view+0x30708
+    cpu.mem_write(occupancy,bytes(grid))
+    put(arena,school,school)
+    for idx in range(14*7,17*7):
+        row=rows[idx]
+        put(table+idx*116,row[0],row[2],row[1],*row[3:])
+    fleet=[]
+    # Run the actual constructor. Supply linked records and skip particles.
     def create(machine,addr,size,_):
-        builds.append((tick,machine.reg_read(x.UC_X86_REG_EBX)))
-        put(arena+4,0x210000)
         sp=machine.reg_read(x.UC_X86_REG_ESP)
+        if addr==0x6bc3:
+            u=ship+len(fleet)*0x300
+            fleet.append(u)
+            put(u+0x222,get(arena+4))
+            put(get(arena+4)+0x226,u)
+            put(arena+4,u)
         machine.reg_write(x.UC_X86_REG_EIP,get(sp))
-        machine.reg_write(x.UC_X86_REG_ESP,sp+12)
-    hook=cpu.hook_add(UC_HOOK_CODE,create,begin=0x6de8,end=0x6de8)
-    for tick in range(1,3289):
+        machine.reg_write(x.UC_X86_REG_ESP,sp+(4 if addr==0x6bc3 else 44))
+    for addr in (0x6bc3,0x1dae5):
+        cpu.hook_add(UC_HOOK_CODE,create,begin=addr,end=addr)
+    put(arena+0xc,0x270000)
+    builds=[]
+    pulses=[[] for _ in range(5)]
+    for tick in range(1,3290):
+        # Controlled draws, including a simultaneous order refresh every 300 ticks.
+        draw=0 if tick%300==0 else 1
+        put(0xfe08,tick)
         run(0x16b08,0x16afe,edi=arena,ebp=2)
         put(stack,0x320000)
-        run(0x1aaa0,0x320000,eax=arena)
-        if tick==3287: assert get(pc)==6
-    assert get(pc)==7 and builds==[(495,14),(693,15),(891,15),(1089,14),(1287,16)]
-    cpu.hook_del(hook)
+        run(0x1aaa0,0x320000,limit=50000,eax=arena)
+        if len(fleet)>len(builds):
+            u=fleet[-1]
+            builds.append((tick,get(u+0x14),get(u+0x2c),get(u+0x30)))
+        if fleet: run(0xae58,0x2219,limit=5000000,eax=arena)
+        if tick%40==5:
+            for n,u in enumerate(fleet):
+                old=get(u+0x18c),get(u+0x188)
+                run(0x11a0a,0x11fbe,edi=arena,esi=school,ebp=u)
+                if old!=(get(u+0x18c),get(u+0x188)): pulses[n].append(tick)
+        if 1565<=tick<1800:
+            assert get(ship+0x18c)==3 and get(ship+4)==school
+            assert cpu.mem_read(ship+0x20c,1)==bytes([0])
+        if tick==1800:
+            assert (get(ship+4),get(ship+0x3c),get(ship+0x40))==(0,108,84)
+        if tick==3287:
+            assert get(pc)==6
+            assert [(get(u+0x2c),get(u+0x30)) for u in fleet]==[
+                (108,84),(127,88),(129,102),(125,100),(118,84)]
+        if tick==3288: assert get(pc)==7 and all(get(u+0xe8)==3 for u in fleet)
+    assert builds==[(495,14,138,96),(693,15,138,96),(891,15,140,96),
+                    (1089,14,138,96),(1287,16,138,96)]
+    assert [p[0] for p in pulses]==[1005,1125,1485,1565,1725]
+    assert [p[14] if len(p)>=15 else None for p in pulses]==[1565,2805,None,None,2405]
+    flagship,terran=get(arena+0x7f56),get(arena+0x7f26+12)
+    assert all(get(u+4)==flagship for u in fleet)
+    # Isolate target selection from path differences. Replay the Godot
+    # seed-31 formation in the same coordinate system as player objectives.
+    for u,(i,j) in zip(fleet,[(108,84),(110,84),(108,82),(108,86),(106,84)]):
+        put(u+0x24,i*24,j*24,i,j)
+        put(u+4,0)
+        cpu.mem_write(u+0x20c,bytes([1]))
+    put(stack,0x320000)
+    run(0x1aaa0,0x320000,eax=arena)
+    goals=[get(u+4) for u in fleet]
+    assert goals==[flagship,flagship,terran,flagship,terran],goals
     # Exercise academy and rally decisions for each hull type.
-    school=0x220000
+    put(school+0x226,0)
     put(arena,ship)
     put(ship+0x226,school)
     put(school+0xc,2,6,59)
@@ -100,7 +185,7 @@ def camp31_wave():
             assert get(ship+0x18c)==pulse//5, (kind,pulse,get(ship+0x18c))
             if pulse<15: assert get(ship+4)==school, (kind,pulse,get(ship+4))
             else: assert (get(ship+4),get(ship+0x3c),get(ship+0x40))==(0,108,84)
-    print("CD CAMP31: production, wait, training and rally OK")
+    print("CD CAMP31: production, academy contact, delayed rally and raid objectives OK")
 
 cpu = fresh_cpu()
 draw = 1
