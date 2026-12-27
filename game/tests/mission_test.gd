@@ -1834,6 +1834,39 @@ func test_build_sites():
 	sim.mother.pos=sim.nav.get_point_position(click-Vector2i(8,0))
 	check(sim.construction.build(57,point) and sim.cell_at(sim.last_built.pos)==click,"build on explored terrain once flagship is near")
 
+func test_factory_exit():
+	# BASIC Terran base has its lower left cell at (20,20).
+	for id in [49,55]:
+		var sim:=Mission.new()
+		var base:=sim.owned(73)
+		sim.units.assign([base,sim.mother])
+		sim.mother.pos=Vector2(1200,1200)
+		sim.terrain_solid.clear()
+		sim.movement.rebuild_paths()
+		for i in 45: sim.training.study(61)
+		for code in Mission.MATERIALS: sim.stock[code]=100
+		for expected in [Vector2i(22,14),Vector2i(24,14)]:
+			sim.production=15
+			# Leave the first Explorer in place for the second order.
+			var order:int=49 if expected.x==22 else id
+			var built:=sim.construction.build(order)
+			check(built and Vector2i((sim.last_built.hull_anchor()/Mission.CELL).floor())==expected,"CD player exit %d at %s"%[order,expected])
+		sim.units.assign([base,sim.mother])
+		sim.production=15
+		check(sim.construction.build(id) and Vector2i((sim.last_built.hull_anchor()/Mission.CELL).floor())==Vector2i(22,14),"free north exit reused for %d"%id)
+		for x in range(16,30): sim.terrain_solid[Vector2i(x,14)]=true
+		sim.movement.rebuild_paths()
+		sim.production=15
+		check(sim.construction.build(id) and Vector2i((sim.last_built.hull_anchor()/Mission.CELL).floor())==Vector2i(26,16),"blocked north edge continues clockwise for %d"%id)
+		for x in range(16,30):
+			for y in range(13,23): sim.terrain_solid[Vector2i(x,y)]=true
+		sim.movement.rebuild_paths()
+		sim.production=15
+		sim.bay_goal=0
+		var stock:=sim.stock.duplicate()
+		var count:=sim.units.size()
+		check(not sim.construction.build(id) and sim.units.size()==count and sim.stock==stock and sim.production==15 and sim.bay_goal==0,"blocked base rejects %d without spending or opening bay"%id)
+
 func test_build_bay():
 	var sim:=Mission.new()
 	sim.resources.clear()
@@ -2235,6 +2268,7 @@ func _initialize():
 	test_destruction()
 	test_salvage()
 	test_build_sites()
+	test_factory_exit()
 	test_build_bay()
 	test_production_particles()
 	test_support_orders()

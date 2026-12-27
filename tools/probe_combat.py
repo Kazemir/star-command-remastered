@@ -159,14 +159,14 @@ def camp31_wave():
     assert all(get(u+4)==flagship for u in fleet)
     # Isolate target selection from path differences. Replay the Godot
     # seed-31 formation in the same coordinate system as player objectives.
-    for u,(i,j) in zip(fleet,[(108,84),(110,84),(108,82),(108,86),(106,84)]):
+    for u,(i,j) in zip(fleet,[(108,84),(110,84),(108,86),(108,82),(106,83)]):
         put(u+0x24,i*24,j*24,i,j)
         put(u+4,0)
         cpu.mem_write(u+0x20c,bytes([1]))
     put(stack,0x320000)
     run(0x1aaa0,0x320000,eax=arena)
     goals=[get(u+4) for u in fleet]
-    assert goals==[flagship,flagship,terran,flagship,terran],goals
+    assert goals==[flagship,flagship,flagship,terran,terran],goals
     # Exercise academy and rally decisions for each hull type.
     put(school+0x226,0)
     put(arena,ship)
@@ -825,6 +825,24 @@ draw=saved_draw
 cpu.context_restore(saved_cpu)
 print("CD defence: return orders, tower placement, cooldown and lifetime limit OK")
 
+# Player production (0x2F00D). Stop just before queueing the order.
+# A parked Explorer blocks the first two overlapping candidate positions.
+put(world+8,nav_view)
+put(ship+0x2c,50,50)
+for model in (33,40):
+    for blocked,expected in [(False,(52,44)),(True,(54,44))]:
+        cpu.mem_write(occupancy,bytes(19200))
+        if blocked:
+            for dx in (2,3): cpu.mem_write(nav_cell(dx,-7),bytes([1,1]))
+        run(0x12276,0x12d4a,eax=world,edx=ship,ebx=model,ecx=0)
+        sp=cpu.reg_read(x.UC_X86_REG_ESP)
+        assert (get(sp),get(sp+4))==expected
+    cpu.mem_write(occupancy,bytes([1])*19200)
+    run(0x12276,0x12d51,eax=world,edx=ship,ebx=model,ecx=0)
+cpu.mem_write(occupancy,bytes(19200))
+put(world+8,saved_view)
+print("CD player base: north exit, occupied exit and blocked perimeter OK")
+
 # Stub only the map occupancy query. Record the full clockwise search on failure.
 cells=[]
 def probe_cell(machine,addr,size,_):
@@ -850,6 +868,10 @@ for model,left in [(14,-2),(40,-4)]:
     expected=([(i,-6) for i in range(2,6)]+[(6,i) for i in range(-6,2)]
               +[(i,2) for i in range(6,left,-1)]+[(left,i) for i in range(2,-6,-1)]
               +[(i,-6) for i in range(left,2)])
+    ai_cells=cells.copy()
+    cells.clear()
+    run(0x12276,0x12d51,eax=world,edx=ship,ebx=model,ecx=0)
+    assert cells==ai_cells
     # Standard hull repeats two previously blocked cells at the end.
     assert [(a-50,b-50) for a,b in cells]==expected[:32]+([(-2,2),(-2,1)] if model==14 else [])
 

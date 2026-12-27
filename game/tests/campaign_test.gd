@@ -253,6 +253,7 @@ func test_nomad_wave():
 		if side.pc!=pc and pc<5:
 			wave.append(sim.units.back())
 			launches.append([tick,wave.back().kind])
+			check(sim.cell_at(wave.back().pos)==Vector2i(138,96),"CAMP31 free exit at CD north wall on tick %d"%tick)
 		for i in wave.size():
 			var u:=wave[i]
 			if first_pulses[i]==0 and u.xp>0: first_pulses[i]=tick
@@ -263,9 +264,9 @@ func test_nomad_wave():
 				for other in sim.units:
 					if other!=u and other.kind<44 and u.reserved.intersects(other.reserved): overlap=true
 		if tick==3287:
-			check(first_pulses==[725,1085,1205,1485,1605],"seed 31 first academy pulses")
-			check(promotions==[1285,1645,1765,2045,2165] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(108,82),Vector2i(108,86),Vector2i(106,84)],"seed 31 formation for CD objective replay")
+			check(first_pulses==[725,1125,1165,1885,2165],"seed 31 first academy pulses")
+			check(promotions==[1285,1685,1725,2445,2725] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(108,86),Vector2i(108,82),Vector2i(106,83)],"seed 31 formation for CD objective replay")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.level==4 and u.campaign_tag==1 and u.rally==rally and (sim.cell_at(u.pos)-rally).length()<=3),"all five trained and assembled before raid")
 		if tick==3288:
@@ -279,11 +280,13 @@ func test_nomad_wave():
 				goals.append(Vector2i((target.hull_anchor()/Sim.CELL).floor()))
 			var flagship:=Vector2i(155,37)
 			var base:=Vector2i(131,36)
-			check(goals==[flagship,flagship,base,flagship,base],"CD and Godot split the same formation between flagship and Terran base")
-			check(sim.battle.pursuit.get(wave[1])==sim.mother and sim.battle.pursuit.get(wave[3])==sim.mother,"right and lower ships pursue flagship")
-			check(sim.battle.pursuit.get(wave[2])!=null and sim.battle.pursuit[wave[2]].kind==73 and not wave[4].course.is_empty() and sim.cell_at(wave[4].course[-1])==Vector2i(133,38),"Rifleman and Point Laser head for Terran base")
-			check(wave[0].course.is_empty(),"central Spreadfire waits for a free cell at rally")
+			check(goals==[flagship,flagship,flagship,base,base],"CD and Godot split the same formation between flagship and Terran base")
+			check(sim.battle.pursuit.get(wave[1])==sim.mother and sim.battle.pursuit.get(wave[2])==sim.mother,"both Riflemen pursue flagship")
+			check(sim.battle.pursuit.get(wave[3])!=null and sim.battle.pursuit[wave[3]].kind==73,"upper Spreadfire pursues Terran base")
+			check(not wave[0].moving,"central Spreadfire waits for a free cell at rally")
 		if tick==3319:
+			check(not wave[4].course.is_empty() and sim.cell_at(wave[4].course[-1])==Vector2i(133,38),"Point Laser heads for base after completing reserved step")
+		if tick==3300:
 			check(wave[0].moving and sim.cell_at(wave[0].course[-1])==Vector2i(155,37),"central Spreadfire departs once the formation opens")
 			check(Campaign.hull(wave[0]).pos==wave[0].course[0],"sector snapshot retains the committed cell in transit")
 	check(not sim.finished and wave.size()==5 and wave.all(func(u): return sim.cell_at(u.pos).y<70),"all five leave rally and advance north")

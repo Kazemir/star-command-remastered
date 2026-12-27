@@ -4,7 +4,7 @@ const DOORS:=[Vector2i(0,-4),Vector2i(1,-4),Vector2i(2,-4),Vector2i(2,-3),
 	Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
 	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),
 	Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3),Vector2i(-1,-4)]
-# CD 0x12D62 scans clockwise from the middle of the north wall.
+# CD 0x12276 (player) and 0x12D62 (AI) scan clockwise from the middle of the north wall.
 # The carrier scan stops after 32 checks, partway along the top edge.
 static func base_doors(left:int) -> Array[Vector2i]:
 	var doors:Array[Vector2i]=[]
@@ -34,8 +34,10 @@ func droid_exit(factory:Sim.Unit) -> Vector2:
 func factory_exit(factory:Sim.Unit,size:Vector2) -> Vector2:
 	var grid:=sim.movement.pursuit_grid(size)
 	var doors:=DOORS if size.x==23 else (carrier_doors if size.x==92 else ship_doors)
-	var anchor:=Vector2i((factory.bounds.position/Sim.CELL).floor())
-	anchor.y+=roundi(factory.frame.size.y/Sim.CELL)-roundi(size.y/23)
+	# CD offsets use the lower left cell. A 144 px base starts one
+	# pixel above the first occupied row. The path grid uses top left.
+	var anchor:=Vector2i((factory.hull_anchor()/Sim.CELL).floor())
+	anchor.y-=roundi(size.y/23)-1
 	for delta in doors:
 		var c:Vector2i=anchor+delta
 		if not grid.is_in_boundsv(c) or grid.is_point_solid(c): continue
@@ -183,7 +185,7 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 			if pos==Vector2.INF: problem="Нет свободного выхода из "+Sim.Research.PANEL[58+floori(id/16.0)][11]
 		elif Sim.is_unit_order(id):
 			var sprite:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
-			pos=berth(sim.owned(70+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
+			pos=factory_exit(sim.owned(70+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
 			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
 		else:
 			problem=placement_issue(id,point,window)
