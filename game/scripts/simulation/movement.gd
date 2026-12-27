@@ -1,6 +1,8 @@
 extends "component.gd"
 
 var regions := {}
+var approach_cache:Dictionary[int,Vector2i]={}
+var approach_goal:=Vector2i(-1,-1)
 var pursuit_grids:Dictionary={}
 var nav:=AStarGrid2D.new()
 
@@ -27,6 +29,7 @@ func rebuild_paths():
 	for u in sim.units:
 		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(nav,Sim.SHIP,u.bounds)
 	regions.clear()
+	approach_cache.clear()
 	pursuit_grids.clear()
 
 # Alternate hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
@@ -133,6 +136,25 @@ func region_for(start:Vector2i) -> int:
 			regions[n]=id
 			queue.append(n)
 	return id
+
+# When a wall cuts the map in two, aim for its reachable side. Cache
+# only the last click. Different groups can be on opposite sides, and
+# the per-order landing plan must still reserve a slot for each hull.
+func reachable_edge(goal:Vector2i,region:int) -> Vector2i:
+	if approach_goal!=goal:
+		approach_goal=goal
+		approach_cache.clear()
+	if approach_cache.has(region): return approach_cache[region]
+	var best:=Vector2i(-1,-1)
+	var score:=Sim.GRID.length_squared()+1
+	for cell:Vector2i in regions:
+		if regions[cell]!=region: continue
+		var distance:=goal.distance_squared_to(cell)
+		if distance<score:
+			score=distance
+			best=cell
+	approach_cache[region]=best
+	return best
 
 # Reservations belong to one order. Standard ships land on nav cells,
 # while droids and carriers still need exact rectangles on their own grids.
@@ -273,9 +295,10 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		plan.reserve(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	var sent := 0
 	var goal := sim.cell_at(point)
-	if sim.sector_id and sim.mother in group_units and Rect2(Vector2.ZERO,Sim.WORLD).has_point(point):
+	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
+	if sim.sector_id and sim.mother in group_units:
 		goal=goal.clamp(Vector2i(0,1),Sim.GRID-Vector2i(2,1))
-	if not nav.is_in_boundsv(goal): return false
+	goal=goal.clamp(Vector2i.ZERO,Sim.GRID-Vector2i.ONE)
 	# The nearest hull takes the lead. Followers using Shift stop along
 	# the leader's approach, two cells apart, instead of passing it.
 	var line:=PackedVector2Array()
@@ -295,7 +318,10 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			var droid_click:bool=feedback and u.frame.size.x==23 and not destinations.has(u)
 			if droid_click: goal_pos=(point/Sim.CELL).floor()*Sim.CELL+u.frame.size/2
 			var path:=hull_path(u,goal_pos,plan.areas,true,members)
-			if path.is_empty(): continue
+			if path.is_empty():
+				u.stop_after_step()
+				plan.reserve(u.reserved)
+				continue
 			if feedback and not destinations.has(u): trim_at_click(path,u.frame.size,point,plan)
 			if feedback and sent==0 and destinations.is_empty() and u.frame.size.x>Sim.SHIP.x:
 				destinations=lane_slots(u,path,group_order)
@@ -311,17 +337,29 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 			continue
 		var start := sim.cell_at(u.committed_pos)
 		var region := region_for(start)
-		if not nav.is_point_solid(goal) and regions.get(goal,-1)!=region: continue
+		if region<0:
+			u.stop_after_step()
+			plan.reserve(u.reserved)
+			continue
 		var slot:=sim.cell_at(destinations[u]) if destinations.has(u) else goal
 		if convoy and line.size()>sent*2:
 			slot=sim.cell_at(line[-1-sent*2])
 		var cell:=Vector2i(-1,-1)
 		if slot!=goal or not landings.has(region):
 			cell=nearest_free(slot,plan,region,start if close_target else Vector2i(-1,-1))
-		if cell.x==-1 and sent>0 and slot==goal and region>=0:
-			if not landings.has(region): landings[region]=OverflowSlots.new()
-			cell=overflow_cell(goal,plan,region,landings[region])
-		if cell.x == -1: continue
+		if cell.x==-1:
+			var center:=goal
+			if regions.get(goal,-1)!=region:
+				center=reachable_edge(goal,region)
+			if not landings.has(region) and (center!=goal or slot!=goal):
+				cell=nearest_free(center,plan,region)
+			if cell.x==-1:
+				if not landings.has(region): landings[region]=OverflowSlots.new()
+				cell=overflow_cell(center,plan,region,landings[region])
+		if cell.x==-1:
+			u.stop_after_step()
+			plan.reserve(u.reserved)
+			continue
 		var path := grid_route(nav,start,cell,false,attack)
 		if path.is_empty(): continue
 		if feedback and sent==0 and not destinations.has(u) and not sim.exact_arrival(u,cell):
@@ -330,23 +368,21 @@ func route(group_units:Array,point:Vector2,convoy:=false,destinations:Dictionary
 		if sent==0: line=path.duplicate()
 		plan.reserve(Rect2(nav.get_point_position(cell)-u.frame.size*0.5,u.frame.size))
 		# On a mid-step order finish the safe segment before turning.
-		if not u.moving and path.size()>1 and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+		if not u.moving and u.pos.is_equal_approx(path[0]): path.remove_at(0)
 		u.course = path
 		u.convoy=convoy
 		u.waiting=0
 		u.previous_cell=Vector2.INF
 		sent += 1
 	if not feedback: return sent>0
-	if sent == 0:
-		sim.notice.emit("Нет прохода для корабля.")
-		return false
 	sim.pulse.emit(point,Color("65ffe1"))
 	return true
 
 func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true,members:Dictionary={}) -> PackedVector2Array:
 	var grid:=pursuit_grid(u.frame.size)
 	var start:=Vector2i(((u.committed_pos-grid.offset)/Sim.CELL).round())
-	var target:=Vector2i(((goal-grid.offset)/Sim.CELL).round())
+	var target:=grid_cell(grid,goal)
+	if partial: target=target.clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
 	var marked:Array[Vector2i]=[]
 	# A group member can vacate its starting cell on the very first tick.
 	# Its destination stays reserved in taken. step_blocker checks each landing.

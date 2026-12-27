@@ -384,7 +384,8 @@ func test_paths():
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
 	sim.commands.destroy(sim.commands.point_unit(Mission.PASS,1))
 	check(not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
-	check(not sim.commands.order(Vector2(97.5,23.5)*Mission.CELL),"packed solinite blocks the next corridor")
+	var beyond_pack:=Vector2(97.5,23.5)*Mission.CELL
+	check(sim.commands.order(beyond_pack) and not sim.mother.course.is_empty() and sim.mother.course[-1].x<90*Mission.CELL,"flagship approaches the blocked solinite corridor")
 	sim.terrain_solid.clear()
 	sim.units.clear()
 	sim.resources.clear()
@@ -397,6 +398,36 @@ func test_paths():
 	check(not sim.nav.get_id_path(origin,Vector2i(28,14)).is_empty(),"48-pixel gap admits hull")
 	var corner:=sim.nav.get_id_path(Vector2i(22,13),Vector2i(23,14))
 	check(corner.size()==2,"CD diagonal checks only the landing footprint")
+
+func test_blocked_orders():
+	var sim:=Mission.new()
+	sim.fog_enabled=false
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	for y in Mission.GRID.y: sim.terrain_solid[Vector2i(40,y)]=true
+	var scout:=sim.spawn(33,0,sim.nav.get_point_position(Vector2i(25,30)),"")
+	var enemy:=sim.spawn(53,1,sim.nav.get_point_position(Vector2i(60,30)),"")
+	sim.movement.rebuild_paths()
+	sim.commands.select_unit(scout)
+	var notices:=[]
+	sim.notice.connect(func(message): notices.append(message))
+	var beyond:=sim.nav.get_point_position(Vector2i(60,40))
+	check(sim.commands.order(beyond),"accept order to separate region")
+	for tick in 240: sim.step_units()
+	check(sim.cell_at(scout.pos)==Vector2i(38,40) and scout.course.is_empty(),"46px hull stops against wall")
+	check(sim.commands.order(enemy.pos) and sim.battle.pursuit.get(scout)==enemy,"attack behind wall keeps focus")
+	for tick in 240: sim.step_units()
+	check(sim.cell_at(scout.pos)==Vector2i(38,30),"approach unreachable attack from near side")
+	check(notices.is_empty(),"blocked orders do not report a path error")
+	sim.terrain_solid.clear()
+	sim.movement.rebuild_paths()
+	# CD stops when any part of the footprint covers the clicked tile.
+	var tile_center:=(beyond/Mission.CELL).floor()*Mission.CELL+Vector2(12,12)
+	check(sim.commands.order(beyond),"repeat order after opening the wall")
+	for tick in 360: sim.step_units()
+	check(scout.course.is_empty() and scout.bounds.has_point(tile_center),"reissuing after wall removal reaches the clicked tile")
+	var edge:=Vector2(1,1)
+	check(sim.commands.order(edge) and not scout.course.is_empty() and sim.cell_at(scout.course[-1])==Vector2i(0,1),"edge click uses closest valid hull anchor")
 
 func test_basic_passing():
 	for vertical in [false,true]:
@@ -660,6 +691,21 @@ func test_mixed_lane():
 				var u:=sim.units[k]
 				var expected:Vector2=starts[u]+Vector2.RIGHT*(x-27)*24
 				check(u.course.is_empty() and u.pos==expected,"CD lane shift=%s click=%d ship=%d got %s"%[shift,x,u.kind,u.pos])
+
+	# CD 0x2E4BD accepts both a click beyond a sealed wall and on it.
+	for y in [23,24]: sim.terrain_solid[Vector2i(32,y)]=true
+	sim.movement.rebuild_paths()
+	for shift in [false,true]:
+		for u in sim.units:
+			u.pos=starts[u]
+			u.stop_after_step()
+		for x in [40,32]:
+			check(sim.commands.order(Vector2(x,24)*24+Vector2(12,12),shift),"accept blocked lane click")
+			for tick in 300: sim.step_units()
+			for u in sim.units:
+				check(u.pos==starts[u]+Vector2.RIGHT*96 and u.course.is_empty(),
+					"CD sealed lane shift=%s click=%d ship=%d got %s"%[shift,x,u.kind,u.pos])
+	for y in [23,24]: sim.terrain_solid.erase(Vector2i(32,y))
 
 	# A wall with open ends must not send the followers around its outside.
 	for x in range(36,62):
@@ -1261,6 +1307,7 @@ func test_defenders():
 	var scout:=sim.explorers[0]
 	var laser:=sim.find_type(16)
 	var evaser:=sim.find_type(32)
+	sim.explored.fill(1) # A click through fog is a movement order.
 	check(not battle.can_target(scout,evaser) and not sim.commands.order(evaser.pos),"Evaser rejects scout focus")
 	scout.pos=laser.pos+Vector2(180,0)
 	laser.readiness=10
@@ -2298,6 +2345,7 @@ func _initialize():
 	test_special_abilities()
 	test_radio()
 	test_paths()
+	test_blocked_orders()
 	test_building_approach(false)
 	test_building_approach(true)
 	test_obstructed_approach()
@@ -2326,7 +2374,8 @@ func _initialize():
 	check(m.commands.point_unit(m.academy.pos+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
 	m.tick(1.0/60)
 	check(m.explorers.back().xp==0,"wait for first wave")
-	check(not m.commands.order(Mission.FINISH),"asteroid belt blocks direct path")
+	check(m.commands.order(Mission.FINISH) and not m.mother.course.is_empty() and m.mother.course[-1].distance_to(Mission.FINISH)<m.mother.pos.distance_to(Mission.FINISH),"flagship approaches the asteroid belt")
+	m.commands.halt()
 	check(not m.commands.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
 	m.commands.select_box(Rect2(560,300,190,220),false)
 	check(m.selected.size()==4,"box selection")

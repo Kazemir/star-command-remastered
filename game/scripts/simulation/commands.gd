@@ -193,13 +193,10 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 		if not shift and sim.battle.in_range(u,enemy):
 			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
 		else: approach.append(u)
-	if not approach.is_empty() and not sim.movement.attack_route(approach,enemy,shift,destinations):
-		# A wall can prevent closing without preventing a shot.
-		if not group_units.any(func(u): return sim.battle.in_range(u,enemy)):
-			sim.notice.emit("Нет прохода для корабля.")
-			return false
-		for u in approach:
-			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+	# Preserve the target even when the closest reachable point is the
+	# current cell. A shot may cross the wall or the target may move.
+	if not approach.is_empty():
+		sim.movement.attack_route(approach,enemy,shift,destinations)
 	for u in group_units:
 		sim.battle.focus(u,enemy,shift)
 		# Explicit formation slots must survive a change of weapon focus.

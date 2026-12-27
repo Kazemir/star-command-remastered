@@ -2324,7 +2324,7 @@ for kind,blocks,redirect,expected in [
 print("CD wall, occupied Academy perimeter, mid-step redirection and post-destruction scans OK")
 
 # Controlled CD movement with explicit waypoints in a two-cell lane.
-def mixed_lane(command=None,open_exit=False):
+def mixed_lane(command=None,open_exit=False,wall=False):
     global cpu,draw
     cpu=fresh_cpu()
     draw=1
@@ -2342,6 +2342,8 @@ def mixed_lane(command=None,open_exit=False):
         grid=bytearray(19200)
         for i in range(10,36):
             for j in (22,25): grid[i*120+j]=1
+    if wall:
+        for j in (23,24): grid[32*120+j]=1
     hulls=[(40,2,24,4,2),(42,3,23,1,1),(37,0,21,2,2)]
     for k,(u,(kind,cls,i,w,h)) in enumerate(zip(fleet,hulls)):
         for a in range(i,i+w):
@@ -2371,7 +2373,7 @@ def mixed_lane(command=None,open_exit=False):
             machine.reg_write(x.UC_X86_REG_EIP,get(sp))
             machine.reg_write(x.UC_X86_REG_ESP,sp+4)
         cpu.hook_add(UC_HOOK_CODE,allocate,begin=0x3c178,end=0x3c178)
-        for click in (32,40):
+        for click in ((40,32) if wall else (32,40)):
             put(queue,0)
             put(queue+0x10,0)
             put(0x99300,135+(click-24)*24+12,25+(24-18)*24+12)
@@ -2392,6 +2394,8 @@ def mixed_lane(command=None,open_exit=False):
                             assert (i,j) not in held and cpu.mem_read(occupancy+i*120+j,1)[0]
                             held.add((i,j))
             expected=[(click-dx,24) for dx in (3,4,6)]
+            if wall:
+                expected=[(28,24),(27,24),(25,24)]
             if open_exit and click==40:
                 expected=[(37,24),(39,25),(35,24)]
             for u,(i,j) in zip(fleet,expected):
@@ -2411,4 +2415,5 @@ print("CD mixed lane: carrier, droid and ROC4 lockstep for five cells OK")
 for command in (0,9):
     mixed_lane(command)
     mixed_lane(command,open_exit=True)
+    mixed_lane(command,wall=True)
 print("CD mixed lane: normal and Shift clicks stop at the leading hull edge twice OK")
