@@ -226,26 +226,32 @@ func advance_to_academy(sim:Sim,u:Sim.Unit):
 		u.academy_target=null
 		u.refresh_order=true
 		return
-	if u.moving or sim.battle.pursuit.has(u): return
+	if sim.battle.pursuit.has(u): return
 	var base:=Vector2i((school.hull_anchor()/Sim.CELL).floor())
 	var delta:=(u.academy_goal-base).abs()
+	if u.moving and maxi(delta.x,delta.y)<2: return
 	if sim.rng.randi()%30==0 and maxi(delta.x,delta.y)>=2:
 		u.academy_goal=base
-		u.academy_delay=1
-		u.waiting=0
-		u.course.clear()
+		# 0xAE72 updates the goal even in transit. 0xB07A defers
+		# planning until the reserved step has finished.
+		u.academy_delay=2 if u.moving else 1
+		u.stop_after_step()
+		u.waiting=0 if u.moving else 1
 		return
-	if u.academy_goal.x<0 or not u.course.is_empty(): return
+	if u.academy_goal.x<0: return
+	var anchor:=sim.cell_at(u.committed_pos)
+	if Rect2i(anchor+Vector2i.UP,Vector2i(2,2)).has_point(u.academy_goal):
+		u.academy_goal=anchor
+		u.stop_after_step()
+		return
+	if not u.course.is_empty(): return
 	if u.academy_delay>0:
 		u.academy_delay-=1
 		if u.academy_delay==0: sim.movement.academy_path(u)
 		return
-	# 0x1381C accepts any of the four tiles under the hull.
-	var anchor:=sim.cell_at(u.pos)
-	if Rect2i(anchor+Vector2i.UP,Vector2i(2,2)).has_point(u.academy_goal): return
 	u.waiting+=1
 	if u.waiting in [15,80]:
-		u.academy_goal=sim.movement.perimeter_goal(base,sim.rng.randi()%Sim.Movement.PERIMETER.size())
+		u.academy_goal=sim.movement.perimeter_goal(base,sim.rng.randi()%Sim.Movement.PERIMETER.size(),[u])
 		u.academy_delay=maxi(1,sim.rng.randi()%maxi(1,u.stats[7]))
 	elif u.waiting>=100:
 		u.academy_target=null

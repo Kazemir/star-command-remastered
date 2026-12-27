@@ -146,6 +146,11 @@ def camp31_wave(isolated=False,rifleman=None):
         steps={t:(x,y) for t,x,y in (map(int,line.split()) for line in trace[1:])}
         cell=steps[495]
         pixel=[24*c for c in cell]
+    else:
+        trace=(ROOT/'game/tests/camp31_academy.txt').read_text().splitlines()
+        events={(t,n):((x,y),xp) for t,n,x,y,xp in (map(int,row.split()) for row in trace)}
+        states={}
+        pixels={}
     last_tick=1005 if isolated else 3289
     if rifleman:
         refresh,exit_x,*path=rifleman
@@ -183,6 +188,13 @@ def camp31_wave(isolated=False,rifleman=None):
         if rifleman and tick>=693:
             rifle_cell=rifle_steps.get(tick,rifle_cell)
             check_nomad_position(fleet[1],rifle_cell,rifle_pixel,tick)
+        if not isolated and not rifleman and tick<=1587:
+            for n,u in enumerate(fleet):
+                if (tick,n) in events: states[n]=events[tick,n]
+                cell,xp=states[n]
+                if n not in pixels: pixels[n]=[24*c for c in cell]
+                check_nomad_position(u,cell,pixels[n],tick)
+                assert 5*get(u+0x18c)+get(u+0x188)==xp,(tick,n,xp)
         if 1565<=tick<1800:
             assert get(ship+0x18c)==3 and get(ship+4)==school
             assert cpu.mem_read(ship+0x20c,1)==bytes([0])

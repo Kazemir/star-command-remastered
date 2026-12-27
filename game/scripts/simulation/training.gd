@@ -45,7 +45,7 @@ func train():
 		for school in sim.units:
 			if school.owner<2 or school.kind not in sim.research or not school.alive: continue
 			for u in sim.units:
-				if u.owner!=school.owner or u.campaign_tag<=0 or not u.course.is_empty(): continue
+				if u.owner!=school.owner or u.campaign_tag<=0 or u.moving: continue
 				if u.can_study(school.kind) and school.bounds.grow(Sim.CELL+4).has_point(u.pos):
 					# CD 0x11FB9 promotes without forcing a new group order.
 					var level_up:=u.gain_credit(true)

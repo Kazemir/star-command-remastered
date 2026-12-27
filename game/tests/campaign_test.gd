@@ -346,6 +346,49 @@ func test_nomad_formation():
 	check(goals==[flagship,flagship,flagship,base,base],"CD and Godot split the same formation between flagship and Terran base")
 
 # Full 20 Hz simulation from the east gate. No forced charge or skipped waits.
+# CD events record tick, launch index, reserved cell x/y and total credits.
+func test_nomad_academy():
+	var events:Array[PackedInt32Array]=[]
+	for line in FileAccess.get_file_as_string("res://tests/camp31_academy.txt").split("\n",false):
+		events.append(PackedInt32Array(Array(line.split(" ")).map(func(value): return int(value))))
+	var cursor:=0
+	var cells:Dictionary[int,Vector2i]={}
+	var pixels:Dictionary[int,Vector2]={}
+	var credits:Dictionary[int,int]={}
+	var sim:=Sim.new(31,Vector2i(155,37),31)
+	var buildings:={}
+	for other in sim.units:
+		if other.owner==2 and other.kind>=58: buildings[other.kind]=other
+	var wave:Array[Sim.Unit]=[]
+	var side:Dictionary=sim.enemy_ai.sides[2]
+	var orders:Array=sim.data.enemy_plans[0].orders
+	for tick in range(1,1588):
+		sim.time=tick*Sim.STEP_DT
+		for u in wave:
+			if tick%300==0 or u.refresh_order: sim.enemy_ai.direct(sim,u,buildings)
+			sim.rng.seed=24 if tick%300==0 else 6580
+			if u.academy_target: sim.enemy_ai.advance_to_academy(sim,u)
+		if tick in [495,693,891,1089,1287]:
+			side.charge=15
+			sim.enemy_ai.execute(sim,2,buildings,side,orders[side.pc])
+			wave.append(sim.units.back())
+		for u in wave: sim.movement.move_ship(u)
+		if tick%40==5: sim.training.train()
+		while cursor<events.size() and events[cursor][0]==tick:
+			var row:PackedInt32Array=events[cursor]
+			var anchor:=Vector2i(row[2],row[3])
+			cells[row[1]]=anchor
+			credits[row[1]]=row[4]
+			if not pixels.has(row[1]): pixels[row[1]]=Vector2(anchor)*Sim.CELL
+			cursor+=1
+		for i in wave.size():
+			var u:=wave[i]
+			pixels[i]+=(Vector2(cells[i])*Sim.CELL-pixels[i]).sign()
+			if sim.cell_at(u.committed_pos)!=cells[i] or u.pos!=pixels[i]+sim.nav.offset or (u.level-1)*5+u.xp!=credits[i]:
+				check(false,"CAMP31 academy ship %d tick %d expected %s at %s XP %d, got %s at %s XP %d"%[i,tick,cells[i],pixels[i],credits[i],sim.cell_at(u.committed_pos),u.pos-sim.nav.offset,(u.level-1)*5+u.xp])
+				return
+	check(cursor==events.size() and wave.size()==5,"five ships match CD positions and academy pulses through tick 1587")
+
 func test_nomad_wave():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
 	sim.rng.seed=31
@@ -381,9 +424,9 @@ func test_nomad_wave():
 		if tick==720:
 			check(sim.cell_at(wave[1].committed_pos)==Vector2i(136,96),"seed 31 central exit free from tick 720")
 		if tick==3287:
-			check(first_pulses==[765,925,1125,2325,1645],"seed 31 first academy pulses")
-			check(promotions==[1365,2885,2085,0,0] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(126,102),Vector2i(110,84),Vector2i(129,101),Vector2i(122,97)],"seed 31 positions before the raid")
+			check(first_pulses==[765,965,1165,1365,1565],"seed 31 first academy pulses")
+			check(promotions==[1605,2285,2365,3085,0] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(129,102),Vector2i(110,84),Vector2i(129,100),Vector2i(125,100)],"seed 31 positions before the raid")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.campaign_tag==1 and u.rally==rally),"all five share the rally order")
 		if tick==3288:
@@ -640,6 +683,7 @@ func _init():
 	test_isolated_spreadfire()
 	test_nomad_exit()
 	test_nomad_formation()
+	test_nomad_academy()
 	test_nomad_wave()
 	test_campaign_losses()
 	test_solinite()

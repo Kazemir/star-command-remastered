@@ -68,7 +68,7 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 
 # CD 0x210FC walks diagonally until one axis matches, then straight.
 # Use the hull grid's obstacle search only if the direct route fails.
-static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false,via_bends:=false) -> PackedVector2Array:
+static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false,via_bends:=false,align_finish:=false) -> PackedVector2Array:
 	var path:=PackedVector2Array()
 	var cell:=start
 	while grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
@@ -76,7 +76,7 @@ static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=fa
 		if cell==goal: return path
 		cell+=(goal-cell).sign()
 	if not via_bends: return grid.get_point_path(start,goal,partial)
-	return attack_path(grid,grid.get_id_path(start,goal,partial))
+	return attack_path(grid,grid.get_id_path(start,goal,partial),align_finish)
 
 static func line_clear(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> bool:
 	while cell!=goal:
@@ -86,7 +86,7 @@ static func line_clear(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> bool:
 
 # CD 0x20622 supplies bends, not every tile. Walk diagonally toward the
 # farthest visible point on the A* route, checking the same footprint grid.
-static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2Array:
+static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i],align_finish:=false) -> PackedVector2Array:
 	var result:=PackedVector2Array()
 	if cells.is_empty(): return result
 	result.append(grid.get_point_position(cells[0]))
@@ -95,6 +95,18 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2
 		var j:=cells.size()-1
 		while j>i+1 and not line_clear(grid,cells[i],cells[j]): j-=1
 		var cell:=cells[i]
+		# On the final approach keep a straight run to the school axis
+		# when that removes a diagonal turn around the last obstacle.
+		if align_finish and j==cells.size()-1 and result.size()>=2:
+			var heading:=Vector2i((result[-1]-result[-2]).sign())
+			var remaining:=cells[j]-cell
+			var distance:=heading.x*remaining.x+heading.y*remaining.y
+			if heading.length_squared()==1 and distance>0 and distance<maxi(abs(remaining.x),abs(remaining.y)):
+				var corner:=cell+heading*distance
+				if line_clear(grid,cell,corner) and line_clear(grid,corner,cells[j]):
+					while cell!=corner:
+						cell+=heading
+						result.append(grid.get_point_position(cell))
 		while cell!=cells[j]:
 			cell+=(cells[j]-cell).sign()
 			result.append(grid.get_point_position(cell))
@@ -588,6 +600,9 @@ func sidestep(u:Sim.Unit) -> bool:
 		if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
 		var point:=grid.get_point_position(next)
 		if point==u.previous_cell or step_blocker(u,point): continue
+		if u.academy_target and u.course.size()>1 and (u.course[1]-point).abs().x<=Sim.CELL and (u.course[1]-point).abs().y<=Sim.CELL:
+			u.course[0]=point
+			return true
 		if u.owner==0 and sim.battle and sim.battle.pursuit.has(u) and not u.close_attack:
 			# Retain a bend during a sidestep. On straight segments
 			# rejoin the old line at the next reachable point.
@@ -615,12 +630,12 @@ const PERIMETER:=[Vector2i(-1,0),Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3)
 	Vector2i(2,-2),Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
 	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1)]
 
-func perimeter_goal(base:Vector2i,first:int) -> Vector2i:
+func perimeter_goal(base:Vector2i,first:int,ignore:Array=[]) -> Vector2i:
 	var goal:=base
 	# Both 0x174FE and 0xB79B test a single tile, not the whole hull.
 	for i in PERIMETER.size():
 		goal=base+PERIMETER[(first+i)%PERIMETER.size()]
-		if nav.is_in_boundsv(goal) and not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23)): break
+		if nav.is_in_boundsv(goal) and not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23),ignore): break
 	return goal
 
 func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
@@ -661,12 +676,14 @@ func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool):
 				nav.set_point_solid(cell,false)
 				changed.append(cell)
 	var direct:=line_clear(nav,start,goal)
-	var path:=grid_route(nav,start,goal,training,true) if direct or allow_bends else PackedVector2Array()
+	var path:=grid_route(nav,start,goal,training,true,training) if direct or allow_bends else PackedVector2Array()
 	for cell in changed: nav.set_point_solid(cell,true)
 	# The exemption is for planning only. Never enter a blocked cell.
 	for i in path.size():
 		if nav.is_point_solid(sim.cell_at(path[i])):
 			path.resize(i)
+			if training and i>0:
+				path.append_array(approach_bend(nav,sim.cell_at(path[i-1]),goal,true,u.previous_cell if i==1 else path[i-2]))
 			break
 	if path.size()<2: return
 	if not u.moving: path.remove_at(0)
@@ -703,7 +720,7 @@ func departure_path(u:Sim.Unit):
 static func grid_cell(grid:AStarGrid2D,point:Vector2) -> Vector2i:
 	return Vector2i(((point-grid.offset)/Sim.CELL).round())
 
-static func approach_bend(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> PackedVector2Array:
+static func approach_bend(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i,partial:=false,avoid:=Vector2.INF) -> PackedVector2Array:
 	var path:=PackedVector2Array()
 	while cell!=goal:
 		var dir:=DIRECTIONS.find((goal-cell).sign())
@@ -712,10 +729,11 @@ static func approach_bend(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> Packe
 			var next:=cell+Vector2i(DIRECTIONS[posmod(dir+turn,8)])
 			if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
 			if next.distance_squared_to(goal)>=cell.distance_squared_to(goal): continue
+			if grid.get_point_position(next)==avoid: continue
 			cell=next
 			path.append(grid.get_point_position(cell))
 			break
-		if cell==previous: return PackedVector2Array()
+		if cell==previous: return path if partial else PackedVector2Array()
 	return path
 
 func move_ship(u:Sim.Unit,slot:=-1):
@@ -736,7 +754,9 @@ func move_ship(u:Sim.Unit,slot:=-1):
 func advance_ship(u:Sim.Unit):
 	if not u.moving:
 		var other:=step_blocker(u,u.course[0])
-		if other and (u.convoy or not sidestep(u)):
+		# CD 0xBEF9 also rejects an immediate return to the last cell.
+		var reversing:=u.academy_target!=null and u.course[0]==u.previous_cell
+		if (other or reversing) and (u.convoy or not sidestep(u)):
 			# 0xB6B1..0xB781 counts consecutive failed steps.
 			u.waiting+=1
 			if u.waiting>=100:
@@ -748,7 +768,7 @@ func advance_ship(u:Sim.Unit):
 			elif u.waiting in [15,80]:
 				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
 					pursue(u,sim.battle.pursuit[u].pos)
-				else: detour(u,other)
+				elif other: detour(u,other)
 			return
 		u.previous_cell=u.pos
 		u.moving=true
