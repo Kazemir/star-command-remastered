@@ -2851,6 +2851,14 @@ def launch_test_rounds(kind):
     global draw
     spread,rifle,base,scout=setup_nomad_raid(False)
     gun,victim,other=(base,rifle,spread) if kind==53 else (rifle,scout,base)
+    if kind==1:
+        put(victim+0xc,2)
+        put(victim+0x4c,10)
+        put(other+0x4c,10)
+    if kind==38: put(victim+0x70,1)
+    put(gun+0x14,kind)
+    put(gun+0x17c,rows[kind*7][6],rows[kind*7][4],rows[kind*7][5])
+    put(gun+0x1e4,rows[kind*7][11])
     shots=capture_raid_rounds()
     for addr in (0x82cc,0x1f3df,0x411c0):
         cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
@@ -2864,7 +2872,7 @@ def launch_test_rounds(kind):
     put(gun+0x1a4,*rows[kind*7][12:28])
     model=rows[kind*7][11]
     put(world+0x58907+model*64,*missile_rows[model])
-    draw=50 if kind==15 else 0
+    draw=rows[kind*7][4]//2
     run(0x120c8,0xceed,esi=gun,edi=world)
     # Link the captured rounds for the CD death pass.
     assert len(shots)==(2 if kind==53 else 1)
@@ -2914,7 +2922,56 @@ for k in (15,53):
     for dies in (True,False):after_death(k,dies)
 print("CD Rifleman and Missile Base: flight, impact and credit after death OK")
 
-def laser_after_launch(death_tick):
+def change_side(u,owner):
+    controller=0x2e0000
+    put(controller+0xc,owner)
+    put(impact+4,controller)
+    put(u+0x70,0)
+    run(0x16289,0x163bf,edi=world,ebp=impact,esi=u)
+    assert get(u+0xc)==owner and get(u+0x70)==get(u+0x74)
+
+def after_capture(kind,capture_gun):
+    gun,victim,other,shots=launch_test_rounds(kind)
+    owner=get(gun+0xc)
+    hits=[]
+    for tick in range(1,60):
+        if tick==2 and kind in (53,1): put(victim+0x28,1224)
+        if tick==4:
+            actor=gun if capture_gun else victim
+            change_side(actor,2-get(actor+0xc))
+            for a in shots:
+                assert get(a+4)==gun and get(a+0x80)==owner
+                assert get(a)==(victim if capture_gun and kind!=38 else 0)
+        if tick==6 and kind in (53,1):
+            put(victim+0x28,1248 if capture_gun else 1320)
+            if not capture_gun: put(other+0x24,1200,1224)
+        for a in shots:
+            if get(a+0x78): continue
+            put(stack,0x320000)
+            run(0x1e8bd if get(a+0x20) else 0x1eac4,0x320000,eax=world,edx=a)
+            if get(a+0x78):
+                run(0x15982,0x16833,edi=world,ebp=a)
+                hits.append((tick,get(a+0x28)-12,get(a+0x2c)+12))
+        if len(hits)==len(shots): break
+    if kind==53:
+        assert hits==[(19,1191,1243 if capture_gun else 1219)]*2
+        expected=(0,28,30) if capture_gun else (0,30,28)
+    elif kind==1:
+        assert hits==[(29,1196,1248 if capture_gun else 1224)]
+        expected=(1,13,10) if capture_gun else (1,10,13)
+    else:
+        assert hits==[(17,1200,1200)]
+        expected=(1,29 if kind==15 else 30,50)
+    assert (get(gun+0x188),get(victim+0x4c),get(other+0x4c))==expected
+    if kind==38:
+        # The shot that depletes Control uses the gun's current owner.
+        assert (get(victim+0xc),get(victim+0x70))==((0,25) if capture_gun else (2,24))
+
+for kind in (53,15,38,1):
+    for capture_gun in (True,False): after_capture(kind,capture_gun)
+print("CD capture: guidance, shield repair, damage, XP and Control OK")
+
+def laser_after_launch(death_tick,capture=False):
     base,_,laser,shots=launch_test_rounds(53)
     row=rows[16*7]
     put(laser+0x14,16)
@@ -2926,6 +2983,13 @@ def laser_after_launch(death_tick):
     for addr in (0xe84f,0xe945):
         cpu.hook_add(UC_HOOK_CODE,skip_beam,begin=addr,end=addr)
     for tick in range(1,6):
+        if capture and tick==3:
+            change_side(base,2)
+            # Owner 0 ignores its old rounds, owner 2 still intercepts them.
+            put(laser+0xc,0)
+            run(0xe6e8,0xceed,esi=laser,edi=world)
+            assert get(shots[0]+0x70)==6
+            put(laser+0xc,2)
         if tick==death_tick: destroy_launcher_or_target(base)
         run(0xe6e8,0xceed,esi=laser,edi=world)
         pulses=tick if death_tick is None else min(tick,death_tick-1)
@@ -2939,8 +3003,22 @@ def laser_after_launch(death_tick):
                 put(stack,0x320000)
                 run(0x1e8bd,0x320000,eax=world,edx=a)
 
+    if capture:
+        # Force a new volley from the same base against its former side.
+        put(base,laser,laser)
+        put(base+0x7c,10)
+        put(laser+0xc,0)
+        put(laser+0x24,1104,1200)
+        put(laser+0x7c,10)
+        run(0x120c8,0xceed,esi=base,edi=world)
+        assert len(shots)==4 and get(shots[2]+0x80)==2
+        put(get(world+0x10),shots[2])
+        run(0xe6e8,0xceed,esi=laser,edi=world)
+        assert get(shots[2]+0x70)==8
+
 for death_tick in (None,1,3): laser_after_launch(death_tick)
-print("CD Point Laser: intact base, destruction before or during interception OK")
+laser_after_launch(None,capture=True)
+print("CD Point Laser: intact, captured and destroyed launchers OK")
 
 
 def round_loss(kind,record,loss):

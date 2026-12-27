@@ -290,9 +290,66 @@ func test_after_death():
 			check(timing and rounds.all(func(s): return s.pos==point),label+" flight")
 			check(actual==expected,label+" shield, maximum and XP %s"%[actual])
 
+func capture_unit(sim:Duel.Sim,u:Duel.Sim.Unit):
+	sim.resolve_effect(u,PackedInt32Array([0,0,0,0,0,0,100,0]),2 if u.owner==0 else 0)
+
+func test_after_capture():
+	for kind in [53,15,38,1]:
+		for capture_gun in [true,false]:
+			var sim:=Duel.Sim.new(31)
+			sim.units.clear()
+			sim.terrain_solid.clear()
+			var battle:=FlightProbe.new(sim)
+			sim.battle=battle
+			var gun:=sim.spawn(kind,0 if kind==53 else 2,Vector2(960,1200),"")
+			var victim:=sim.spawn(15 if kind==53 else 33,2 if kind in [53,1] else 0,Vector2(1200,1200),"")
+			var other:=sim.spawn(14 if kind==53 else 53,2 if kind==53 else 0,Vector2(1200,960),"")
+			gun.readiness=10
+			gun.stats[10]=280 # Match direct CD dispatch at 240 pixels.
+			battle.targets[gun]=victim
+			battle.pursuit[gun]=victim
+			if kind==53:
+				battle.launch(gun,victim)
+			elif kind==1:
+				gun.head_dir=4
+				victim.hp[0]=10
+				other.hp[0]=10
+				battle.auto_repair(gun)
+			else:
+				if kind==38: victim.hp[3]=1
+				sim.rng.seed=4037 if kind==38 else 6677 # Centre aim
+				battle.fire_driver(gun,victim)
+			var rounds:=battle.shots+battle.repairs
+			var arrival:=19 if kind==53 else (29 if kind==1 else 17)
+			var point:=Vector2(1200,1200)
+			var expected:=[1,29 if kind==15 else 30,50]
+			if kind==53:
+				point=Vector2(1191,1243 if capture_gun else 1219)
+				expected=[0,28,30] if capture_gun else [0,30,28]
+			elif kind==1:
+				point=Vector2(1196,1248 if capture_gun else 1224)
+				expected=[1,13,10] if capture_gun else [1,10,13]
+			var label:="weapon %d after %s capture"%[kind,"launcher" if capture_gun else "target"]
+			for tick in range(1,arrival+1):
+				if tick==2 and kind in [53,1]: victim.pos.y=1224
+				if tick==4:
+					capture_unit(sim,gun if capture_gun else victim)
+					check(not battle.targets.has(gun) and not battle.pursuit.has(gun),label+" drops orders")
+				if tick==6 and kind in [53,1]:
+					victim.pos.y=1248 if capture_gun else 1320
+					if not capture_gun: other.pos=Vector2(1200,1224)
+				if tick==arrival:
+					sim.rng.seed=334 if kind==53 else minimum_roll_seed(Array(gun.stats.slice(12,28)))
+				battle.fly()
+			var actual:=[gun.xp,victim.hp[0],other.hp[0]]
+			check(rounds.size()==(2 if kind==53 else 1) and rounds.all(func(s): return s.ticks==arrival and s.pos==point and s.source==gun) and battle.shots.is_empty() and battle.repairs.is_empty(),label+" flight")
+			check(actual==expected,label+" XP and shields %s"%[actual])
+			if kind==38:
+				check([victim.owner,victim.hp[3]]==([0,25] if capture_gun else [2,24]),label+" Control follows current owner")
+
 # CD 0xE796 skips rounds without a launcher even halfway through a burst.
 func test_laser_after_launch():
-	for death_tick in [0,1,3]: # 0 keeps the launcher alive
+	for death_tick in [0,1,3,-1]: # -1 captures the launcher after two pulses
 		var sim:=Duel.Sim.new(31)
 		sim.units.clear()
 		sim.terrain_solid.clear()
@@ -306,15 +363,29 @@ func test_laser_after_launch():
 		battle.launch(base,victim)
 		var rounds:=battle.shots.duplicate()
 		for tick in range(1,6):
+			if death_tick==-1 and tick==3:
+				capture_unit(sim,base)
+				var defender:=sim.spawn(16,0,laser.pos,"")
+				defender.readiness=10
+				battle.intercept(defender)
+				check(rounds[0].durability==6,"former owner ignores its own salvo")
 			if tick==death_tick:
 				sim.resolve_effect(base,PackedInt32Array([100,0,0,0,0,0,0,0]),2)
 			battle.intercept(laser)
 			battle.fly()
-			var pulses:=tick if death_tick==0 else mini(tick,death_tick-1)
+			var pulses:=tick if death_tick<=0 else mini(tick,death_tick-1)
 			var intercepted:=pulses==5
 			var actual:=[rounds[0].durability,rounds[1].durability,battle.shots.size(),laser.readiness,laser.xp]
 			var expected:=[10-2*pulses,10,2-int(intercepted),-30 if intercepted else 10,int(intercepted)]
 			check(actual==expected,"Point Laser base loss %d tick %d %s"%[death_tick,tick,actual])
+
+		if death_tick==-1:
+			var defender:=sim.spawn(16,0,Vector2(1104,1200),"")
+			defender.readiness=10
+			base.readiness=10
+			battle.launch(base,defender)
+			battle.intercept(defender)
+			check(rounds[1].durability==10 and battle.shots[1].durability==8,"former owner intercepts only the new volley")
 
 # Reproduce the zero remainders used in the CD damage probe.
 func minimum_roll_seed(stats:Array) -> int:
@@ -437,6 +508,7 @@ func test_long_flight():
 	check(s.ticks==188 and s.pos==Vector2(9,2) and battle.shots.is_empty(),"CD model 21 long flight")
 
 func _initialize():
+	test_after_capture()
 	test_long_flight()
 	test_projectile_loss()
 	test_laser_after_launch()

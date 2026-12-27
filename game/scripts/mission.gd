@@ -541,6 +541,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.apply_effect(effect,owner)
 	if victim.alive and victim.owner==previous: return
 	battle.forget(victim)
+	battle.remove_target(victim)
 	if victim.campaign_tag>0: victim.campaign_tag=-1
 	victim.retreat_issued=false
 	victim.home_pending=false
@@ -561,7 +562,6 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 			campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
 		battle.destruction.spawn(victim.kind,victim.owner,victim.bounds)
 		battle.loss_feedback(victim)
-		battle.remove_target(victim)
 		units.erase(victim)
 		if victim.kind==PACK:
 			mining.scatter(victim.pos)

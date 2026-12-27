@@ -29,7 +29,12 @@ const SMALL_LOSS_SOUND:=61 # fx-114
 const LARGE_LOSS_SOUND:=62 # fx-116
 
 class Shot extends Sim.Guided:
-	var source:Sim.Unit
+	# CD +0x80 is fixed at launch for interception. Impact uses +4.
+	var launch_owner:=-1
+	var source:Sim.Unit:
+		set(value):
+			source=value
+			if value: launch_owner=value.owner
 	var target:Sim.Unit
 	var endpoint:Vector2
 	var flight_pos:Vector2
@@ -225,11 +230,13 @@ func forget(u:Sim.Unit):
 # CD 0x1575D clears both references before the next weapon pass.
 # A stale target would bypass the one-in-ten search gate at 0xCE86.
 func remove_target(v:Sim.Unit):
-	# CD 0x15800..0x15812 clears references without ending the flight.
+	# Death (0x15800) clears both links. Capture (0x16354) only clears tracking.
 	for pool in [shots,repairs]:
 		for s:Shot in pool:
 			if s.target==v: s.target=null
-			if s.source==v: s.source=null
+			if not v.alive and s.source==v: s.source=null
+	for f in fighters:
+		if f.target==v: f.target=null
 	for u in targets.keys():
 		if targets[u]==v:
 			targets.erase(u)
@@ -493,7 +500,7 @@ func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
 	for pool in [shots,fighters,repairs]:
 		for s:Shot in pool:
-			if not s.source or not s.source.alive or (u.owner==0)==(s.source.owner==0) or s.durability<=0: continue
+			if not s.source or not s.source.alive or (u.owner==0)==(s.launch_owner==0) or s.durability<=0: continue
 			if s is Fighter:
 				if s.source.kind==OMNI or s.ammo==0: continue
 			elif not interceptable(s.model): continue
@@ -759,7 +766,7 @@ func launch_station_charge(station:Sim.Unit,point:Vector2):
 
 func fly_repairs():
 	for s:Shot in repairs.duplicate():
-		if s.durability<=0 or (s.source and s.target and not hostile(s.source,s.target)):
+		if s.durability<=0 or (s.target and s.target not in sim.units):
 			repairs.erase(s)
 			continue
 		s.ticks+=1
@@ -948,7 +955,7 @@ func fly():
 	var active:Array[Shot]=[]
 	for s in shots:
 		s.ticks+=1
-		if not s.fixed and s.source and s.target and not hostile(s.source,s.target): continue
+		if not s.fixed and s.target and s.target not in sim.units: continue
 		if s.durability<=0: continue
 		if s.fixed:
 			if s.remaining>0:
