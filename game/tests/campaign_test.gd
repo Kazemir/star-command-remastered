@@ -234,6 +234,48 @@ func test_capture_lock(owner:int,kind:int,release:bool):
 		var preferred:=foe if owner!=0 else (null if release else gun)
 		check(sim.battle.targets.get(u)==foe and sim.battle.pursuit.get(u)==preferred and sim.battle.shots.size()==int(tick>=2),"capture %d owner %d released %s tick %d"%[kind,owner,release,tick])
 
+# CD capture_fire. Force the random search to succeed only on gate and tick 10.
+func test_capture_fire():
+	var sim:=Sim.new(31)
+	sim.terrain_solid.clear()
+	for owner in [0,2]:
+		for kind in [14,15]:
+			for ready in [10,6]:
+				for moving in [false,true]:
+					for gate in [1,8]:
+						check_capture_fire(sim,owner,kind,ready,moving,gate)
+
+func check_capture_fire(sim:Sim,owner:int,kind:int,ready:int,moving:bool,gate:int):
+	sim.units.clear()
+	sim.battle=preload("res://scripts/combat.gd").new(sim)
+	var start:=sim.nav.get_point_position(Vector2i(35,50))
+	var u:=sim.spawn(kind,2-owner,start,"")
+	var gun:=sim.spawn(38,owner,sim.nav.get_point_position(Vector2i(40,50)),"")
+	var foe:=sim.spawn(53,2-owner,sim.nav.get_point_position(Vector2i(35,45)),"")
+	u.computer_pilot=u.owner!=0
+	if moving:
+		for i in range(1,6): u.course.append(start+Vector2.RIGHT*24*i)
+		for i in 12: sim.step_units()
+	gun.readiness=-100
+	foe.readiness=-100
+	u.readiness=ready
+	u.hp[3]=1
+	sim.battle.resolve_area(u.pos,5,gun,20)
+	var lock_tick:=1 if owner==0 else (10 if gate==1 and ready<10 else gate)
+	var fire_tick:=maxi(lock_tick+1,10-ready)
+	var label:="capture fire %d owner %d ready %d moving %s gate %d"%[kind,owner,ready,moving,gate]
+	check(u.owner==owner and sim.battle.rescan.has(u)==(owner==0),label+" hit")
+	for tick in range(1,fire_tick+1):
+		sim.battle.order_rng.seed=1
+		sim.step_units()
+		sim.rng.seed=24 if tick in [gate,10] else 1
+		sim.battle.update()
+		var target:=foe if tick>=lock_tick else null
+		if sim.battle.targets.get(u)!=target or sim.battle.rescan.has(u) or sim.battle.shots.size()!=int(tick==fire_tick):
+			check(false,label+" tick %d lock %s shots %d"%[tick,sim.battle.targets.has(u),sim.battle.shots.size()])
+			return
+	check(true,label)
+
 # moving_capture in probe_combat.py uses the full hit response before
 # transfer. Isolate movement by leaving automatic weapon scans disabled.
 func test_moving_capture():
@@ -1000,6 +1042,7 @@ func _init():
 	test_raid_contacts()
 	test_capture_orders()
 	test_moving_capture()
+	test_capture_fire()
 	test_raid_pair()
 	test_raid_battle(true)
 	test_raid_battle(false)

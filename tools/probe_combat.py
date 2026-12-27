@@ -3091,10 +3091,7 @@ path=round_loss(9,bytes(long_round),'early')
 assert (len(path),path[119],path[-1])==(188,(281,70),(9,2))
 print("CD model 21: still flying after 120 ticks, arrives on tick 188 OK")
 
-# Stationary StatCon or a ship which departs after the first approach.
-# Run movement before the captured ship's weapon pass, like 0x2F641.
-def capture_orders(owner,station=False,enemy=False,scan=True,kind=14,release=False):
-    global draw
+def setup_capture(owner,station,enemy,kind):
     u,gun,foe,_=setup_nomad_raid(False)
     shots=capture_raid_rounds()
     row=rows[kind*7]
@@ -3116,6 +3113,13 @@ def capture_orders(owner,station=False,enemy=False,scan=True,kind=14,release=Fal
             for y in range(j-size+1,j+1):cpu.mem_write(occupancy+x0*120+y,b'\1')
     place(gun,40,50,4 if station else 2)
     if enemy:place(foe,35,45)
+    return u,gun,foe,shots,place
+
+# Stationary StatCon or a ship which departs after the first approach.
+# Run movement before the captured ship's weapon pass, like 0x2F641.
+def capture_orders(owner,station=False,enemy=False,scan=True,kind=14,release=False):
+    global draw
+    u,gun,foe,shots,place=setup_capture(owner,station,enemy,kind)
     change_side(u,owner,gun)
     assert get(u+4)==gun and not get(u)
     if release: put(u+4,0)
@@ -3145,6 +3149,16 @@ for owner in (0,2):
         if owner==0: capture_orders(owner,enemy=True,kind=kind,release=True)
 print("CD capture orders: follow, StatCon approach, scan and independent fire OK")
 
+def capture_hit(u,gun,owner):
+    global draw
+    put(impact+4,gun)
+    put(impact+0x1c,20)
+    put(impact+0x28,get(u+0x24)+12,get(u+0x28)-12)
+    put(impact+0x7c,5)
+    draw=0
+    run(0x15c27,0x163bf,edi=world,ebp=impact)
+    assert get(u+0xc)==owner and get(u+4)==gun and not get(u)
+
 # Compare actual impacts (including 0x16102 before capture) during the
 # first reserved step. Keep the weapon scan out of this movement probe.
 def moving_capture(owner,locked,refresh,when,diagonal):
@@ -3165,13 +3179,7 @@ def moving_capture(owner,locked,refresh,when,diagonal):
         run(0xae58,0x2219,limit=5000000,eax=world)
         if tick==when:
             if locked:put(u,gun)
-            put(impact+4,gun)
-            put(impact+0x1c,20)
-            put(impact+0x28,get(u+0x24)+12,get(u+0x28)-12)
-            put(impact+0x7c,5)
-            draw=0
-            run(0x15c27,0x163bf,edi=world,ebp=impact)
-            assert get(u+0xc)==owner and get(u+4)==gun and not get(u)
+            capture_hit(u,gun,owner)
             if owner==0 and locked: goal=36,50+diagonal
         if tick==when+1 and refresh: goal=36,45
         dx,dy=tick,tick*diagonal
@@ -3194,3 +3202,35 @@ for owner in (0,2):
             for when in (1,12,23):
                 for diagonal in (0,1):moving_capture(owner,locked,refresh,when,diagonal)
 print("CD moving capture: 48 cases x 60 ticks, pixels, reserved hulls and destinations OK")
+
+# Gate is the first successful random search. A second succeeds on tick 10.
+def capture_fire(owner,kind,ready,moving,gate):
+    global draw
+    u,gun,foe,shots,_=setup_capture(owner,False,True,kind)
+    put(gun+0x1a4,*rows[38*7][12:28])
+    draw=1
+    if moving:
+        put(u+0x34,40,50,40,50)
+        for _ in range(12):run(0xae58,0x2219,limit=5000000,eax=world)
+    put(u+0x7c,ready)
+    put(u+0x70,1)
+    capture_hit(u,gun,owner)
+    assert get(u+0x178)==int(owner==0)
+    lock=1 if owner==0 else (10 if gate==1 and ready<10 else gate)
+    fire=max(lock+1,10-ready)
+    for tick in range(1,fire+1):
+        draw=1
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        if get(u+0x7c)<10:run(0x158fd,0x15964,ebp=u)
+        draw=0 if tick in (gate,10) else 1
+        run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+        actual=get(u),get(u+0x178),len(shots)
+        expected=(foe if tick>=lock else 0,0,int(tick==fire))
+        assert actual==expected,(owner,kind,ready,moving,gate,tick,actual,expected)
+
+for owner in (0,2):
+    for kind in (14,15):
+        for ready in (10,6):
+            for moving in (False,True):
+                for gate in (1,8):capture_fire(owner,kind,ready,moving,gate)
+print("CD capture fire: 32 cases, forced search, weapon lock and first shot OK")

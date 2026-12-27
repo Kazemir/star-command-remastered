@@ -719,6 +719,8 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 				# CD 0x16134 runs before 0x16289. The original AI owner
 				# cancels a locked approach but keeps the new captor link.
 				if previous>1 and can_pursue(v) and v.step_size>0:
+					# CD 0x16172 leaves one search pending across the transfer.
+					rescan[v]=true
 					v.repath_delay=10
 					if locked:
 						v.stop_after_step()
