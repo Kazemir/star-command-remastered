@@ -2769,3 +2769,61 @@ def nomad_return_fire():
 
 nomad_return_fire()
 print("CD Nomad return fire: 18 shots, 238 flight positions and eight hits OK")
+
+# Same southbound pair as test_crossing_fire. Replay the two spread
+# remainders, then let the CD victim loop visit every hull at impact.
+def crossing_fire(kind,offset,other,arrival,first_loss,second_loss):
+    global draw
+    spread,rifle,blocker,lead=setup_nomad_raid(False)
+    gun,trail=(spread,rifle) if kind==14 else (rifle,spread)
+    created=capture_raid_rounds()
+    # Continue the original victim loop after skipping hit graphics and audio.
+    def skip_fx(machine,*args):
+        machine.reg_write(x.UC_X86_REG_EIP,0x16608)
+    cpu.hook_add(UC_HOOK_CODE,skip_fx,begin=0x163bf,end=0x163bf)
+    gap=192 if kind==14 else 240
+    put(world,gun)
+    put(gun+0x226,blocker)
+    put(blocker+0x226,lead)
+    put(lead+0x226,trail if other>=0 else 0)
+    put(trail+0x226,0)
+    put(gun,lead,lead)
+    put(gun+0x24,1200-gap,1200)
+    put(gun+0x1a4,*rows[kind*7][12:28])
+    put(blocker+0x24,1104,1200)
+    movers=[(lead,1200,0)]
+    if other>=0: movers.append((trail,1152,other))
+    for u,y0,owner in movers:
+        put(u+0xc,owner,0,33)
+        put(u+0x24,1200,y0)
+        put(u+0x4c,30,30)
+        put(u+0xbc,2,8)
+    for tick in range(1,arrival+1):
+        draw=0
+        for u,y0,_ in movers:
+            if (tick-1)%12==0:put(u+0xb8,12,2,8)
+            run(0xacb3,0xae00,edx=u,ebx=8)
+            assert get(u+0x28)==y0+tick*2
+        if tick==1:
+            half=rows[kind*7][4]//2
+            draw=iter([half+offset,half])
+            run(0x120c8,0xceed,esi=gun,edi=world)
+            a,=created
+        put(stack,0x320000)
+        run(0x1eac4,0x320000,edx=a)
+        assert (get(a+0x30)-12,get(a+0x34)+12)==(1200,1202+offset)
+        assert get(a+0x78)==int(tick==arrival)
+    draw=0
+    run(0x15c27,0x16833,edi=world,ebp=a)
+
+    losses=(30-get(lead+0x4c),30-get(trail+0x4c) if other>=0 else 0)
+    assert losses==(first_loss,second_loss),(kind,offset,other,losses)
+    assert get(gun+0x188)==sum(losses)
+    assert get(blocker+0x4c)==rows[53*7][0]
+
+cases=(ROOT/'game/tests/nomad_crossing.txt').read_text().splitlines()
+assert len(cases)==17
+for case in cases:
+    kind,seed,offset,other,arrival,first_loss,second_loss=map(int,case.split())
+    crossing_fire(kind,offset,other,arrival,first_loss,second_loss)
+print("CD Nomad crossing: 17 cases including misses, friendly fire and two credits OK")

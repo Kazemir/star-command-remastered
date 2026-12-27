@@ -318,6 +318,45 @@ func test_raid_battle(turn_first:bool):
 			check(PackedFloat64Array(actual[i])==wanted,"CD return fire at tick %d: aim, flight and impact"%wanted[0])
 	check(true,"Missile Base turns before firing" if turn_first else "Nomad raid through tower destruction, lost contact and new orders")
 
+# One aimed shot, two Explorers moving south 48 px apart. A tower lies
+# between the shooter and their lane. Only this shot is allowed to fire.
+func test_crossing_fire():
+	var cases:=FileAccess.get_file_as_string("res://tests/nomad_crossing.txt").split("\n",false)
+	check(cases.size()==17,"complete moving target cases")
+	for line in cases:
+		# Gun, seed, vertical spread, trailing owner (-1 absent), contact tick, losses.
+		var row:=PackedInt32Array(Array(line.split_floats(" ")))
+		var sim:=Sim.new(31)
+		sim.units.clear()
+		sim.terrain_solid.clear()
+		var start:=sim.nav.get_point_position(Vector2i(50,50))
+		var gap:=192 if row[0]==14 else 240
+		var gun:=sim.spawn(row[0],2,start-Vector2(gap,0),"Nomad")
+		var tower:=sim.spawn(53,0,start-Vector2(96,0),"Missile Base")
+		var lead:=sim.spawn(33,0,start,"Explorer")
+		var trail:=sim.spawn(33,row[3],start-Vector2(0,48),"Explorer") if row[3]>=0 else null
+		sim.movement.rebuild_paths()
+		for u:Sim.Unit in [lead,trail]:
+			if not u: continue
+			u.computer_pilot=u.owner!=0
+			u.course=PackedVector2Array([u.pos+Vector2(0,24),u.pos+Vector2(0,48)])
+		var aim:=start+Vector2(0,2+row[2])
+		for tick in range(1,row[4]+1):
+			sim.step_units()
+			if tick==1:
+				sim.rng.seed=row[1]
+				gun.readiness=Sim.State.READY
+				sim.battle.fire_driver(gun,lead)
+			if lead.pos!=start+Vector2(0,tick*2) or (trail and trail.pos!=lead.pos-Vector2(0,48)):
+				check(false,"crossing movement %s tick %d"%[line,tick])
+				return
+			if sim.battle.shots.size()!=1 or sim.battle.shots[0].endpoint!=aim:
+				check(false,"fixed aim %s tick %d"%[line,tick])
+				return
+			sim.battle.fly()
+		var losses:=[lead.maximum[0]-lead.hp[0],trail.maximum[0]-trail.hp[0] if trail else 0]
+		check(sim.battle.shots.is_empty() and losses==[row[5],row[6]] and gun.xp==row[5]+row[6] and tower.hp[0]==tower.maximum[0],"crossing damage and XP %s"%line)
+
 func test_campaign_orders():
 	var sim:=Sim.new(31)
 	sim.units.clear()
@@ -861,6 +900,7 @@ func _init():
 	test_raid_pair()
 	test_raid_battle(true)
 	test_raid_battle(false)
+	test_crossing_fire()
 	test_campaign_orders()
 	test_station_aim()
 	test_campaign_scan()
