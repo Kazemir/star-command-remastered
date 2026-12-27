@@ -38,6 +38,7 @@ func _draw():
 	if sim.battle: sim.battle.draw_effects(self,effects,Vector2.ZERO,1.0)
 	for u in sim.units:
 		for craft in u.shuttles: draw_shuttle(craft)
+	resources.draw_deposits(self,true)
 	for u in sim.selected: draw_selection(u.bounds)
 	for n in range(pulses.size()-1,-1,-1):
 		var pulse: Array = pulses[n]

@@ -14,13 +14,13 @@ func draw_mineral(canvas:CanvasItem,entry:Sim.Deposit,pos:Vector2):
 	var src:=mineral_frame(entry.code,entry.quantity-1,sim.mining.resource_frame(entry))
 	canvas.draw_texture_rect_region(minerals,Rect2(pos-Vector2(11,11),src.size),src)
 
-func _draw():
-	if not sim: return
-	var t:=sim.time
+# CD 0x2F5B0 draws ordinary pickups before projectiles and shuttles.
+# Solinite fragments (117) belong to the later pass at 0x2F612.
+func draw_deposits(canvas:CanvasItem,fragments:bool):
 	for p:Vector2 in sim.resources:
-		draw_mineral(self,sim.resources[p],p)
-	for gate:Vector2i in sim.gates:
-		var p:=sim.nav.get_point_position(gate)
-		var offset:=Vector2(0,34 if gate.y==1 else -34) if gate.y in [1,119] else Vector2(30 if gate.x==0 else -30,0)
-		halo(p,86,Color("53ff90"),.4+.2*sin(t*4))
-		draw_string(ThemeDB.fallback_font,p+offset+Vector2(-12,5),str(sim.gates[gate]),HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("89ffc2"))
+		var entry:=sim.resources[p]
+		if entry.fragment==fragments:
+			draw_mineral(canvas,entry,p)
+
+func _draw():
+	if sim: draw_deposits(self,false)

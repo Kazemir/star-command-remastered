@@ -21,6 +21,7 @@ func _ready():
 
 func setup(model:Sim):
 	$Terrain.setup(model)
+	$Gates.sim=model
 	resources.sim=model
 	units.sim=model
 	effects.setup(model,resources)
@@ -29,6 +30,7 @@ func setup(model:Sim):
 
 func refresh():
 	fog.refresh_fog()
-	resources.queue_redraw()
+	$Gates.queue_redraw()
 	units.queue_redraw()
+	resources.queue_redraw()
 	effects.queue_redraw()
