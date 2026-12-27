@@ -290,7 +290,34 @@ func test_after_death():
 			check(timing and rounds.all(func(s): return s.pos==point),label+" flight")
 			check(actual==expected,label+" shield, maximum and XP %s"%[actual])
 
+# CD 0xE796 skips rounds without a launcher even halfway through a burst.
+func test_laser_after_launch():
+	for death_tick in [0,1,3]: # 0 keeps the launcher alive
+		var sim:=Duel.Sim.new(31)
+		sim.units.clear()
+		sim.terrain_solid.clear()
+		var battle:=FlightProbe.new(sim)
+		sim.battle=battle
+		var base:=sim.spawn(53,0,Vector2(960,1200),"")
+		var victim:=sim.spawn(15,2,Vector2(1200,1200),"")
+		var laser:=sim.spawn(16,2,Vector2(1080,1272),"")
+		base.readiness=10
+		laser.readiness=10
+		battle.launch(base,victim)
+		var rounds:=battle.shots.duplicate()
+		for tick in range(1,6):
+			if tick==death_tick:
+				sim.resolve_effect(base,PackedInt32Array([100,0,0,0,0,0,0,0]),2)
+			battle.intercept(laser)
+			battle.fly()
+			var pulses:=tick if death_tick==0 else mini(tick,death_tick-1)
+			var intercepted:=pulses==5
+			var actual:=[rounds[0].durability,rounds[1].durability,battle.shots.size(),laser.readiness,laser.xp]
+			var expected:=[10-2*pulses,10,2-int(intercepted),-30 if intercepted else 10,int(intercepted)]
+			check(actual==expected,"Point Laser base loss %d tick %d %s"%[death_tick,tick,actual])
+
 func _initialize():
+	test_laser_after_launch()
 	test_after_death()
 	test_carrier_flight()
 	test_targets()

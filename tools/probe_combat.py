@@ -2829,7 +2829,7 @@ for case in cases:
     crossing_fire(kind,offset,other,arrival,first_loss,second_loss)
 print("CD Nomad crossing: 17 cases including misses, friendly fire and two credits OK")
 
-def after_death(kind,kill_gun):
+def launch_test_rounds(kind):
     global draw
     spread,rifle,base,scout=setup_nomad_raid(False)
     gun,victim,other=(base,rifle,spread) if kind==53 else (rifle,scout,base)
@@ -2853,18 +2853,25 @@ def after_death(kind,kill_gun):
     assert len(shots)==(2 if kind==53 else 1)
     put(get(world+0x10),shots[0])
     for a,b in zip(shots,shots[1:]):put(a+0x88,b)
+    draw=0
+    return gun,victim,other,shots
+
+def destroy_launcher_or_target(dead):
+    put(dead+0x4c,0)
+    put(dead+0xe8,-1)
+    run(0x143ed,0x15872,edi=world,ebp=dead,limit=50000)
+    run(0x158d8,0x158e1,edi=world,ebp=dead)
+
+def after_death(kind,kill_gun):
+    gun,victim,other,shots=launch_test_rounds(kind)
     dead=gun if kill_gun else victim
     recipient=victim if kill_gun else other
-    draw=0
     hits=[]
     for tick in range(1,20):
         if tick==6 and kill_gun and kind==53:put(victim+0x28,1248)
         if tick==2 and kind==53:put(victim+0x28,1224)
         if tick==4:
-            put(dead+0x4c,0)
-            put(dead+0xe8,-1)
-            run(0x143ed,0x15872,edi=world,ebp=dead,limit=50000)
-            run(0x158d8,0x158e1,edi=world,ebp=dead)
+            destroy_launcher_or_target(dead)
             if not kill_gun:put(other+0x24,1200,1224 if kind==53 else 1200)
             for a in shots:
                 assert get(a)==(victim if kill_gun else 0)
@@ -2889,3 +2896,31 @@ def after_death(kind,kill_gun):
 for k in (15,53):
     for dies in (True,False):after_death(k,dies)
 print("CD Rifleman and Missile Base: flight, impact and credit after death OK")
+
+def laser_after_launch(death_tick):
+    base,_,laser,shots=launch_test_rounds(53)
+    row=rows[16*7]
+    put(laser+0x14,16)
+    put(laser+0x24,1080,1272)
+    put(laser+0x190,row[7],row[8],row[10])
+    # Skip beam drawing and sparks, keeping selection, damage and credit.
+    def skip_beam(machine,addr,*args):
+        machine.reg_write(x.UC_X86_REG_EIP,0xe8ea if addr==0xe84f else 0xceed)
+    for addr in (0xe84f,0xe945):
+        cpu.hook_add(UC_HOOK_CODE,skip_beam,begin=addr,end=addr)
+    for tick in range(1,6):
+        if tick==death_tick: destroy_launcher_or_target(base)
+        run(0xe6e8,0xceed,esi=laser,edi=world)
+        pulses=tick if death_tick is None else min(tick,death_tick-1)
+        intercepted=pulses==5
+        assert [get(a+0x70) for a in shots]==[10-2*pulses,10]
+        assert [get(a+0x78) for a in shots]==[int(intercepted),0]
+        assert get(laser+0x7c)==(-30 if intercepted else 10)
+        assert get(laser+0x188)==int(intercepted)
+        for a in shots:
+            if not get(a+0x78):
+                put(stack,0x320000)
+                run(0x1e8bd,0x320000,eax=world,edx=a)
+
+for death_tick in (None,1,3): laser_after_launch(death_tick)
+print("CD Point Laser: intact base, destruction before or during interception OK")
