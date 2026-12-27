@@ -1188,7 +1188,7 @@ func test_systems():
 	scout.course.append(scout.pos+Vector2.RIGHT*24)
 	sim.commands.select_unit(scout)
 	sim.contact(enemy,scout,PackedInt32Array([0,0,0,0,0,0,100,0]))
-	check(scout.owner==enemy.owner and scout.hp[3]==scout.maximum[3] and scout not in sim.explorers and scout.course.is_empty() and sim.selected.is_empty(),"control capture clears orders")
+	check(scout.owner==enemy.owner and scout.hp[3]==scout.maximum[3] and scout not in sim.explorers and scout.course.size()==1 and sim.selected.is_empty(),"capture clears selection but preserves the unlocked route")
 	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,0,0,100,0]))
 	check(sim.finished and mother.owner==0 and not mother.alive and mother not in sim.units,"flagship lost instead of captured")
 	var fresh:=Mission.new()

@@ -3144,3 +3144,53 @@ for owner in (0,2):
         capture_orders(owner,enemy=True,kind=kind)
         if owner==0: capture_orders(owner,enemy=True,kind=kind,release=True)
 print("CD capture orders: follow, StatCon approach, scan and independent fire OK")
+
+# Compare actual impacts (including 0x16102 before capture) during the
+# first reserved step. Keep the weapon scan out of this movement probe.
+def moving_capture(owner,locked,refresh,when,diagonal):
+    global draw
+    u,gun,_,_=setup_nomad_raid(False)
+    put(gun+0x226,0)
+    put(u+0xc,2-owner)
+    put(gun+0xc,owner,0,38)
+    put(gun+0x1a4,*rows[38*7][12:28])
+    for i,j in hull_cells(65,50):cpu.mem_write(occupancy+i*120+j,b'\0')
+    for i,j in hull_cells(36,45):cpu.mem_write(occupancy+i*120+j,b'\1')
+    put(gun+0x24,36*24,45*24,36,45,36,45,36,45)
+    goal=40,50+5*diagonal
+    put(u+0x34,*goal,*goal)
+    put(u+0x70,1)
+    for tick in range(1,61):
+        draw=30 if tick==when+1 and refresh else 1
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        if tick==when:
+            if locked:put(u,gun)
+            put(impact+4,gun)
+            put(impact+0x1c,20)
+            put(impact+0x28,get(u+0x24)+12,get(u+0x28)-12)
+            put(impact+0x7c,5)
+            draw=0
+            run(0x15c27,0x163bf,edi=world,ebp=impact)
+            assert get(u+0xc)==owner and get(u+4)==gun and not get(u)
+            if owner==0 and locked: goal=36,50+diagonal
+        if tick==when+1 and refresh: goal=36,45
+        dx,dy=tick,tick*diagonal
+        if tick>24 and refresh:
+            delay=max(0,when+9-24) if owner==0 else 0
+            dx,dy=24,24*diagonal-max(0,tick-24-delay)
+        elif tick>24 and owner==0 and locked:
+            dx,dy=24,24*diagonal
+        step_x=(dx+23)//24
+        step_y=(dy+23)//24 if tick<=24 or not refresh else diagonal-(24*diagonal-dy+23)//24
+        cell=35+step_x,50+step_y
+        actual=tuple(get(u+offset) for offset in (0x24,0x28,0x2c,0x30,0x3c,0x40))
+        expected=(840+dx,1200+dy,*cell,*goal)
+        assert actual==expected,(owner,locked,refresh,when,diagonal,tick,actual,expected)
+        assert all(cpu.mem_read(occupancy+i*120+j,1)==b'\1' for i,j in hull_cells(*cell))
+
+for owner in (0,2):
+    for locked in (False,True):
+        for refresh in (False,True):
+            for when in (1,12,23):
+                for diagonal in (0,1):moving_capture(owner,locked,refresh,when,diagonal)
+print("CD moving capture: 48 cases x 60 ticks, pixels, reserved hulls and destinations OK")

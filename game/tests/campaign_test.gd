@@ -234,6 +234,52 @@ func test_capture_lock(owner:int,kind:int,release:bool):
 		var preferred:=foe if owner!=0 else (null if release else gun)
 		check(sim.battle.targets.get(u)==foe and sim.battle.pursuit.get(u)==preferred and sim.battle.shots.size()==int(tick>=2),"capture %d owner %d released %s tick %d"%[kind,owner,release,tick])
 
+# moving_capture in probe_combat.py uses the full hit response before
+# transfer. Isolate movement by leaving automatic weapon scans disabled.
+func test_moving_capture():
+	var sim:=Sim.new(31)
+	sim.terrain_solid.clear()
+	for owner in [0,2]:
+		for locked in [false,true]:
+			for refresh in [false,true]:
+				for capture_tick in [1,12,23]:
+					for diagonal in [0,1]:
+						check_moving_capture(sim,owner,locked,refresh,capture_tick,diagonal)
+
+func check_moving_capture(sim:Sim,owner:int,locked:bool,refresh:bool,capture_tick:int,diagonal:int):
+	sim.units.clear()
+	sim.battle=preload("res://scripts/combat.gd").new(sim)
+	var start:=sim.nav.get_point_position(Vector2i(35,50))
+	var u:=sim.spawn(14,2-owner,start,"")
+	var gun:=sim.spawn(38,owner,sim.nav.get_point_position(Vector2i(36,45)),"")
+	u.computer_pilot=u.owner!=0
+	u.hp[3]=1
+	for i in range(1,6): u.course.append(start+Vector2(1,diagonal)*24*i)
+	var label:="capture owner %d lock %s refresh %s tick %d diagonal %d"%[owner,locked,refresh,capture_tick,diagonal]
+	var goal:=Vector2i(40,50+5*diagonal)
+	for tick in range(1,61):
+		sim.battle.order_rng.seed=24 if refresh and tick==capture_tick+1 else 1
+		sim.step_units()
+		if tick==capture_tick:
+			if locked: sim.battle.targets[u]=gun
+			sim.battle.resolve_area(u.pos,5,gun,20)
+			if owner==0 and locked: goal=Vector2i(36,50+diagonal)
+		if refresh and tick==capture_tick+1: goal=Vector2i(36,45)
+		var offset:=Vector2(1,diagonal)*tick
+		var cell:=Vector2i(35,50)+Vector2i(1,diagonal)*ceili(tick/24.0)
+		if tick>24 and refresh:
+			var delay:=maxi(0,capture_tick+9-24) if owner==0 else 0
+			var north:=maxi(0,tick-24-delay)
+			offset=Vector2(24,24*diagonal-north)
+			cell=Vector2i(36,50+diagonal-ceili(north/24.0))
+		elif tick>24 and owner==0 and locked:
+			offset=Vector2(24,24*diagonal)
+			cell=Vector2i(36,50+diagonal)
+		if u.pos!=start+offset or sim.cell_at(u.committed_pos)!=cell or (tick>=capture_tick and (u.owner!=owner or sim.battle.goal_cells.get(u)!=goal)):
+			check(false,"%s at %d got %s cell %s goal %s"%[label,tick,u.pos-start,sim.cell_at(u.committed_pos),sim.battle.goal_cells.get(u)])
+			return
+	check(true,label)
+
 func test_raid_pair():
 	var sim:=Sim.new(31)
 	sim.units.clear()
@@ -953,6 +999,7 @@ func _init():
 	test_computer_repair()
 	test_raid_contacts()
 	test_capture_orders()
+	test_moving_capture()
 	test_raid_pair()
 	test_raid_battle(true)
 	test_raid_battle(false)

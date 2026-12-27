@@ -547,9 +547,14 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.home_pending=false
 	victim.computer_pilot=false
 	victim.academy_target=null
-	if victim.alive: victim.pos=victim.committed_pos
-	victim.course.clear()
-	victim.moving=false
+	# 0x162EE changes allegiance in place. The pending step and the old
+	# destination survive until a hit response or a new order replaces them.
+	if not victim.alive:
+		victim.course.clear()
+		victim.moving=false
+	elif not source:
+		victim.stop_after_step()
+	victim.repath_delay=0
 	victim.waiting=0
 	victim.convoy=false
 	if victim.payload: victim.payload.owner=victim.owner # CD 0x162EE
@@ -578,7 +583,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		if source and victim.kind<44 and victim.step_size>0:
 			victim.computer_pilot=victim.owner!=0
 			battle.pursuit[victim]=source
-			battle.goal_cells[victim]=cell_at(victim.pos)
+			battle.goal_cells[victim]=cell_at(victim.course[-1] if not victim.course.is_empty() else victim.pos)
 	movement.rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
 		battle.droid_blast(victim.pos)

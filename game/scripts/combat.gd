@@ -324,6 +324,8 @@ func follows_captor(u:Sim.Unit,v:Sim.Unit) -> bool:
 func refresh_capture(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
 	if not follows_captor(u,v): return
+	# 0xB05F counts down during the reserved step, even after capture.
+	if u.owner==0 and u.repath_delay>0: u.repath_delay-=1
 	# CD 0xAE6D checks this before movement and the automatic weapon scan.
 	# The destination is the lower-left tile, including for a 4x4 StatCon.
 	var anchor:=v.committed_pos+Vector2(-1,1)*(v.frame.size-Sim.SHIP)/2
@@ -334,6 +336,7 @@ func refresh_capture(u:Sim.Unit):
 		goal_cells[u]=cell
 		u.waiting=0
 		sim.movement.pursue(u,anchor,v)
+		if u.owner==0: u.attack_delay=u.repath_delay
 	elif u.course.is_empty() and goal!=sim.cell_at(u.pos):
 		# A partial route stops at the hull. CD still counts blocked
 		# steps toward the occupied destination (e.g. StatCon).
@@ -701,6 +704,7 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 		var distance:=(center-v.pos).abs()
 		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
 		var previous:=v.owner
+		var locked:=targets.has(v)
 		if not source:
 			# CD 0x15EF5 falls back to the projectile model without a shooter.
 			var stats:=PackedInt32Array(missile_stats[model])
@@ -711,7 +715,15 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 			sim.contact(source,v,PackedInt32Array(),origin)
 			if model in [1,7,11,17,116]: continue
 		if v.alive:
-			if (source or v.kind==6) and v.owner==previous: respond(v)
+			if v.owner!=previous:
+				# CD 0x16134 runs before 0x16289. The original AI owner
+				# cancels a locked approach but keeps the new captor link.
+				if previous>1 and can_pursue(v) and v.step_size>0:
+					v.repath_delay=10
+					if locked:
+						v.stop_after_step()
+						goal_cells[v]=sim.cell_at(v.committed_pos)
+			elif source or v.kind==6: respond(v)
 			sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
 		contacts+=1
 
