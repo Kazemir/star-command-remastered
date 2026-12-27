@@ -47,8 +47,16 @@ def fresh_cpu():
         machine.hook_add(UC_HOOK_CODE, stub, begin=addr, end=addr)
     return machine
 
+def check_nomad_position(u,cell,pixel,tick):
+    # Both hulls travel one pixel per axis per tick. The CD constructor
+    # includes viewport origin (135,25) and 23 px to the bottom of the cell.
+    for axis,c in enumerate(cell):
+        pixel[axis]+=max(-1,min(1,24*c-pixel[axis]))
+    assert (get(u+0x2c),get(u+0x30))==cell,tick
+    assert [get(u+0x24)-135,get(u+0x28)-48]==pixel,tick
+
 # CAMP31 opening without shortening the charge cycle or the 2000-tick wait.
-def camp31_wave(isolated=False):
+def camp31_wave(isolated=False,rifleman=None):
     data=ROOT/'game/assets/data'
     global draw
     sector=json.loads((data/'camp31.json').read_text())
@@ -132,14 +140,27 @@ def camp31_wave(isolated=False):
         # Keep the original first order. Loop on a no-op instead of
         # building reinforcements, leaving all map objects stationary.
         put(arena+0x5c467+20000+20,-1,0,1,0,0)
+    if isolated or rifleman:
         trace=(ROOT/'game/tests/camp31_spreadfire.txt').read_text().splitlines()
         assert hashlib.sha256(grid).hexdigest()==trace[0]
         steps={t:(x,y) for t,x,y in (map(int,line.split()) for line in trace[1:])}
         cell=steps[495]
         pixel=[24*c for c in cell]
-    for tick in range(1,1006 if isolated else 3290):
+    last_tick=1005 if isolated else 3289
+    if rifleman:
+        refresh,exit_x,*path=rifleman
+        rifle_steps={path[i]:tuple(path[i+1:i+3]) for i in range(0,len(path),3)}
+        rifle_cell=rifle_steps[693]
+        rifle_pixel=[24*c for c in rifle_cell]
+        last_tick=891
+    for tick in range(1,last_tick+1):
         # Controlled draws, including a simultaneous order refresh every 300 ticks.
         draw=0 if tick%300==0 else 1
+        if rifleman and tick==refresh: draw=30  # navigation only
+        if rifleman and tick==891:
+            # Factory occupancy is queried before this tick's movement.
+            occupied={i for i in range(138,142) if cpu.mem_read(occupancy+i*120+96,1)[0]}
+            assert occupied==set(range(138,exit_x)),(refresh,occupied)
         put(0xfe08,tick)
         run(0x16b08,0x16afe,edi=arena,ebp=2)
         put(stack,0x320000)
@@ -153,17 +174,15 @@ def camp31_wave(isolated=False):
                 old=get(u+0x18c),get(u+0x188)
                 run(0x11a0a,0x11fbe,edi=arena,esi=school,ebp=u)
                 if old!=(get(u+0x18c),get(u+0x188)): pulses[n].append(tick)
-        if isolated and tick>=495:
+        if (isolated or rifleman) and tick>=495:
             cell=steps.get(tick,cell)
-            for axis,c in enumerate(cell):
-                pixel[axis]+=max(-1,min(1,24*c-pixel[axis]))
-            assert (get(ship+0x2c),get(ship+0x30))==cell,tick
-            # The CD constructor includes the viewport origin (135,25)
-            # and the 23 pixel offset to the lower left of the cell.
-            assert [get(ship+0x24)-135,get(ship+0x28)-48]==pixel,tick
+            check_nomad_position(ship,cell,pixel,tick)
             if tick==496: assert get(ship+4)==school
             if tick==600: assert (get(ship+0x3c),get(ship+0x40))==(127,100)
             if tick==831: assert (get(ship+0x3c),get(ship+0x40))==(126,99)
+        if rifleman and tick>=693:
+            rifle_cell=rifle_steps.get(tick,rifle_cell)
+            check_nomad_position(fleet[1],rifle_cell,rifle_pixel,tick)
         if 1565<=tick<1800:
             assert get(ship+0x18c)==3 and get(ship+4)==school
             assert cpu.mem_read(ship+0x20c,1)==bytes([0])
@@ -174,6 +193,9 @@ def camp31_wave(isolated=False):
             assert [(get(u+0x2c),get(u+0x30)) for u in fleet]==[
                 (108,84),(127,88),(129,102),(125,100),(118,84)]
         if tick==3288: assert get(pc)==7 and all(get(u+0xe8)==3 for u in fleet)
+    if rifleman:
+        assert builds==[(495,14,138,96),(693,15,138,96),(891,15,exit_x,96)]
+        return
     if isolated:
         assert builds==[(495,14,138,96)] and pulses[0]==[1005]
         print("CD CAMP31 isolated Spreadfire: occupancy, 511 ticks and first pulse OK")
@@ -216,6 +238,10 @@ def camp31_wave(isolated=False):
 cpu = fresh_cpu()
 draw = 1
 camp31_wave(isolated=True)
+for case in (ROOT/'game/tests/camp31_rifleman.txt').read_text().splitlines():
+    cpu=fresh_cpu()
+    camp31_wave(rifleman=list(map(int,case.split())))
+print("CD CAMP31: Spreadfire and Rifleman trajectories, reservations and third exit OK")
 cpu = fresh_cpu()
 camp31_wave()
 

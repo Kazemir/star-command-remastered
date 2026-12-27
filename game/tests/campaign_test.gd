@@ -234,13 +234,18 @@ func test_programs(field:Sim):
 
 # First line is the CD occupancy grid checksum (column major).
 # Each subsequent line gives the first tick of a newly reserved cell.
-func test_isolated_spreadfire():
-	var sim:=Sim.new(31,Vector2i(155,37),31)
-	var trace:=FileAccess.get_file_as_string("res://tests/camp31_spreadfire.txt").strip_edges().split("\n")
+const SPREADFIRE_TRACE:="res://tests/camp31_spreadfire.txt"
+func spreadfire_steps() -> Dictionary[int,Vector2i]:
+	var trace:=FileAccess.get_file_as_string(SPREADFIRE_TRACE).strip_edges().split("\n")
 	var steps:Dictionary[int,Vector2i]={}
 	for line in trace.slice(1):
 		var row:=line.split_floats(" ")
 		steps[int(row[0])]=Vector2i(row[1],row[2])
+	return steps
+
+func test_isolated_spreadfire():
+	var sim:=Sim.new(31,Vector2i(155,37),31)
+	var steps:=spreadfire_steps()
 	var tiles:=sim.movement.pursuit_grid(Vector2(23,23))
 	var mask:=PackedByteArray()
 	for x in Sim.GRID.x:
@@ -255,7 +260,7 @@ func test_isolated_spreadfire():
 	var ctx:=HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
 	ctx.update(mask)
-	check(ctx.finish().hex_encode()==trace[0],"CAMP31 full static grid matches CD before launch")
+	check(ctx.finish().hex_encode()==FileAccess.open(SPREADFIRE_TRACE,FileAccess.READ).get_line(),"CAMP31 full static grid matches CD before launch")
 
 	# Run the production meter, then freeze reinforcements and combat.
 	for tick in 495: sim.enemy_ai.step(sim)
@@ -281,6 +286,52 @@ func test_isolated_spreadfire():
 		if tick==600: check(u.academy_goal==Vector2i(127,100),"initial academy anchor")
 		if tick==831: check(u.academy_goal==Vector2i(126,99),"perimeter retry after 15 blocked ticks")
 	check(true,"Spreadfire matches all 511 CD ticks and first pulse")
+
+# One case per line: extra navigation refresh (0 = none), third exit
+# column, then tick/x/y triples for the first Rifleman's reservations.
+func test_nomad_exit():
+	var cases:=FileAccess.get_file_as_string("res://tests/camp31_rifleman.txt").strip_edges().split("\n")
+	check(cases.size()==5,"five CD Rifleman departure schedules")
+	var first:=spreadfire_steps()
+	for line in cases:
+		var row:=line.split_floats(" ")
+		var refresh:=int(row[0])
+		var exit_cell:=Vector2i(row[1],96)
+		var rifle:Dictionary[int,Vector2i]={}
+		for i in range(2,row.size(),3):
+			rifle[int(row[i])]=Vector2i(row[i+1],row[i+2])
+		var paths:=[first,rifle]
+		var sim:=Sim.new(31,Vector2i(155,37),31)
+		var wave:Array[Sim.Unit]=[]
+		var cells:Array[Vector2i]=[]
+		var pixels:Array[Vector2]=[]
+		for tick in range(1,892):
+			sim.time=tick*Sim.STEP_DT
+			# Select the same events as the CD draws. Seed 1324 refreshes
+			# Spreadfire, 733 chooses the perimeter retry and 4 sends Rifleman.
+			sim.rng.seed=1
+			if tick==600: sim.rng.seed=1324
+			if tick==831: sim.rng.seed=733
+			if tick==refresh: sim.rng.seed=4
+			sim.enemy_ai.step(sim)
+			if tick in [495,693]:
+				wave.append(sim.units.back())
+				cells.append(Vector2i(138,96))
+				pixels.append(Vector2(138,96)*Sim.CELL)
+			if tick==891:
+				var third:Sim.Unit=sim.units.back()
+				check(third.kind==15 and third!=wave[1] and sim.cell_at(third.pos)==exit_cell and not third.bounds.intersects(wave[1].reserved),
+					"CD third exit %s before movement, Rifleman refresh %d"%[exit_cell,refresh])
+			for i in wave.size():
+				var u:=wave[i]
+				sim.movement.move_ship(u)
+				cells[i]=paths[i].get(tick,cells[i])
+				pixels[i]+=(Vector2(cells[i])*Sim.CELL-pixels[i]).sign()
+				if sim.cell_at(u.committed_pos)!=cells[i] or u.pos!=pixels[i]+sim.nav.offset:
+					check(false,"CAMP31 ship %d diverged at tick %d, refresh %d"%[i,tick,refresh])
+					return
+			if tick%40==5: sim.training.train()
+		check(wave[0].kind==14 and wave[1].kind==15,"both CD trajectories through tick 891, refresh %d"%refresh)
 
 # Keep the five-way target comparison independent of live routing.
 func test_nomad_formation():
@@ -325,6 +376,10 @@ func test_nomad_wave():
 			if u.moving:
 				for other in sim.units:
 					if other!=u and other.kind<44 and u.reserved.intersects(other.reserved): overlap=true
+		if tick==696:
+			check(sim.cell_at(wave[1].committed_pos)==Vector2i(137,96),"seed 31 Rifleman begins clearing the exit at 696")
+		if tick==720:
+			check(sim.cell_at(wave[1].committed_pos)==Vector2i(136,96),"seed 31 central exit free from tick 720")
 		if tick==3287:
 			check(first_pulses==[765,925,1125,2325,1645],"seed 31 first academy pulses")
 			check(promotions==[1365,2885,2085,0,0] and not forced_rally,"promotion waits for the next AI order refresh")
@@ -583,6 +638,7 @@ func _init():
 	test_campaign_scan()
 	test_enemy_ai()
 	test_isolated_spreadfire()
+	test_nomad_exit()
 	test_nomad_formation()
 	test_nomad_wave()
 	test_campaign_losses()
