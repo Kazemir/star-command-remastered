@@ -615,15 +615,30 @@ const PERIMETER:=[Vector2i(-1,0),Vector2i(-1,-1),Vector2i(-1,-2),Vector2i(-1,-3)
 	Vector2i(2,-2),Vector2i(2,-2),Vector2i(2,-1),Vector2i(2,0),Vector2i(2,1),
 	Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1)]
 
+func perimeter_goal(base:Vector2i,first:int) -> Vector2i:
+	var goal:=base
+	# Both 0x174FE and 0xB79B test a single tile, not the whole hull.
+	for i in PERIMETER.size():
+		goal=base+PERIMETER[(first+i)%PERIMETER.size()]
+		if nav.is_in_boundsv(goal) and not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23)): break
+	return goal
+
 func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
 	var goal:=Vector2i(((target.hull_anchor()-Vector2(0,23))/Sim.CELL).round())
 	if target.frame.size==Vector2(46,92):
-		var first:=rng.randi()%PERIMETER.size()
-		var base:=goal
-		# If all 17 checks fail, CD keeps the final candidate (0x175DB).
-		for i in PERIMETER.size():
-			goal=base+PERIMETER[(first+i)%PERIMETER.size()]
-			if nav.is_in_boundsv(goal) and not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23)): break
+		goal=perimeter_goal(goal,rng.randi()%PERIMETER.size())
+	route_to_building(u,goal,target.frame.size.y>=92,false)
+
+func academy_path(u:Sim.Unit):
+	# A stationary garrison also blocks the bends between base and school.
+	var marked:Array[Vector2i]=[]
+	for other in sim.units:
+		if other!=u and other.kind<44 and not other.moving and other.owner!=0:
+			mask_hull(nav,Sim.SHIP,other.bounds,marked)
+	route_to_building(u,u.academy_goal,true,true)
+	for cell in marked: nav.set_point_solid(cell,false)
+
+func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool):
 	if not nav.is_in_boundsv(goal): return
 	var start:=sim.cell_at(u.committed_pos)
 	if not nav.is_in_boundsv(start): return
@@ -646,7 +661,7 @@ func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
 				nav.set_point_solid(cell,false)
 				changed.append(cell)
 	var direct:=line_clear(nav,start,goal)
-	var path:=grid_route(nav,start,goal,false,true) if direct or target.frame.size.y>=92 else PackedVector2Array()
+	var path:=grid_route(nav,start,goal,training,true) if direct or allow_bends else PackedVector2Array()
 	for cell in changed: nav.set_point_solid(cell,true)
 	# The exemption is for planning only. Never enter a blocked cell.
 	for i in path.size():
@@ -657,7 +672,7 @@ func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
 	if not u.moving: path.remove_at(0)
 	u.course=path
 	# A bent route spends its first tick on the initial waypoint.
-	if direct: u.attack_delay-=1
+	if direct and not training: u.attack_delay-=1
 
 # 0xB0F4..0xB241 plans when the attack timer expires. The first
 # step may be around a corner. Keep the existing route if the group

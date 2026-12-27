@@ -126,6 +126,9 @@ class Unit extends "res://scripts/ship_state.gd":
 	var shuttles:Array[Shuttle]=[]
 	var rally:=Vector2i.ZERO
 	var refresh_order:=false
+	var academy_target:Unit
+	var academy_goal:=Vector2i(-1,-1)
+	var academy_delay:=0
 	var computer_pilot:=false
 	var repath_delay:=0
 	var navigating: bool:
@@ -542,6 +545,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.retreat_issued=false
 	victim.home_pending=false
 	victim.computer_pilot=false
+	victim.academy_target=null
 	if victim.alive: victim.pos=victim.committed_pos
 	victim.course.clear()
 	victim.moving=false

@@ -232,6 +232,68 @@ func test_programs(field:Sim):
 			if side.pc!=(int(row[2]) if int(row[0])==-1 else i+1): ok=false
 		check(ok,"CAMP%d side %d reaches loop"%[field.sector_id,owner])
 
+# First line is the CD occupancy grid checksum (column major).
+# Each subsequent line gives the first tick of a newly reserved cell.
+func test_isolated_spreadfire():
+	var sim:=Sim.new(31,Vector2i(155,37),31)
+	var trace:=FileAccess.get_file_as_string("res://tests/camp31_spreadfire.txt").strip_edges().split("\n")
+	var steps:Dictionary[int,Vector2i]={}
+	for line in trace.slice(1):
+		var row:=line.split_floats(" ")
+		steps[int(row[0])]=Vector2i(row[1],row[2])
+	var tiles:=sim.movement.pursuit_grid(Vector2(23,23))
+	var mask:=PackedByteArray()
+	for x in Sim.GRID.x:
+		for y in Sim.GRID.y: mask.append(int(tiles.is_point_solid(Vector2i(x,y))))
+	var school:Sim.Unit
+	for other in sim.units:
+		if other.kind==59: school=other
+		if other.kind>=44: continue
+		var cell:=Vector2i((other.hull_anchor()/Sim.CELL).floor())
+		for x in int(other.frame.size.x/23):
+			for y in int(other.frame.size.y/23): mask[(cell.x+x)*Sim.GRID.y+cell.y-y]=1
+	var ctx:=HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(mask)
+	check(ctx.finish().hex_encode()==trace[0],"CAMP31 full static grid matches CD before launch")
+
+	# Run the production meter, then freeze reinforcements and combat.
+	for tick in 495: sim.enemy_ai.step(sim)
+	var u:Sim.Unit=sim.units.back()
+	check(u.kind==14 and u.owner==2 and u.refresh_order,"isolated Spreadfire at tick 495")
+	var anchor:=steps[495]
+	var pixel:=Vector2(anchor)*Sim.CELL
+	for tick in range(495,1006):
+		sim.time=tick*Sim.STEP_DT
+		if tick==496 or tick%300==0: sim.enemy_ai.direct(sim,u,{59:school})
+		# Match the CD probe's remainders. Seed 24 gives 0 mod 30.
+		# Seed 6580 gives 1 mod 30, then 1 mod 17 and 1 mod 20.
+		sim.rng.seed=24 if tick%300==0 else 6580
+		if u.academy_target: sim.enemy_ai.advance_to_academy(sim,u)
+		sim.movement.move_ship(u)
+		if tick%40==5: sim.training.train()
+		if steps.has(tick): anchor=steps[tick]
+		pixel+=(Vector2(anchor)*Sim.CELL-pixel).sign()
+		if sim.cell_at(u.committed_pos)!=anchor or u.pos!=pixel+sim.nav.offset or u.xp!=int(tick==1005):
+			check(false,"Spreadfire tick %d expected %s at %s, got %s at %s XP %d"%[tick,anchor,pixel,sim.cell_at(u.committed_pos),u.pos-sim.nav.offset,u.xp])
+			return
+		if tick==496: check(u.academy_target==school and u.course.is_empty(),"school selected before navigation refresh")
+		if tick==600: check(u.academy_goal==Vector2i(127,100),"initial academy anchor")
+		if tick==831: check(u.academy_goal==Vector2i(126,99),"perimeter retry after 15 blocked ticks")
+	check(true,"Spreadfire matches all 511 CD ticks and first pulse")
+
+# Keep the five-way target comparison independent of live routing.
+func test_nomad_formation():
+	var sim:=Sim.new(31,Vector2i(155,37),31)
+	var goals:=[]
+	for spec in [[14,108,84],[15,110,84],[15,108,86],[14,108,82],[16,106,83]]:
+		var u:=sim.spawn(spec[0],2,sim.nav.get_point_position(Vector2i(spec[1],spec[2])),"")
+		var target:Sim.Unit=sim.enemy_ai.nearest(sim,u,true)
+		goals.append(Vector2i((target.hull_anchor()/Sim.CELL).floor()))
+	var flagship:=Vector2i(155,37)
+	var base:=Vector2i(131,36)
+	check(goals==[flagship,flagship,flagship,base,base],"CD and Godot split the same formation between flagship and Terran base")
+
 # Full 20 Hz simulation from the east gate. No forced charge or skipped waits.
 func test_nomad_wave():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
@@ -247,7 +309,7 @@ func test_nomad_wave():
 	var forced_rally:=false
 	var rally:=Vector2i(108,84)
 	var overlap:=false
-	for tick in range(1,3702):
+	for tick in range(1,4202):
 		var pc:int=side.pc
 		sim.tick(Sim.STEP_DT)
 		if side.pc!=pc and pc<5:
@@ -264,31 +326,18 @@ func test_nomad_wave():
 				for other in sim.units:
 					if other!=u and other.kind<44 and u.reserved.intersects(other.reserved): overlap=true
 		if tick==3287:
-			check(first_pulses==[725,1125,1165,1885,2165],"seed 31 first academy pulses")
-			check(promotions==[1285,1685,1725,2445,2725] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(108,86),Vector2i(108,82),Vector2i(106,83)],"seed 31 formation for CD objective replay")
+			check(first_pulses==[765,925,1125,2325,1645],"seed 31 first academy pulses")
+			check(promotions==[1365,2885,2085,0,0] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(126,102),Vector2i(110,84),Vector2i(129,101),Vector2i(122,97)],"seed 31 positions before the raid")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
-			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.level==4 and u.campaign_tag==1 and u.rally==rally and (sim.cell_at(u.pos)-rally).length()<=3),"all five trained and assembled before raid")
+			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.campaign_tag==1 and u.rally==rally),"all five share the rally order")
 		if tick==3288:
-			check(side.pc==7 and wave.all(func(u): return u.campaign_tag==3),"CAMP31 issues raid after 2000 wait ticks")
+			check(side.pc==7 and wave.all(func(u): return u.campaign_tag==3),"raid after 2000 ticks includes ships still at school")
 		if tick==3289:
-			# The combat scan can drop a distant target in the same tick.
-			# Compare the AI decision itself with the CD formation replay.
-			var goals:=[]
-			for u in wave:
-				var target:Sim.Unit=sim.enemy_ai.nearest(sim,u,true)
-				goals.append(Vector2i((target.hull_anchor()/Sim.CELL).floor()))
-			var flagship:=Vector2i(155,37)
-			var base:=Vector2i(131,36)
-			check(goals==[flagship,flagship,flagship,base,base],"CD and Godot split the same formation between flagship and Terran base")
-			check(sim.battle.pursuit.get(wave[1])==sim.mother and sim.battle.pursuit.get(wave[2])==sim.mother,"both Riflemen pursue flagship")
-			check(sim.battle.pursuit.get(wave[3])!=null and sim.battle.pursuit[wave[3]].kind==73,"upper Spreadfire pursues Terran base")
-			check(not wave[0].moving,"central Spreadfire waits for a free cell at rally")
-		if tick==3319:
-			check(not wave[4].course.is_empty() and sim.cell_at(wave[4].course[-1])==Vector2i(133,38),"Point Laser heads for base after completing reserved step")
-		if tick==3300:
-			check(wave[0].moving and sim.cell_at(wave[0].course[-1])==Vector2i(155,37),"central Spreadfire departs once the formation opens")
+			check(wave[0].moving and sim.cell_at(wave[0].course[-1])==Vector2i(155,37),"first Spreadfire departs for flagship")
 			check(Campaign.hull(wave[0]).pos==wave[0].course[0],"sector snapshot retains the committed cell in transit")
+		if tick==3319:
+			check(wave.all(func(u): return not u.academy_target and not u.course.is_empty() and sim.cell_at(u.course[-1])==Vector2i(155,37)),"all five retarget the flagship after reserved steps")
 	check(not sim.finished and wave.size()==5 and wave.all(func(u): return sim.cell_at(u.pos).y<70),"all five leave rally and advance north")
 	check(not overlap,"CAMP31 raiders reserve distinct cells")
 
@@ -304,7 +353,7 @@ func test_enemy_ai():
 	check(side.pc==1 and first.kind==14 and first.owner==2 and first.campaign_tag==1 and first.rally==Vector2i(108,84),"CAMP31 builds Spreadfire at full charge")
 	check(side.charge<15 and sim.stock==stock,"enemy pays independently")
 	sim.enemy_ai.step(sim)
-	check(first.computer_pilot and not first.course.is_empty(),"new ship heads for school")
+	check(first.computer_pilot and first.academy_target and first.academy_target.kind==59,"new ship selects school")
 	for i in 4:
 		side.charge=15
 		sim.enemy_ai.step(sim)
@@ -533,6 +582,8 @@ func _init():
 	test_station_aim()
 	test_campaign_scan()
 	test_enemy_ai()
+	test_isolated_spreadfire()
+	test_nomad_formation()
 	test_nomad_wave()
 	test_campaign_losses()
 	test_solinite()

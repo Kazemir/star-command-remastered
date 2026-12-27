@@ -31,6 +31,7 @@ func step(sim:Sim):
 			if u.owner!=owner or u.campaign_tag<=0 or not u.alive or u.step_size<=0: continue
 			if u.refresh_order or sim.rng.randi()%300==0:
 				direct(sim,u,buildings)
+			if u.academy_target: advance_to_academy(sim,u)
 		execute(sim,owner,buildings,side,plan.orders[side.pc])
 
 # 0xD958..0xDAB7. The CD clock wraps from 60001 to 10 (0x21E24).
@@ -196,11 +197,18 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 			if sim.battle.hostile(u,sim.battle.pursuit.get(u)): return
 			target=nearest(sim,u,false)
 	u.computer_pilot=true
+	var academy:=target if target and target.kind==school and u.frame.size==Sim.SHIP else null
+	if u.academy_target!=academy:
+		u.academy_target=academy
+		u.academy_goal=Vector2i(-1,-1)
+		u.academy_delay=0
+		u.waiting=0
 	var point:=Vector2(u.rally)*Sim.CELL+Vector2(u.frame.size.x/2,23-u.frame.size.y/2)
 	# 0x1AB58 cancels both targets on rally. An attack changes only
 	# the pursuit pointer, so a gun can finish engaging a nearby ship.
 	sim.battle.pursuit.erase(u)
 	sim.battle.goal_cells.erase(u)
+	if academy: return
 	if target:
 		point=target.pos
 		if sim.battle.can_pursue(u) and sim.battle.hostile(u,target):
@@ -209,3 +217,36 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	else:
 		sim.battle.targets.erase(u)
 	sim.movement.pursue(u,point)
+
+# CD distinguishes selecting an academy (0x1AAA0) from updating the
+# navigation goal (0xAE72). Repeating the order does not restart the trip.
+func advance_to_academy(sim:Sim,u:Sim.Unit):
+	var school:=u.academy_target
+	if not school.alive or school.owner!=u.owner:
+		u.academy_target=null
+		u.refresh_order=true
+		return
+	if u.moving or sim.battle.pursuit.has(u): return
+	var base:=Vector2i((school.hull_anchor()/Sim.CELL).floor())
+	var delta:=(u.academy_goal-base).abs()
+	if sim.rng.randi()%30==0 and maxi(delta.x,delta.y)>=2:
+		u.academy_goal=base
+		u.academy_delay=1
+		u.waiting=0
+		u.course.clear()
+		return
+	if u.academy_goal.x<0 or not u.course.is_empty(): return
+	if u.academy_delay>0:
+		u.academy_delay-=1
+		if u.academy_delay==0: sim.movement.academy_path(u)
+		return
+	# 0x1381C accepts any of the four tiles under the hull.
+	var anchor:=sim.cell_at(u.pos)
+	if Rect2i(anchor+Vector2i.UP,Vector2i(2,2)).has_point(u.academy_goal): return
+	u.waiting+=1
+	if u.waiting in [15,80]:
+		u.academy_goal=sim.movement.perimeter_goal(base,sim.rng.randi()%Sim.Movement.PERIMETER.size())
+		u.academy_delay=maxi(1,sim.rng.randi()%maxi(1,u.stats[7]))
+	elif u.waiting>=100:
+		u.academy_target=null
+		u.waiting=0

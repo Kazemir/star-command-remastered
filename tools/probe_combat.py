@@ -48,7 +48,7 @@ def fresh_cpu():
     return machine
 
 # CAMP31 opening without shortening the charge cycle or the 2000-tick wait.
-def camp31_wave():
+def camp31_wave(isolated=False):
     data=ROOT/'game/assets/data'
     global draw
     sector=json.loads((data/'camp31.json').read_text())
@@ -82,6 +82,9 @@ def camp31_wave():
     put(arena+0x5c467+20000+7*20,-1,0,7,0,0)
     grid=bytearray(19200)
     for i,j in sector['blocked']: grid[i*120+j]=1
+    for i,j,code in sector['resources']:
+        if code==107:
+            for a in (i,i+1): grid[a*120+j-1:a*120+j+1]=bytes([1,1])
     school=impact
     def locate(u,owner,cls,kind,i,j):
         put(u+0xc,owner,cls,kind)
@@ -125,7 +128,16 @@ def camp31_wave():
     put(arena+0xc,0x270000)
     builds=[]
     pulses=[[] for _ in range(5)]
-    for tick in range(1,3290):
+    if isolated:
+        # Keep the original first order. Loop on a no-op instead of
+        # building reinforcements, leaving all map objects stationary.
+        put(arena+0x5c467+20000+20,-1,0,1,0,0)
+        trace=(ROOT/'game/tests/camp31_spreadfire.txt').read_text().splitlines()
+        assert hashlib.sha256(grid).hexdigest()==trace[0]
+        steps={t:(x,y) for t,x,y in (map(int,line.split()) for line in trace[1:])}
+        cell=steps[495]
+        pixel=[24*c for c in cell]
+    for tick in range(1,1006 if isolated else 3290):
         # Controlled draws, including a simultaneous order refresh every 300 ticks.
         draw=0 if tick%300==0 else 1
         put(0xfe08,tick)
@@ -141,6 +153,17 @@ def camp31_wave():
                 old=get(u+0x18c),get(u+0x188)
                 run(0x11a0a,0x11fbe,edi=arena,esi=school,ebp=u)
                 if old!=(get(u+0x18c),get(u+0x188)): pulses[n].append(tick)
+        if isolated and tick>=495:
+            cell=steps.get(tick,cell)
+            for axis,c in enumerate(cell):
+                pixel[axis]+=max(-1,min(1,24*c-pixel[axis]))
+            assert (get(ship+0x2c),get(ship+0x30))==cell,tick
+            # The CD constructor includes the viewport origin (135,25)
+            # and the 23 pixel offset to the lower left of the cell.
+            assert [get(ship+0x24)-135,get(ship+0x28)-48]==pixel,tick
+            if tick==496: assert get(ship+4)==school
+            if tick==600: assert (get(ship+0x3c),get(ship+0x40))==(127,100)
+            if tick==831: assert (get(ship+0x3c),get(ship+0x40))==(126,99)
         if 1565<=tick<1800:
             assert get(ship+0x18c)==3 and get(ship+4)==school
             assert cpu.mem_read(ship+0x20c,1)==bytes([0])
@@ -151,14 +174,17 @@ def camp31_wave():
             assert [(get(u+0x2c),get(u+0x30)) for u in fleet]==[
                 (108,84),(127,88),(129,102),(125,100),(118,84)]
         if tick==3288: assert get(pc)==7 and all(get(u+0xe8)==3 for u in fleet)
+    if isolated:
+        assert builds==[(495,14,138,96)] and pulses[0]==[1005]
+        print("CD CAMP31 isolated Spreadfire: occupancy, 511 ticks and first pulse OK")
+        return
     assert builds==[(495,14,138,96),(693,15,138,96),(891,15,140,96),
                     (1089,14,138,96),(1287,16,138,96)]
     assert [p[0] for p in pulses]==[1005,1125,1485,1565,1725]
     assert [p[14] if len(p)>=15 else None for p in pulses]==[1565,2805,None,None,2405]
     flagship,terran=get(arena+0x7f56),get(arena+0x7f26+12)
     assert all(get(u+4)==flagship for u in fleet)
-    # Isolate target selection from path differences. Replay the Godot
-    # seed-31 formation in the same coordinate system as player objectives.
+    # Isolate target selection using the same fixed formation as Godot.
     for u,(i,j) in zip(fleet,[(108,84),(110,84),(108,86),(108,82),(106,83)]):
         put(u+0x24,i*24,j*24,i,j)
         put(u+4,0)
@@ -189,6 +215,8 @@ def camp31_wave():
 
 cpu = fresh_cpu()
 draw = 1
+camp31_wave(isolated=True)
+cpu = fresh_cpu()
 camp31_wave()
 
 cpu = fresh_cpu()
