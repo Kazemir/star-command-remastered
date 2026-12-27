@@ -373,8 +373,8 @@ fleet_sheet()
 output('basic.json').write_text(json.dumps(level,ensure_ascii=False,separators=(',',':')),encoding='utf8')
 combat_sheet()
 missiles = [list(map(int,r.split())) for r in (CD/'cd/STARCOM/DATA/MISSSTAT.TXT').read_text().splitlines() if r.strip()]
-assert len(missiles[115]) == 16
-output('blast.json').write_text(json.dumps(missiles[115]))
+assert len(missiles) == 118 and all(len(row) == 16 for row in missiles)
+output('missile_stats.json').write_text(json.dumps(missiles))
 for n in [60,66,22,34,46,15,1,2,3,4,9,11,13,14,23,24,25,26,27,28,5,6,7,8,29,16,17,18,19,20,21,30,31,32,33,36,37,38,39,40,41,42,43,44,65,35,45,47,48,49,59,61,62,64,67,68,*range(69,112),114,115,116,117]:
     copy(f'audio/fx-{n:03}.wav')
 # 0x2BD7F and 0x3191E: keep each CD movie's frame rate and soundtrack.

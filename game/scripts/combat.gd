@@ -135,7 +135,7 @@ class Flash:
 	func sprite() -> Rect2:
 		return Rect2(frame*size,row,size,size)
 
-var blast:=PackedInt32Array(JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/blast.json")))
+static var missile_stats:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/missile_stats.json"))
 var repairs:Array[Shot]=[]
 var model_ref:WeakRef
 var sim:Sim:
@@ -225,6 +225,10 @@ func forget(u:Sim.Unit):
 # CD 0x1575D clears both references before the next weapon pass.
 # A stale target would bypass the one-in-ten search gate at 0xCE86.
 func remove_target(v:Sim.Unit):
+	# CD 0x15800..0x15812 clears references without ending the flight.
+	for s in shots:
+		if s.target==v: s.target=null
+		if s.source==v: s.source=null
 	for u in targets.keys():
 		if targets[u]==v:
 			targets.erase(u)
@@ -488,7 +492,7 @@ func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
 	for pool in [shots,fighters,repairs]:
 		for s:Shot in pool:
-			if not s.source.alive or (u.owner==0)==(s.source.owner==0) or s.durability<=0: continue
+			if not s.source or not s.source.alive or (u.owner==0)==(s.source.owner==0) or s.durability<=0: continue
 			if s is Fighter:
 				if s.source.kind==OMNI or s.ammo==0: continue
 			elif not interceptable(s.model): continue
@@ -626,6 +630,7 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 		var s:=Shot.new()
 		s.source=u
 		s.target=v
+		s.endpoint=v.pos
 		s.speed=3 if u.kind==0 else u.stats[6]
 		s.model=u.stats[11]
 		s.primary=sector(v.pos-u.pos)
@@ -665,7 +670,9 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
 		var previous:=v.owner
 		if not source:
-			sim.resolve_effect(v,Sim.State.roll_pairs(blast,0,sim.rng),-1,origin)
+			# CD 0x15EF5 falls back to the projectile model without a shooter.
+			var stats:=PackedInt32Array(missile_stats[model])
+			sim.resolve_effect(v,Sim.State.roll_pairs(stats,0,sim.rng),-1,origin)
 		elif source.kind==55:
 			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
 		else:
@@ -920,7 +927,9 @@ func steer(n:int,goal:int,period:int,source:RandomNumberGenerator=null) -> int:
 
 # Guided mode 1, 0x1E8BD. Both headings contribute to the displacement.
 func guide(s:Shot) -> bool:
-	return guide_to(s,s.target.pos if s.target else s.endpoint,null,s.turn_period)
+	# 0x1E8C6 keeps the last sampled point when tracking is lost.
+	if s.target: s.endpoint=s.target.pos
+	return guide_to(s,s.endpoint,null,s.turn_period)
 
 func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null,secondary_period:=4) -> bool:
 	var delta:=(destination-s.pos).abs()
@@ -938,8 +947,8 @@ func fly():
 	var active:Array[Shot]=[]
 	for s in shots:
 		s.ticks+=1
-		if s.ticks>6*Sim.STEP_HZ or not s.source.alive: continue
-		if not s.fixed and s.target and not hostile(s.source,s.target): continue
+		if s.ticks>6*Sim.STEP_HZ: continue
+		if not s.fixed and s.source and s.target and not hostile(s.source,s.target): continue
 		if s.durability<=0: continue
 		if s.fixed:
 			if s.remaining>0:

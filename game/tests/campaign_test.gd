@@ -282,7 +282,7 @@ func test_raid_battle(turn_first:bool):
 		# Hold idle headings and allow a fresh search on every weapon pass.
 		sim.battle.idle_rng.seed=31
 		if tick==901: fleet[3].pos=sim.nav.get_point_position(Vector2i(100,35))
-		if tick==964:
+		if tick==960:
 			var flagship:=sim.spawn(6,0,sim.nav.get_point_position(Vector2i(10,46)),"Flagship")
 			fleet[0].campaign_tag=3
 			sim.enemy_ai.direct(sim,fleet[0],{})

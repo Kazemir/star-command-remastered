@@ -251,7 +251,47 @@ func test_targets():
 	chase.advance(50.0)
 	check(chase.ended,"mobile round completes")
 
+# Same positions, turns and damage draws as after_death in probe_combat.py.
+func test_after_death():
+	for guided in [false,true]:
+		for kill_gun in [true,false]:
+			var sim:=Duel.Sim.new(31)
+			sim.units.clear()
+			sim.terrain_solid.clear()
+			var battle:=FlightProbe.new(sim)
+			sim.battle=battle
+			var gun:=sim.spawn(53 if guided else 15,0 if guided else 2,Vector2(960,1200),"")
+			var victim:=sim.spawn(15 if guided else 33,2 if guided else 0,Vector2(1200,1200),"")
+			var other:=sim.spawn(14 if guided else 53,victim.owner,Vector2(1200,960),"")
+			gun.readiness=10
+			sim.rng.seed=6677 # Rifleman centre aim
+			if guided: battle.launch(gun,victim)
+			else: battle.fire_driver(gun,victim)
+			var rounds:=battle.shots.duplicate()
+			var arrival:=19 if guided else 17
+			var count:=2 if guided else 1
+			var timing:=rounds.size()==count
+			for tick in range(1,arrival+1):
+				if guided and tick==2: victim.pos.y=1224
+				if tick==4:
+					var dead:=gun if kill_gun else victim
+					sim.resolve_effect(dead,PackedInt32Array([100,0,0,0,0,0,0,0]),2 if dead.owner==0 else 0)
+					if not kill_gun: other.pos=victim.pos
+				if guided and kill_gun and tick==6: victim.pos.y=1248
+				if tick==arrival: sim.rng.seed=334 # Zero shield rolls for both impacts
+				battle.fly()
+				timing=timing and battle.shots.size()==(0 if tick==arrival else count)
+			var hit:=victim if kill_gun else other
+			var point:=Vector2(1191,1243 if kill_gun else 1219) if guided else Vector2(1200,1200)
+			var expected:=[29,29,0] if kill_gun else [49,50,1]
+			if guided: expected=[26,28,0] if kill_gun else [28,30,0]
+			var actual:=[hit.hp[0],hit.maximum[0],gun.xp]
+			var label:="weapon %d after %s death"%[gun.kind,"shooter" if kill_gun else "target"]
+			check(timing and rounds.all(func(s): return s.pos==point),label+" flight")
+			check(actual==expected,label+" shield, maximum and XP %s"%[actual])
+
 func _initialize():
+	test_after_death()
 	test_carrier_flight()
 	test_targets()
 	test_guidance()

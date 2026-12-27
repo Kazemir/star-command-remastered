@@ -2606,8 +2606,8 @@ def nomad_raid(turn_first):
                 cpu.mem_write(occupancy+i*120+j,b'\0')
                 cpu.mem_write(occupancy+(i+50)*120+j,b'\1')
             put(scout+0x24,2400,840,100,35,100,35,100,35)
-        draw=1 if 901<=tick<964 else 30
-        if tick==964:
+        draw=1 if 901<=tick<960 else 30
+        if tick==960:
             # Force the next raid refresh with a registered distant flagship.
             base=scout+0x300
             put(base+0xc,0,1,6)
@@ -2638,6 +2638,7 @@ def nomad_raid(turn_first):
                 hp=prev[k][4]
                 if hp<get(u+0x4c):
                     put(u+0x4c,hp)
+                    if tick==484 and k==2: continue  # Last Rifleman round has no attacker.
                     if hp:
                         put(impact+4,target if k!=2 else ship)
                         run(0x16076,0x16186,edi=world,esi=u,ebp=impact)
@@ -2827,3 +2828,64 @@ for case in cases:
     kind,seed,offset,other,arrival,first_loss,second_loss=map(int,case.split())
     crossing_fire(kind,offset,other,arrival,first_loss,second_loss)
 print("CD Nomad crossing: 17 cases including misses, friendly fire and two credits OK")
+
+def after_death(kind,kill_gun):
+    global draw
+    spread,rifle,base,scout=setup_nomad_raid(False)
+    gun,victim,other=(base,rifle,spread) if kind==53 else (rifle,scout,base)
+    shots=capture_raid_rounds()
+    for addr in (0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    def skip_fx(machine,*args):
+        machine.reg_write(x.UC_X86_REG_EIP,0x16608)
+    cpu.hook_add(UC_HOOK_CODE,skip_fx,begin=0x163bf,end=0x163bf)
+    put(gun,victim,victim)
+    put(gun+0x24,960,1200)
+    put(victim+0x24,1200,1200)
+    put(other+0x24,1200,960)
+    put(gun+0x1a4,*rows[kind*7][12:28])
+    model=rows[kind*7][11]
+    stats=[list(map(int,l.split())) for l in (CD/'DATA/MISSSTAT.TXT').read_text().splitlines() if l.strip()]
+    put(world+0x58907+model*64,*stats[model])
+    draw=50 if kind==15 else 0
+    run(0x120c8,0xceed,esi=gun,edi=world)
+    # Link the captured rounds for the CD death pass.
+    assert len(shots)==(2 if kind==53 else 1)
+    put(get(world+0x10),shots[0])
+    for a,b in zip(shots,shots[1:]):put(a+0x88,b)
+    dead=gun if kill_gun else victim
+    recipient=victim if kill_gun else other
+    draw=0
+    hits=[]
+    for tick in range(1,20):
+        if tick==6 and kill_gun and kind==53:put(victim+0x28,1248)
+        if tick==2 and kind==53:put(victim+0x28,1224)
+        if tick==4:
+            put(dead+0x4c,0)
+            put(dead+0xe8,-1)
+            run(0x143ed,0x15872,edi=world,ebp=dead,limit=50000)
+            run(0x158d8,0x158e1,edi=world,ebp=dead)
+            if not kill_gun:put(other+0x24,1200,1224 if kind==53 else 1200)
+            for a in shots:
+                assert get(a)==(victim if kill_gun else 0)
+                assert get(a+4)==(0 if kill_gun else gun)
+                assert not get(a+0x78)
+        for a in shots:
+            if get(a+0x78):continue
+            put(stack,0x320000)
+            run(0x1e8bd if kind==53 else 0x1eac4,0x320000,eax=world,edx=a)
+            if get(a+0x78):
+                run(0x15982,0x16833,edi=world,ebp=a)
+                hits.append((tick,get(a+0x28)-12,get(a+0x2c)+12))
+    if kind==15:
+        assert hits==[(17,1200,1200)], hits
+        expected=(29,29,0) if kill_gun else (49,50,1)
+    else:
+        assert hits==[(19,1191,1243 if kill_gun else 1219)]*2, hits
+        expected=(26,28,0) if kill_gun else (28,30,0)
+    actual=get(recipient+0x4c),get(recipient+0x50),get(gun+0x188)
+    assert actual==expected,(kind,kill_gun,actual)
+
+for k in (15,53):
+    for dies in (True,False):after_death(k,dies)
+print("CD Rifleman and Missile Base: flight, impact and credit after death OK")
