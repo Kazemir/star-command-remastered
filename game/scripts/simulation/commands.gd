@@ -215,13 +215,11 @@ func destroy(u:Sim.Unit):
 	sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
 
 # CD 0xFD6D accepts classes 0, 1, 4 and 5. All of them are 46x46 hulls, so
-# both ships stay on the grid.
+# both ships stay on the grid. Neither charge nor range matters: the click
+# (0x2D855), the order (0x174B3) and the swap (0xFD3A) never test them.
 func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
-	if other.frame.size!=actor.frame.size:
+	if other.frame.size!=actor.frame.size or not sim.battle.can_target(actor,other):
 		sim.notice.emit("Switcher не меняется местами с этим объектом")
-		return false
-	if not sim.battle.in_range(actor,other) or actor.readiness<Sim.State.READY:
-		sim.notice.emit("Switcher должен быть готов и находиться в радиусе цели")
 		return false
 	sim.battle.forget(actor)
 	sim.battle.targets[actor]=other
@@ -234,7 +232,8 @@ func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
 func try_swap(actor:Sim.Unit):
 	var other:Sim.Unit=sim.battle.targets[actor]
 	for u in [actor,other]: u.stop_after_step()
-	if actor.moving or other.moving or not actor.spend_charge(): return
+	if actor.moving or other.moving: return
+	actor.readiness=mini(Sim.State.READY,actor.stats[8]) # 0xED69
 	sim.battle.fx.show_swap(actor.bounds,other.bounds)
 	var place:=actor.pos
 	actor.pos=other.pos

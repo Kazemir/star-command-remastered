@@ -1489,8 +1489,6 @@ func test_transit():
 	var second:=sim.mother.bounds
 	sim.commands.select_unit(switcher)
 	switcher.readiness=0
-	check(not sim.commands.order(sim.mother.pos) and fx.size()==1,"no swap animation on cooldown")
-	switcher.readiness=10
 	check(sim.commands.order(sim.mother.pos) and fx.size()==2,"swap and portal can overlap")
 	check(fx[1].strip==1 and fx[1].first==first and fx[1].second==second and pulses.is_empty(),"Switcher uses both original positions without generic pulses")
 	for i in 5: sim.battle.fx.advance()

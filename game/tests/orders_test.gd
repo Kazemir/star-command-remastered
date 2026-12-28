@@ -181,6 +181,18 @@ func test_swap_drops_pursuit():
 	check(not sim.battle.pursuit.has(hunters[0]) and not sim.battle.pursuit.has(hunters[1]) and sim.battle.pursuit.get(hunters[2])==bystander,"swap drops pursuit of both hulls only")
 	check(sim.battle.targets.get(hunters[0])==actor and sim.battle.targets.get(hunters[1])==other and hunters.all(func(u): return u.course.size()==1),"gun locks and routes survive the swap")
 
+# CD tests neither charge nor distance at the click, the order or the swap.
+func test_swap_across_map():
+	var sim:=field()
+	var actor:=sim.spawn(35,0,ORIGIN,"Switcher")
+	var other:=sim.spawn(33,0,Vector2(3503,2400),"Explorer")
+	actor.readiness=-50
+	check(sim.commands.switch_places(actor,other) and actor.pos==Vector2(3503,2400) and other.pos==ORIGIN,"uncharged swap across the map")
+	check(actor.readiness==mini(Sim.State.READY,actor.stats[8]),"swap restarts the charge")
+	check(sim.commands.switch_places(actor,other) and actor.pos==ORIGIN,"next swap needs no charge")
+	var enemy:=sim.spawn(33,2,ORIGIN+Vector2(96,0),"Enemy")
+	check(not sim.commands.switch_places(actor,enemy) and actor.pos==ORIGIN,"enemy hull is refused")
+
 func _initialize():
 	test_blocked_raid(0)
 	test_blocked_raid(99)
@@ -193,5 +205,6 @@ func _initialize():
 	for mover in 2: test_swap_waits(mover)
 	test_swap_cancel()
 	test_swap_drops_pursuit()
+	test_swap_across_map()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=43 else 0)
+	quit(1 if failures or checks!=47 else 0)
