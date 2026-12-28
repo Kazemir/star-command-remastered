@@ -27,6 +27,7 @@ class Pad:
 
 const SCOUTS:=[0,11,22,33]
 const CELL := 24
+const NO_CELL := Vector2i(-1,-1)
 const GRID := Vector2i(160,120)
 const WORLD := Vector2(GRID) * CELL
 const FINISH := Vector2(17.5,105.5) * CELL
@@ -55,6 +56,12 @@ class Unit extends "res://scripts/ship_state.gd":
 	var convoy := false
 	var close_attack:=false
 	var attack_delay:=0
+	# Weapon state. Links to other units stay in Combat: two ships that
+	# target each other would otherwise never be freed.
+	var heat:=0
+	var cooling:=false
+	var rescan:=false
+	var goal_cell:=NO_CELL
 	var moving := false
 	# CD 0xBBDF..0xBC9D commits the destination before 0xACB3
 	# interpolates the sprite. A new order starts at that same cell.
@@ -88,7 +95,11 @@ class Unit extends "res://scripts/ship_state.gd":
 		keep_reserved_step()
 		if course.is_empty(): moving=false
 		waiting=0
-	var heading := 0.0
+	# CD +0x84: sixteen sectors, clockwise from north. Saves store the angle.
+	var facing:=0
+	var heading:float:
+		get: return facing*PI/8
+		set(value): facing=posmod(roundi(value*8/PI),16)
 	var idle_goal:=-1
 	var head_dir:=0
 	var head_goal:=0
@@ -108,10 +119,8 @@ class Unit extends "res://scripts/ship_state.gd":
 	func turn_to(goal:int):
 		# 0xBCC3: clockwise on an exact half-turn, including sector wrap.
 		if turned: return
-		var current:=posmod(roundi(heading*8/PI),16)
-		var diff:=posmod(goal-current,16)
-		if diff!=0: current=posmod(current+(1 if diff<=8 else -1),16)
-		heading=current*PI/8
+		var diff:=posmod(goal-facing,16)
+		if diff!=0: facing=posmod(facing+(1 if diff<=8 else -1),16)
 		turned=diff!=0
 
 	# CD +0x94..+0xA8. Animations overlap, but an active slot cannot restart.

@@ -38,7 +38,7 @@ func test_blocked_raid(ticks:int):
 	check(sim.battle.pursuit.get(ship)==base and ship.waiting==ticks and ship.course.size()==26,"retarget after %d blocks"%ticks)
 	sim.movement.move_ship(ship)
 	if ticks==99:
-		check(ship.waiting==0 and ship.course.is_empty() and not sim.battle.pursuit.has(ship) and not sim.battle.goal_cells.has(ship),"CODE-03 timeout after retarget")
+		check(ship.waiting==0 and ship.course.is_empty() and not sim.battle.pursuit.has(ship) and ship.goal_cell==Sim.NO_CELL,"CODE-03 timeout after retarget")
 	else:
 		check(ship.waiting==1 and ship.course.size()==26 and sim.battle.pursuit.get(ship)==base,"fresh order survives first block")
 
@@ -71,14 +71,14 @@ func test_scan_and_fire():
 	var gun:=sim.spawn(14,2,ORIGIN,"Spreadfire")
 	var enemy:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
 	gun.readiness=Sim.State.READY
-	sim.battle.rescan[gun]=true
+	gun.rescan=true
 	sim.battle.update()
 	check(sim.battle.targets.get(gun)==enemy and sim.battle.pursuit.get(gun)==enemy,"scan establishes both links")
-	check(not sim.battle.heat.has(gun) and not sim.battle.rescan.has(gun),"first scan consumes request without firing")
+	check(gun.heat==0 and not gun.rescan,"first scan consumes request without firing")
 	sim.battle.update()
-	check(sim.battle.heat.get(gun)==5,"second tick fires")
+	check(gun.heat==5,"second tick fires")
 	sim.battle.send_home(gun)
-	check(not sim.battle.targets.has(gun) and not sim.battle.pursuit.has(gun) and not sim.battle.goal_cells.has(gun) and sim.battle.heat.get(gun)==5,"retreat preserves heat")
+	check(not sim.battle.targets.has(gun) and not sim.battle.pursuit.has(gun) and gun.goal_cell==Sim.NO_CELL and gun.heat==5,"retreat preserves heat")
 
 func test_player_timeout():
 	var sim:=field()
@@ -88,7 +88,7 @@ func test_player_timeout():
 	ship.waiting=99
 	ship.course.append(ORIGIN+Vector2(24,0))
 	check(sim.movement.blocked_step(ship)==Sim.Unit.Wait.EXPIRED and ship.course.is_empty(),"player path expires")
-	check(sim.battle.pursuit.get(ship)==target and sim.battle.goal_cells.get(ship)==sim.cell_at(target.pos),"player keeps destination")
+	check(sim.battle.pursuit.get(ship)==target and ship.goal_cell==sim.cell_at(target.pos),"player keeps destination")
 
 # The route grids hold terrain, buildings and solinite, never ships.
 func test_route_cache():

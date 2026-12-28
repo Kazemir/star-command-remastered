@@ -46,14 +46,14 @@ func test_burst_orders():
 				sim.commands.halt()
 				sim.commands.order(gun.pos+Vector2(0,96))
 				sim.commands.order(enemy.pos)
-				check(sim.battle.heat.get(gun)==55 and sim.battle.cooling.has(gun),"Spreadfire orders preserve burst heat")
+				check(gun.heat==55 and gun.cooling,"Spreadfire orders preserve burst heat")
 			if volleys.size()==12: break
 		sim.battle.shots.clear()
 	check(volleys.size()==12 and volleys[11]-volleys[10]==55,"Spreadfire waits 55 ticks after repeated attack")
 	sim.resolve_effect(gun,PackedInt32Array([0,0,0,0,0,0,200,0]),2)
-	check(gun.owner==2 and sim.battle.heat.get(gun)==5 and not sim.battle.pursuit.has(gun),"capture retains heat and cancels pursuit")
+	check(gun.owner==2 and gun.heat==5 and not sim.battle.pursuit.has(gun),"capture retains heat and cancels pursuit")
 	sim.resolve_effect(gun,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
-	check(not gun.alive and not sim.battle.heat.has(gun) and not sim.battle.cooling.has(gun),"destroyed Spreadfire releases weapon state")
+	check(not gun.alive and gun.heat==0 and not gun.cooling,"destroyed Spreadfire releases weapon state")
 
 func test_close_attack():
 	var sim:=Mission.new()
@@ -106,10 +106,10 @@ func test_halt_ownership():
 		ship.course.append(ship.pos+Vector2(24,0))
 		ship.moving=true
 		sim.battle.focus(ship,friend if ship==enemy else enemy)
-	sim.battle.cooling[enemy]=true
+	enemy.cooling=true
 	sim.commands.select_unit(enemy)
 	sim.commands.halt()
-	check(sim.selected==[enemy] and enemy.moving and sim.battle.cooling.has(enemy),"inspect enemy without stopping or resetting fire")
+	check(sim.selected==[enemy] and enemy.moving and enemy.cooling,"inspect enemy without stopping or resetting fire")
 	sim.selected.append(friend)
 	sim.commands.halt()
 	check(sim.battle.pursuit.get(enemy)==friend and enemy.course.size()==1 and enemy.moving,"halt leaves hostile pursuit intact")
@@ -545,7 +545,7 @@ func test_building_approach(auto_scan:bool):
 		for tick in range(1,201):
 			# Hold the optional scans off, then force them on every tick.
 			if auto_scan:
-				for u in fleet: sim.battle.rescan[u]=true
+				for u in fleet: u.rescan=true
 			sim.rng.seed=7
 			sim.tick(Mission.STEP_DT)
 			for shot in sim.battle.shots:
@@ -1246,7 +1246,7 @@ func test_blockade():
 	for i in 10:
 		station.readiness=10
 		sim.battle.fire_driver(station,scout)
-	check(sim.battle.cooling.has(station),"eleventh shot starts burst pause")
+	check(station.cooling,"eleventh shot starts burst pause")
 	for u in sim.explorers.duplicate():
 		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0]))
 	check(sim.explorers.is_empty() and not sim.finished and station.alive,"losing scouts does not end play")
@@ -1286,7 +1286,7 @@ func test_droids():
 	droid.pos=Vector2(15,30)*24+Vector2.ONE*11.5
 	scout.pos=Vector2(25,30)*24+Vector2(23,0)
 	droid.readiness=10
-	sim.battle.rescan[droid]=true
+	droid.rescan=true
 	sim.tick(.05)
 	check(sim.battle.pursuit.get(droid)==scout and not droid.course.is_empty(),"droid chases beyond firing range")
 	var crossed:=false

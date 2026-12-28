@@ -123,7 +123,7 @@ func draw_field():
 			draw_dashed_line(p,u.course[-1],Color(CYAN,.5),1,4)
 			draw_arc(u.course[-1],5,0,TAU,18,CYAN,1)
 		var src:Rect2=app.sector.units.art(u)
-		var flip:=not u.is_turret and not u.has_head and u.pads.is_empty() and wrapf(u.heading,-PI,PI)<0
+		var flip:=not u.is_turret and not u.has_head and u.pads.is_empty() and u.facing>=8
 		draw_set_transform(origin+p*scale_factor,0,Vector2(-1 if flip else 1,1)*scale_factor)
 		var dest:=Rect2(-u.frame.size*.5,u.frame.size)
 		var sheet:Texture2D=app.sector.units.sheet_for(u)

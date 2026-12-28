@@ -148,8 +148,6 @@ var sim:Sim:
 # Idle turns should not perturb the seeded combat rolls.
 var idle_rng:=RandomNumberGenerator.new()
 var order_rng:=RandomNumberGenerator.new()
-var heat:Dictionary={}
-var cooling:Dictionary={}
 var shots:Array[Shot]=[]
 var fighters:Array[Fighter]=[]
 var visible_fighters:Array[Fighter]=[]
@@ -162,8 +160,6 @@ var destruction:=preload("destruction.gd").new()
 var targets:Dictionary={}
 # Separate pointers in DOS: current firing target and destination (+4).
 var pursuit:Dictionary={}
-var goal_cells:Dictionary={}
-var rescan:Dictionary={}
 var contacts:=0
 
 func _init(model:Sim):
@@ -219,14 +215,13 @@ func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 # A fresh automatic lock has no planned cell yet. An explicit order
 # already knows its destination. Neither operation changes the gun lock.
-func set_pursuit(u:Sim.Unit,v:Sim.Unit,goal:=Vector2i(-1,-1)):
+func set_pursuit(u:Sim.Unit,v:Sim.Unit,goal:=Sim.NO_CELL):
 	pursuit[u]=v
-	if goal==Vector2i(-1,-1): goal_cells.erase(u)
-	else: goal_cells[u]=goal
+	u.goal_cell=goal
 
 func clear_pursuit(u:Sim.Unit):
 	pursuit.erase(u)
-	goal_cells.erase(u)
+	u.goal_cell=Sim.NO_CELL
 
 func clear_targets(u:Sim.Unit):
 	targets.erase(u)
@@ -238,10 +233,10 @@ func forget(u:Sim.Unit):
 	u.attack_delay=0
 	# CD +0x215/+0x219 belong to the weapon, independent of orders.
 	if not u.alive:
-		heat.erase(u)
-		cooling.erase(u)
+		u.heat=0
+		u.cooling=false
 	clear_targets(u)
-	rescan.erase(u)
+	u.rescan=false
 
 # CD 0x1575D clears both references before the next weapon pass.
 # A stale target would bypass the one-in-ten search gate at 0xCE86.
@@ -272,7 +267,7 @@ func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	if not close_attack and not in_range(u,v):
 		u.attack_delay=mini(15,2+order_rng.randi()%15)
 	set_pursuit(u,v,sim.cell_at(v.pos))
-	rescan[u]=true
+	u.rescan=true
 
 # 0xCBF0 tests the lower-left anchors before forcing an immediate scan.
 # A regular scan can still acquire the target by centre distance (0x1C1FA).
@@ -281,6 +276,11 @@ func preferred_in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if v.kind<50 or v.frame.size==Sim.SHIP: return true
 	var delta:=(u.hull_anchor()-v.hull_anchor()).abs()
 	return maxf(delta.x,delta.y)<u.stats[10]+radius(v)
+
+func take_rescan(u:Sim.Unit) -> bool:
+	var requested:=u.rescan
+	u.rescan=false
+	return requested
 
 func acquire(u:Sim.Unit) -> Sim.Unit:
 	var preferred:Sim.Unit=pursuit.get(u)
@@ -329,7 +329,7 @@ func scan_contacts(u:Sim.Unit,preferred:Sim.Unit) -> Sim.Unit:
 			if next: set_pursuit(u,next)
 			else:
 				clear_pursuit(u)
-				# 0x1D5DA clears the pointer, not the last ordered cell.
+				# 0x1D5DA clears the pointer. The ship keeps its current course.
 				if not sim.sector_id:
 					u.stop_after_step()
 	return best
@@ -348,17 +348,17 @@ func refresh_capture(u:Sim.Unit):
 	# The destination is the lower-left tile, including for a 4x4 StatCon.
 	var anchor:=v.committed_pos+Vector2(-1,1)*(v.frame.size-Sim.SHIP)/2
 	var cell:=sim.cell_at(anchor)
-	var goal:Vector2i=goal_cells.get(u,sim.cell_at(u.committed_pos))
+	var goal:Vector2i=u.goal_cell if u.goal_cell!=Sim.NO_CELL else sim.cell_at(u.committed_pos)
 	var delta:Vector2i=(cell-goal).abs()
 	if maxi(delta.x,delta.y)>=2 and order_rng.randi()%30==0:
-		goal_cells[u]=cell
+		u.goal_cell=cell
 		u.waiting=0
 		sim.movement.pursue(u,anchor,v)
 		if u.owner==0: u.attack_delay=u.repath_delay
 	elif u.course.is_empty() and goal!=sim.cell_at(u.pos):
 		# A partial route stops at the hull. CD still counts blocked
 		# steps toward the occupied destination (e.g. StatCon).
-		if sim.movement.blocked_step(u)==Sim.Unit.Wait.EXPIRED: goal_cells.erase(u)
+		if sim.movement.blocked_step(u)==Sim.Unit.Wait.EXPIRED: u.goal_cell=Sim.NO_CELL
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
@@ -377,21 +377,21 @@ func follow(u:Sim.Unit):
 		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.keep_reserved_step()
-		goal_cells.erase(u)
+		u.goal_cell=Sim.NO_CELL
 		return
 	var cell:=sim.cell_at(v.pos)
-	if goal_cells.has(u):
-		var delta:Vector2i=(cell-goal_cells[u]).abs()
+	if u.goal_cell!=Sim.NO_CELL:
+		var delta:Vector2i=(cell-u.goal_cell).abs()
 		if u.close_attack:
 			# Keep firing at rest. Refresh only after a two-cell displacement.
 			if u.moving or maxi(delta.x,delta.y)<2 or sim.rng.randi()%30!=0: return
 		elif not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
 	if u.owner!=0 and u.kind not in [0,EXPLORER]:
 		if u.moving or u.repath_delay>0: return
-		if u.course.is_empty() and goal_cells.has(u) and sim.rng.randi()%30!=0: return
+		if u.course.is_empty() and u.goal_cell!=Sim.NO_CELL and sim.rng.randi()%30!=0: return
 		sim.movement.pursue(u,v.pos)
-		goal_cells[u]=cell
-	elif sim.movement.attack_route([u],v,u.close_attack): goal_cells[u]=cell
+		u.goal_cell=cell
+	elif sim.movement.attack_route([u],v,u.close_attack): u.goal_cell=cell
 
 func send_home(u:Sim.Unit):
 	clear_targets(u)
@@ -422,7 +422,7 @@ func respond(u:Sim.Unit):
 	if targets.erase(u):
 		u.keep_reserved_step()
 	clear_pursuit(u)
-	rescan[u]=true
+	u.rescan=true
 	u.repath_delay=10
 
 func fixed_count(u:Sim.Unit) -> int:
@@ -436,7 +436,7 @@ func fixed_count(u:Sim.Unit) -> int:
 
 # CD 0x108FD: mode 0, fixed destination and burst pauses.
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
-	if cooling.has(u) or not u.spend_charge(): return
+	if u.cooling or not u.spend_charge(): return
 	var origin:=u.pos
 	if u.kind==66: origin+=Vector2(-12,-24)
 	elif u.frame.size.x!=23: origin.y-=8
@@ -450,8 +450,8 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 			fixed_shot(u,v,origin,u.stats[6],i)
 	if u.kind==DRIVER and u.owner>1 and 31 in sim.completed: u.readiness=0
 	if u.kind in [DRIVER,14]:
-		heat[u]=heat.get(u,0)+5
-		if heat[u]>50: cooling[u]=true
+		u.heat+=5
+		if u.heat>50: u.cooling=true
 	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind])
 
 func aim_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
@@ -489,7 +489,7 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	if u.kind not in Sim.PADS:
 		var double_step:=(u.kind in [26,27,52] and fixed_count(u)>=3 and index==1) or (u.kind==26 and u.volley_size==2 and index==0)
 		s.pos+=step_vector(s.primary)*s.speed*(2 if double_step else 1)
-	if u.kind==DRIVER: u.heading=sector(delta)*PI/8
+	if u.kind==DRIVER: u.facing=sector(delta)
 	# CD 0xE578 / 0xE6C4: the Nomad head takes the actual shot direction.
 	if u.kind in [14,15]:
 		u.head_dir=sector(delta)
@@ -742,11 +742,11 @@ func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
 # locked approach but keeps the new captor link and one pending scan.
 func respond_after_capture(v:Sim.Unit,previous:int,locked:bool):
 	if previous<=1 or not can_pursue(v) or v.step_size<=0: return
-	rescan[v]=true
+	v.rescan=true
 	v.repath_delay=10
 	if locked:
 		v.stop_after_step()
-		goal_cells[v]=sim.cell_at(v.committed_pos)
+		v.goal_cell=sim.cell_at(v.committed_pos)
 
 func droid_blast(point:Vector2):
 	# 0x14458: effect 115 has no living source and uses MISSSTAT.
@@ -793,7 +793,7 @@ func auto_repair(u:Sim.Unit):
 	else:
 		if u.course.is_empty(): u.turn_to(goal)
 		if u.kind==12: goal=u.head_dir
-		elif posmod(roundi(u.heading*8/PI),16)!=goal: return
+		elif u.facing!=goal: return
 	if not u.spend_charge(): return
 	var s:=Shot.new()
 	s.source=u
@@ -849,7 +849,7 @@ func idle_turn(u:Sim.Unit):
 	if u.moving or u.turned or not u.course.is_empty():
 		u.idle_goal=-1
 		return
-	if u.idle_goal>=0 and posmod(roundi(u.heading*8/PI),16)!=u.idle_goal:
+	if u.idle_goal>=0 and u.facing!=u.idle_goal:
 		u.turn_to(u.idle_goal)
 	elif idle_rng.randi()%100==0:
 		u.idle_goal=idle_rng.randi()%16
@@ -899,7 +899,7 @@ func update():
 			continue
 		if u.kind in Sim.REPAIRS:
 			# 0xCE86: an idle computer searches on one draw in ten.
-			if u.owner>1 and sim.sector_id and not targets.has(u) and not rescan.erase(u) and sim.rng.randi()%10!=0:
+			if u.owner>1 and sim.sector_id and not targets.has(u) and not take_rescan(u) and sim.rng.randi()%10!=0:
 				idle_turn(u)
 				continue
 			auto_repair(u)
@@ -921,13 +921,13 @@ func update():
 # Keep search and fire adjacent for each unit. A scan can update
 # pursuit even on a tick where this weapon cannot fire.
 func update_weapon(u:Sim.Unit,alien_gun:bool):
-	if cooling.has(u):
-		heat[u]-=1
-		if heat[u]<=0: cooling.erase(u)
+	if u.cooling:
+		u.heat-=1
+		if u.heat<=0: u.cooling=false
 	if can_auto_pursue(u):
 		u.computer_pilot=true
 		if u.repath_delay>0: u.repath_delay-=1
-	var forced:=rescan.erase(u)
+	var forced:=take_rescan(u)
 	var preferred:Sim.Unit=pursuit.get(u)
 	var explicit_target:=u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred)
 	# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
@@ -971,7 +971,7 @@ func aim_and_fire(u:Sim.Unit,v:Sim.Unit,first_aim:bool,alien_gun:bool):
 			if u.head_dir!=goal: return
 	else:
 		if u.course.is_empty() and not first_aim: u.turn_to(goal)
-		if posmod(roundi(u.heading*8/PI),16)!=goal: return
+		if u.facing!=goal: return
 	if alien_gun or u.kind in FIXED: fire_driver(u,v)
 	else: launch(u,v)
 

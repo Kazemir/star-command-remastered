@@ -161,7 +161,7 @@ func test_raid_contacts():
 		school.hp[0]=10
 		scout.hp[0]=30
 		battle.pursuit[gun]=scout
-		battle.rescan[gun]=true
+		gun.rescan=true
 		battle.update()
 		check(battle.targets.get(gun)==school and battle.pursuit.get(gun)==school and gun.readiness==10,"raider %d acquires weaker shield before firing"%kind)
 		battle.pursuit[gun]=scout
@@ -227,7 +227,7 @@ func test_capture_lock(owner:int,kind:int,release:bool):
 		check(not sim.battle.pursuit.has(u),"halt releases captor")
 	u.readiness=10
 	sim.battle.order_rng.seed=24
-	sim.battle.rescan[u]=true
+	u.rescan=true
 	for tick in range(1,4):
 		sim.step_units()
 		sim.battle.update()
@@ -264,14 +264,14 @@ func check_capture_fire(sim:Sim,owner:int,kind:int,ready:int,moving:bool,gate:in
 	var lock_tick:=1 if owner==0 else (10 if gate==1 and ready<10 else gate)
 	var fire_tick:=maxi(lock_tick+1,10-ready)
 	var label:="capture fire %d owner %d ready %d moving %s gate %d"%[kind,owner,ready,moving,gate]
-	check(u.owner==owner and sim.battle.rescan.has(u)==(owner==0),label+" hit")
+	check(u.owner==owner and u.rescan==(owner==0),label+" hit")
 	for tick in range(1,fire_tick+1):
 		sim.battle.order_rng.seed=1
 		sim.step_units()
 		sim.rng.seed=24 if tick in [gate,10] else 1
 		sim.battle.update()
 		var target:=foe if tick>=lock_tick else null
-		if sim.battle.targets.get(u)!=target or sim.battle.rescan.has(u) or sim.battle.shots.size()!=int(tick==fire_tick):
+		if sim.battle.targets.get(u)!=target or u.rescan or sim.battle.shots.size()!=int(tick==fire_tick):
 			check(false,label+" tick %d lock %s shots %d"%[tick,sim.battle.targets.has(u),sim.battle.shots.size()])
 			return
 	check(true,label)
@@ -317,8 +317,8 @@ func check_moving_capture(sim:Sim,owner:int,locked:bool,refresh:bool,capture_tic
 		elif tick>24 and owner==0 and locked:
 			offset=Vector2(24,24*diagonal)
 			cell=Vector2i(36,50+diagonal)
-		if u.pos!=start+offset or sim.cell_at(u.committed_pos)!=cell or (tick>=capture_tick and (u.owner!=owner or sim.battle.goal_cells.get(u)!=goal)):
-			check(false,"%s at %d got %s cell %s goal %s"%[label,tick,u.pos-start,sim.cell_at(u.committed_pos),sim.battle.goal_cells.get(u)])
+		if u.pos!=start+offset or sim.cell_at(u.committed_pos)!=cell or (tick>=capture_tick and (u.owner!=owner or u.goal_cell!=goal)):
+			check(false,"%s at %d got %s cell %s goal %s"%[label,tick,u.pos-start,sim.cell_at(u.committed_pos),u.goal_cell])
 			return
 	check(true,label)
 
@@ -333,7 +333,7 @@ func test_raid_pair():
 	scout.hp[0]=30
 	for u in [spread,rifle]:
 		u.readiness=Sim.State.READY
-		sim.battle.rescan[u]=true
+		u.rescan=true
 	sim.battle.update()
 	check(sim.battle.targets.get(spread)==tower and sim.battle.targets.get(rifle)==tower,"both raiders prefer the weaker tower to a closer escort")
 	scout.hp[0]=5
@@ -432,7 +432,7 @@ func test_raid_battle(turn_first:bool):
 			check(sim.battle.pursuit.get(fleet[0])==flagship,"renewed raid order selects distant flagship")
 		sim.step_units()
 		for u in fleet:
-			if u.alive: sim.battle.rescan[u]=true
+			if u.alive: u.rescan=true
 		sim.battle.update()
 		for k in 3:
 			var u:Sim.Unit=fleet[k]
@@ -908,7 +908,7 @@ func test_defence():
 	sim.units.append(scout)
 	sim.battle.respond(base)
 	sim.battle.acquire(guard)
-	check(not sim.battle.pursuit.has(guard) and not sim.battle.rescan.has(guard),"base hit gives no remote pursuit order")
+	check(not sim.battle.pursuit.has(guard) and not guard.rescan,"base hit gives no remote pursuit order")
 	scout.pos.x-=1
 	sim.battle.acquire(guard)
 	check(sim.battle.pursuit.get(guard)==scout,"guard finds intruder inside its own pursuit radius")

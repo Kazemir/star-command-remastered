@@ -258,7 +258,7 @@ func test_targets():
 	check(battle.acquire(a)==b,"player order survives hit")
 	battle.targets[enemy]=a
 	battle.respond(enemy)
-	check(not battle.targets.has(enemy) and battle.rescan.has(enemy),"computer scout resets lock on hit")
+	check(not battle.targets.has(enemy) and enemy.rescan,"computer scout resets lock on hit")
 	var chase:=Duel.new(1,true)
 	chase.sim.rng.seed=123
 	# Idle turns also affect time to acquire a firing angle.

@@ -39,7 +39,7 @@ func art(u:Sim.Unit) -> Rect2:
 	if uses_sector_art(u):
 		var frame:=u.station_frame
 		if u.kind not in Sim.STATION_FRAMES:
-			frame=posmod(roundi(u.heading*8/PI),16)
+			frame=u.facing
 			# CD 0x87A4, 0x88F6, 0x8B97: -2 uses the opposite frame without reflection.
 			if u.campaign_tag==-2 and frame>8: frame=16-frame
 		return Rect2(Vector2(frame*region.size.x,u.sector_row),region.size)
@@ -48,7 +48,7 @@ func art(u:Sim.Unit) -> Rect2:
 		return region
 	if u.has_head:
 		region.position.y+=u.owner*(region.size.y+23)
-		if u.kind!=66: region.position.x=46*posmod(roundi(u.heading*8/PI),16)
+		if u.kind!=66: region.position.x=46*u.facing
 		return region
 	if u.kind in Sim.STATION_FRAMES:
 		region.position+=Vector2(u.station_frame*46,u.owner*4*46)
@@ -57,7 +57,7 @@ func art(u:Sim.Unit) -> Rect2:
 		region.position=Vector2(92*u.hull_frame,sim.data.wings[str(u.kind)][u.owner][0])
 		return region
 	if u.is_turret:
-		var direction:=posmod(roundi(u.heading*8/PI),16)
+		var direction:=u.facing
 		return Rect2(direction*46,(u.owner*4+u.kind-50)*46,46,46)
 	match u.kind:
 		Sim.PACK:
@@ -67,7 +67,7 @@ func art(u:Sim.Unit) -> Rect2:
 			region.position.x = region.size.x*u.bay_frame
 		_ when u.kind<44 and not u.is_flagship:
 			region.position.y+=u.owner*region.size.y
-			var frame := roundi(absf(wrapf(u.heading,-PI,PI))*8/PI)
+			var frame := mini(u.facing,16-u.facing)
 			region.position.x = region.size.x*frame
 	return region
 
@@ -104,7 +104,7 @@ func draw_unit(u:Sim.Unit):
 	var tile := art(u)
 	var dest := Rect2(-size*.5,size)
 	var sheet:=sheet_for(u)
-	var flip := sheet==fleet and wrapf(u.heading,-PI,PI)<0
+	var flip := sheet==fleet and u.facing>=8
 	draw_set_transform(p,0,Vector2(-1,1) if flip else Vector2.ONE)
 	draw_texture_rect_region(sheet,dest,tile)
 	draw_head(self,sheet,u.kind,u.head_dir,tile,dest)

@@ -167,7 +167,7 @@ func try_launch(base:Sim.Unit=null):
 	shuttle.sample=sample
 	shuttle.pos=base.pos
 	shuttle.speed=1
-	shuttle.primary=posmod(roundi(base.heading*8/PI),16)
+	shuttle.primary=base.facing
 	shuttle.secondary=(shuttle.primary+4)%16
 	base.shuttles.append(shuttle)
 
