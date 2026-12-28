@@ -2698,6 +2698,7 @@ def nomad_raid(turn_first):
         t,k,*state=map(int,line.split())
         trace[t,k]=state
     prev={}
+    gone=set()
     for tick in range(1,67 if turn_first else 990):
         if tick==901:
             # Move the scout outside scan range while Spreadfire is mid-step.
@@ -2725,11 +2726,19 @@ def nomad_raid(turn_first):
         draw=0  # open the 0xCE86 scan gate on every weapon pass
         shots={}
         for k,u in enumerate(fleet[:3]):
-            if get(u+0x4c)<=0: continue
-            if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
+            if u in gone: continue
             requests.clear()
             run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
             shots[u]=len(requests)
+        # 0x143F5 unlinks hulls lost on the previous tick, then the others charge.
+        for u in fleet[:3]:
+            if u in gone: continue
+            if get(u+0x4c)<=0:
+                gone.add(u)
+                put(u+0xe8,-1)
+                run(0x143ed,0x15872,edi=world,ebp=u,limit=50000)
+                run(0x158d8,0x158e1,edi=world,ebp=u)
+            elif get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
         for k,u in enumerate(fleet[:3]):
             # Replay Godot impact timing after all weapons have fired.
             if (tick,k) in trace:
@@ -2737,14 +2746,8 @@ def nomad_raid(turn_first):
                 hp=prev[k][4]
                 if hp<get(u+0x4c):
                     put(u+0x4c,hp)
-                    if tick==484 and k==2: continue  # Last Rifleman round has no attacker.
-                    if hp:
-                        put(impact+4,target if k!=2 else ship)
-                        run(0x16076,0x16186,edi=world,esi=u,ebp=impact)
-                    else:
-                        put(u+0xe8,-1)
-                        run(0x143ed,0x15872,edi=world,ebp=u,limit=50000)
-                        run(0x158d8,0x158e1,edi=world,ebp=u)
+                    put(impact+4,target if k!=2 else ship)
+                    run(0x16076,0x16186,edi=world,esi=u,ebp=impact)
         for k,u in enumerate(fleet[:3]):
             if not prev[k][4]: continue
             exp=prev[k]+[trace.get((tick,k),[0])[-1]]
@@ -2816,15 +2819,15 @@ def nomad_missiles():
     for line in (ROOT/'game/tests/nomad_missiles.txt').read_text().splitlines():
         tick,index,*sample=map(int,line.split())
         trace[tick,index]=sample
-    assert len(trace)==118
+    assert len(trace)==90
     contacts=[]
     for tick in range(1,142):
         draw=30
         run(0xae58,0x2219,limit=5000000,eax=world)
         draw=0
         for u in fleet[:3]:
-            if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
             run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+            if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
         # Exclude Rifleman's unguided return fire.
         missiles=[a for a in created if get(a+0x1c)==37]
         for index,a in enumerate(missiles):
@@ -2845,10 +2848,10 @@ def nomad_missiles():
                 run(0x15c27,0x163bf,edi=world,ebp=a)
                 contacts.append((tick,index,get(wing+0x4c)))
     assert not trace and len(missiles)==4
-    assert contacts==[(85,0,29),(100,1,27),(128,3,25),(129,2,23)],contacts
+    assert contacts==[(85,0,29),(87,1,28),(121,2,26),(121,3,25)],contacts
 
 nomad_missiles()
-print("CD Missile Base: 118 guidance steps and four independent Rifleman impacts OK")
+print("CD Missile Base: 90 guidance steps and four independent Rifleman impacts OK")
 
 # Use the raid's launch schedule and random draws. CD dispatch sets the
 # aim point, velocity and lifetime. Resolve simultaneous arrivals in order.
@@ -2867,7 +2870,7 @@ def nomad_return_fire():
         put(u+0x1a4,*rows[get(u+0x14)*7][12:28])
     active={}
     records=[]
-    for tick in range(122,238):
+    for tick in range(123,236):
         if tick in launches:
             kind,dy,dx,x0=launches[tick]
             u=ship if kind==14 else wing
@@ -2904,7 +2907,7 @@ def nomad_return_fire():
     assert get(target+0x4c)==42
 
 nomad_return_fire()
-print("CD Nomad return fire: 18 shots, 238 flight positions and eight hits OK")
+print("CD Nomad return fire: 18 shots, 223 flight positions and eight hits OK")
 
 # Same southbound pair as test_crossing_fire. Replay the two spread
 # remainders, then let the CD victim loop visit every hull at impact.
@@ -3247,8 +3250,8 @@ def capture_orders(owner,station=False,enemy=False,scan=True,kind=14,release=Fal
         draw=30 if tick in (1,110) else 1
         run(0xae58,0x2219,limit=5000000,eax=world)
         draw=0 if scan else 1
-        if get(u+0x7c)<10:run(0x158fd,0x15964,ebp=u)
         run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+        if get(u+0x7c)<10:run(0x158fd,0x15964,ebp=u)
         if enemy:
             assert get(u)==foe and get(u+4)==(foe if owner else (0 if release else gun))
             assert len(shots)==int(tick>=2)
@@ -3336,13 +3339,13 @@ def capture_fire(owner,kind,ready,moving,gate):
     capture_hit(u,gun,owner)
     assert get(u+0x178)==int(owner==0)
     lock=1 if owner==0 else (10 if gate==1 and ready<10 else gate)
-    fire=max(lock+1,10-ready)
+    fire=max(lock+1,11-ready if ready<10 else 0)
     for tick in range(1,fire+1):
         draw=1
         run(0xae58,0x2219,limit=5000000,eax=world)
-        if get(u+0x7c)<10:run(0x158fd,0x15964,ebp=u)
         draw=0 if tick in (gate,10) else 1
         run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+        if get(u+0x7c)<10:run(0x158fd,0x15964,ebp=u)
         actual=get(u),get(u+0x178),len(shots)
         expected=(foe if tick>=lock else 0,0,int(tick==fire))
         assert actual==expected,(owner,kind,ready,moving,gate,tick,actual,expected)
@@ -3354,7 +3357,7 @@ for owner in (0,2):
                 for gate in (1,8):capture_fire(owner,kind,ready,moving,gate)
 print("CD capture fire: 32 cases, forced search, weapon lock and first shot OK")
 
-def retarget_after_hit():
+def retarget_after_hit(dying=False):
     global draw
     gun,other,base,_=setup_nomad_raid(False)
     shots=capture_raid_rounds()
@@ -3381,6 +3384,19 @@ def retarget_after_hit():
         machine.reg_write(x.UC_X86_REG_EIP,{0x163bf:0x16608,0x15872:0x158d8,0x16833:0x16a2e}[addr])
     for addr in (0x163bf,0x15872,0x16833):
         cpu.hook_add(UC_HOOK_CODE,skip_fx,begin=addr,end=addr)
+    if dying:
+        # ORDER-01. Only the object pass tests the shield, so a hull hit on
+        # the previous tick still fires before it is unlinked.
+        put(gun+0x4c,0,100)
+        put(gun+0xe8,-1)
+        put(gun+0x21d,-1)
+        run(0xcb8f,0xceed,esi=gun,edi=world,limit=50000)
+        assert len(shots)==1 and get(world)==gun
+        put(get(world+0x10),shots[0])
+        put(stack,0x320000)
+        run(0x143e0,0x15872,eax=world,limit=50000)
+        assert get(shots[0]+4)==0 and get(shots[0])==base
+        return
     for tick in range(1,62):
         draw={18:1,19:9,20:0}.get(tick,1)
         run(0xcb8f,0xceed,esi=gun,edi=world,limit=50000)
@@ -3400,6 +3416,8 @@ def retarget_after_hit():
 
 retarget_after_hit()
 print("CD Explorer: impact 17, removal 18, new lock 20, next launch 61 OK")
+retarget_after_hit(True)
+print("CD Explorer: shield 0 still fires, then the object pass unlinks it OK")
 
 # CAMP-03. Initialise the host without a guest, then feed the actual
 # CAMP records to the CD reader. Capture constructor arguments before
@@ -3528,14 +3546,15 @@ print("CD return: moving cargo, cell 22/31, three crystal sizes and launch on ti
 u,gun,foe,shots,_=setup_capture(2,False,True,14)
 cpu.mem_write(u,spread)
 put(u+0x24,35*24,50*24)
-for tick in range(1,12):
+# Charging follows the guns (0x15954), so the search opens at ten on tick 11.
+for tick in range(1,13):
     draw=1
     run(0xae58,0x2219,limit=5000000,eax=world)
-    if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
-    draw=0 if tick==10 else 1
+    draw=0 if tick==11 else 1
     run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
-    assert (get(u),len(shots))==(foe if tick>=10 else 0,int(tick==11)),(tick,get(u),len(shots))
-print("CD return: Spreadfire reset, scan 10, shot 11 OK")
+    if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
+    assert (get(u),len(shots))==(foe if tick>=11 else 0,int(tick==12)),(tick,get(u),len(shots))
+print("CD return: Spreadfire reset, scan 11, shot 12 OK")
 
 # 0xFD52 swaps only classes 0, 1, 4 and 5, the 46x46 hulls. It exchanges the
 # lower-left anchors and drops everyone else's movement target (+4) on either.

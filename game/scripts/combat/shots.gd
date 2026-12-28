@@ -20,6 +20,7 @@ class Shot extends Sim.Guided:
 	var durability:=10
 	var model:int
 	var ticks:=0
+	var arrived:=false
 
 	# 0x1DE12 increments animated strips before drawing. Model 28 holds
 	# its expanded shape by repeating the final three frames.

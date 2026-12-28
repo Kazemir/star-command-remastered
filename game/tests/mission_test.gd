@@ -4,6 +4,14 @@ var m=Mission.new()
 var failures:=0
 var clipped:=false
 
+# One tick of the flagship alone: its slot in the gun pass, then charging
+# and the shuttles.
+func harvest(sim,flagship=null):
+	for u in sim.units.filter(func(u): return u==flagship if flagship else u==sim.mother or (u.kind==6 and sim.sector_id and u.owner>1)):
+		sim.mining.work(u)
+		if u.readiness<10: u.recharge(sim.rng.randi())
+	sim.mining.fly()
+
 func check(result:bool, case:String):
 	if not result:
 		printerr("FAIL  ",case)
@@ -50,9 +58,9 @@ func test_burst_orders():
 			if volleys.size()==12: break
 		sim.battle.shots.clear()
 	check(volleys.size()==12 and volleys[11]-volleys[10]==55,"Spreadfire waits 55 ticks after repeated attack")
-	sim.resolve_effect(gun,PackedInt32Array([0,0,0,0,0,0,200,0]),2)
+	sim.resolve_effect(gun,PackedInt32Array([0,0,0,0,0,0,200,0]),2); sim.settle_units()
 	check(gun.owner==2 and gun.heat==5 and not sim.battle.pursuit.has(gun),"capture retains heat and cancels pursuit")
-	sim.resolve_effect(gun,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+	sim.resolve_effect(gun,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
 	check(not gun.alive and gun.heat==0 and not gun.cooling,"destroyed Spreadfire releases weapon state")
 
 func test_close_attack():
@@ -147,8 +155,8 @@ func test_control_groups():
 	check(not sim.commands.recall_group(2) and sim.selected==[sim.academy],"empty recall preserves selection")
 	sim.commands.recall_group(1,true)
 	check(sim.selected==sim.control_groups[1],"replace inspected station before merge")
-	sim.resolve_effect(fleet[101],PackedInt32Array([200,0,0,0,0,0,0,0]),2)
-	sim.resolve_effect(fleet[102],PackedInt32Array([0,0,0,0,0,0,200,0]),2)
+	sim.resolve_effect(fleet[101],PackedInt32Array([200,0,0,0,0,0,0,0]),2); sim.settle_units()
+	sim.resolve_effect(fleet[102],PackedInt32Array([0,0,0,0,0,0,200,0]),2); sim.settle_units()
 	check(fleet[102].owner==2 and sim.control_groups[0].size()==148 and sim.control_groups[1].size()==49,"death and capture remove members from every group")
 	sim.selected.clear()
 	check(sim.commands.save_group(1) and not sim.commands.recall_group(1),"clear slot with empty selection")
@@ -192,12 +200,12 @@ func test_demolition():
 	var base:=sim.owned(73)
 	var enemy:=sim.units.filter(func(u): return u.kind>=50 and u.owner!=0).front() as Mission.Unit
 	for u in [sim.mother,sim.explorers[0],enemy,sim.find_type(44)]:
-		sim.commands.destroy(u)
+		sim.commands.destroy(u); sim.settle_units()
 		check(u in sim.units and u.alive,"protect non-building or foreign target %s"%u.kind)
 	sim.commands.select_unit(school)
-	sim.commands.destroy(school)
+	sim.commands.destroy(school); sim.settle_units()
 	check(not school.alive and school not in sim.units and school not in sim.schools and sim.selected.is_empty(),"one click removes academy and stops training")
-	sim.commands.destroy(base)
+	sim.commands.destroy(base); sim.settle_units()
 	check(not base.alive and sim.owned(73)==null and sim.construction.charge_period()==37,"remove unselected base and recalculate production")
 	var fx=sim.battle.fx.destruction
 	check(fx.blasts.size()==24 and fx.fragments.size()==72,"demolition of academy and main base")
@@ -211,10 +219,10 @@ func test_destruction():
 	var fx=sim.battle.fx.destruction
 	fx.rng.seed=1234
 	var damage:=PackedInt32Array([200,0,0,0,0,0,0,0])
-	sim.resolve_effect(sim.find_type(44),damage,0)
+	sim.resolve_effect(sim.find_type(44),damage,0); sim.settle_units()
 	check(not fx.active(),"no ship explosion on solinite")
 	var droid:=sim.spawn(42,0,Vector2(400,200),"")
-	sim.resolve_effect(droid,damage,1)
+	sim.resolve_effect(droid,damage,1); sim.settle_units()
 	check(fx.fragments.is_empty() and fx.blasts.size()==1 and fx.blasts[0].effect==120,"droid single small blast")
 	for i in 12: fx.advance()
 	check(fx.blasts[0].frame==13,"last visible explosion frame")
@@ -230,7 +238,7 @@ func test_destruction():
 		check(b.effect==[119,118,120,121][i] and b.delay>=i*2 and b.delay<=i*4,"DOS explosion order and delay %d"%i)
 	for i in 25: fx.advance()
 	check(not fx.active(),"last delayed blast expires")
-	sim.resolve_effect(sim.mother,damage,1)
+	sim.resolve_effect(sim.mother,damage,1); sim.settle_units()
 	var before:=sim.time
 	sim.tick(0.1)
 	check(sim.finished and fx.active() and fx.blasts[0].frame==3,"flagship explosion continues after defeat")
@@ -243,16 +251,16 @@ func test_salvage():
 	sim.rng.seed=1234
 	sim.resources.clear()
 	var stock:=sim.stock.duplicate()
-	sim.commands.destroy(sim.academy)
+	sim.commands.destroy(sim.academy); sim.settle_units()
 	check(sim.stock==stock and sim.resources.size()==2,"demolition leaves two pickups without refund")
 	for i in 400:
 		sim.step_units()
-		sim.mining.mine()
+		harvest(sim)
 		if not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null: break
 	check(not sim.shuttles.is_empty() and sim.shuttles[0].cargo!=null and sim.stock==stock,"salvage in flight is not spendable")
 	for i in 400:
 		sim.step_units()
-		sim.mining.mine()
+		harvest(sim)
 		if sim.resources.is_empty() and sim.shuttles.is_empty(): break
 	stock[106]+=2
 	stock[103]+=1
@@ -261,7 +269,7 @@ func test_salvage():
 	for kind in [54,51,52,53,33,20,6]:
 		var u:=sim.find_type(kind)
 		var before:=sim.resources.size()
-		sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+		sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1); sim.settle_units()
 		var expected:=0 if kind==20 else (25 if kind==6 else 2)
 		check(sim.resources.size()==before+expected,"combat pickup count %d"%kind)
 	for point in sim.resources:
@@ -380,9 +388,9 @@ func test_paths():
 	var origin:=Vector2i(20,14)
 	var beyond:=Vector2i(61,22)
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"three stations close the passage")
-	sim.commands.destroy(sim.find_type(53))
+	sim.commands.destroy(sim.find_type(53)); sim.settle_units()
 	check(sim.nav.get_id_path(origin,beyond).is_empty(),"upper station alone leaves no passage")
-	sim.commands.destroy(sim.commands.point_unit(Mission.PASS,1))
+	sim.commands.destroy(sim.commands.point_unit(Mission.PASS,1)); sim.settle_units()
 	check(not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
 	var beyond_pack:=Vector2(97.5,23.5)*Mission.CELL
 	check(sim.commands.order(beyond_pack) and not sim.mother.course.is_empty() and sim.mother.course[-1].x<90*Mission.CELL,"flagship approaches the blocked solinite corridor")
@@ -473,7 +481,7 @@ func test_basic_approach(tower:bool):
 	sim.battle.order_rng.seed=145402
 	sim.rng.seed=1234
 	for u in sim.units.duplicate():
-		if u.kind==53: sim.commands.destroy(u)
+		if u.kind==53: sim.commands.destroy(u); sim.settle_units()
 	var start:=Vector2i(29,15)
 	var goal:=Vector2i(57,23)
 	var path:=Mission.Movement.grid_route(sim.nav,start,goal)
@@ -571,7 +579,7 @@ func test_building_approach(auto_scan:bool):
 
 		# Remove the preferred target and offer two alternatives in list order.
 		var scout:=fleet[0]
-		sim.resolve_effect(target,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+		sim.resolve_effect(target,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
 		sim.spawn(33,2,scout.pos+Vector2(100,0),"")
 		var last:=sim.spawn(33,2,scout.pos+Vector2(180,0),"")
 		# First Explorer draws 1, 9 and 0 modulo ten, as in probe_combat.py.
@@ -841,7 +849,7 @@ func test_launch_interval():
 	sim.mining.drop_item(sim.mother.pos+Vector2(96,0),103,3)
 	var launches:=[]
 	for tick in range(1,180):
-		sim.mining.mine()
+		harvest(sim)
 		if sim.mother.readiness==-149: launches.append(tick)
 	check(launches==[8,175],"167 ticks between launches including recharge and bay opening")
 
@@ -852,14 +860,14 @@ func test_shuttle_rules():
 	sim.mother.readiness=10
 	var base:=sim.mother.pos
 	sim.mining.drop_item(base+Vector2(138,0),103,1)
-	sim.mining.mine()
+	harvest(sim)
 	check(sim.bay_goal==0,"150 pixels between lower-left anchors is out of range")
 	var point:=base+Vector2(137,161)
 	sim.mining.drop_item(point,102,2)
-	sim.mining.mine()
+	harvest(sim)
 	check(sim.bay_goal==7,"diagonal at 149 pixels is in range")
 	sim.mother.pos-=Vector2(1,1)
-	sim.mining.mine()
+	harvest(sim)
 	check(sim.bay_goal==0 and sim.mother.readiness==10,"moving out of range cancels opening for free")
 	sim.mother.pos=base
 	sim.mother.heading=PI/2
@@ -878,7 +886,7 @@ func test_shuttle_rules():
 	sim.mining.drop_item(base+Vector2(110,0),104,1)
 	sim.mining.try_launch()
 	check(sim.shuttles.size()==2,"a charged flagship launches during a long return")
-	for i in 150: sim.mining.mine()
+	for i in 150: harvest(sim)
 	before[102]+=2
 	before[104]+=1
 	check(sim.stock==before and sim.shuttles.is_empty(),"overlapping flights credit each cargo once")
@@ -1046,7 +1054,7 @@ func test_new_fleet():
 		sim.commands.select_unit(healer)
 		check(sim.commands.order(ally.pos),"repair order %d"%kind)
 		sim.battle.auto_repair(healer)
-		for tick in 80: sim.battle.fly_repairs()
+		for tick in 80: sim.battle.fly_repairs(); sim.battle.land()
 		check(ally.hp[system]>1,"repair subsystem %d"%system)
 	var model:=Mission.new()
 	model.units.clear()
@@ -1076,7 +1084,7 @@ func test_new_fleet():
 			sim.battle.update()
 			if not sim.battle.shots.is_empty(): break
 		check(not sim.battle.shots.is_empty(),"fires %d"%kind)
-		for tick in 120: sim.battle.fly()
+		for tick in 120: sim.battle.fly(); sim.battle.land()
 		check(sim.battle.contacts>0,"impact %d"%kind)
 		if kind in [26,27]:
 			var counts: Array[int]=[]
@@ -1118,7 +1126,7 @@ func test_faction_progression():
 		check(not sim.training.can_train(sim.mother) and branch.progress()==1.0 and branch.waves==0,"school finished %d"%race)
 		if race!=2: check(branch.treaty and successor.slots==[0],"treaty opens only next base %d"%race)
 		else: check(not branch.treaty and successor.slots.size()==16,"no second Terran treaty")
-		sim.commands.destroy(sim.owned(70+race))
+		sim.commands.destroy(sim.owned(70+race)); sim.settle_units()
 		sim.production=15
 		check(sim.construction.build(base,site) and branch.slots.size()==16,"rebuild preserves technology %d"%race)
 
@@ -1169,10 +1177,10 @@ func test_systems():
 	check(mother.hp==PackedInt32Array([88,50,0,90]) and mother.maximum[0]==98,"flagship takes independent subsystem damage")
 	check(mother.speed==20 and mother.divisor(2)==14,"engine and Tech penalties")
 	mother.readiness=0
-	sim.mining.mine()
+	harvest(sim)
 	check(sim.shuttles.is_empty(),"shuttle waits for Tech readiness")
 	mother.readiness=10
-	sim.mining.mine()
+	harvest(sim)
 	check(sim.bay_goal==Mission.BAY_LAUNCH and sim.shuttles.is_empty() and mother.readiness==10,"opening preserves flagship charge")
 	sim.tick(0.25)
 	check(sim.terran.waves==1,"research still progresses with damaged Tech")
@@ -1189,12 +1197,12 @@ func test_systems():
 	check(scout.level==7 and scout.xp==0 and scout.step_size==4 and scout.volley_size==2 and scout.stats[8]==-50,"level VII cap, step, volley and reset")
 	scout.course.append(scout.pos+Vector2.RIGHT*24)
 	sim.commands.select_unit(scout)
-	sim.contact(enemy,scout,PackedInt32Array([0,0,0,0,0,0,100,0]))
+	sim.contact(enemy,scout,PackedInt32Array([0,0,0,0,0,0,100,0])); sim.settle_units()
 	check(scout.owner==enemy.owner and scout.hp[3]==scout.maximum[3] and scout not in sim.explorers and scout.course.size()==1 and sim.selected.is_empty(),"capture clears selection but preserves the unlocked route")
-	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,0,0,100,0]))
+	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,0,0,100,0])); sim.settle_units()
 	check(sim.finished and mother.owner==0 and not mother.alive and mother not in sim.units,"flagship lost instead of captured")
 	var fresh:=Mission.new()
-	fresh.contact(fresh.find_type(5),fresh.mother,PackedInt32Array([100,0,0,0,0,0,0,0]))
+	fresh.contact(fresh.find_type(5),fresh.mother,PackedInt32Array([100,0,0,0,0,0,0,0])); fresh.settle_units()
 	check(fresh.finished,"shield loss ends BASIC")
 	var ship:=fresh.explorers[0]
 	var rates:=true
@@ -1243,19 +1251,19 @@ func test_blockade():
 	sim.battle.fire_driver(station,scout)
 	check(station.readiness==6 and sim.battle.shots.size()==1,"driver uses BASIC reset")
 	scout.pos+=Vector2(0,120)
-	for i in 16: sim.battle.fly()
+	for i in 16: sim.battle.fly(); sim.battle.land()
 	check(scout.hp[0]==30 and sim.battle.shots.is_empty(),"fixed shot misses a departing ship")
 	for i in 10:
 		station.readiness=10
 		sim.battle.fire_driver(station,scout)
 	check(station.cooling,"eleventh shot starts burst pause")
 	for u in sim.explorers.duplicate():
-		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0]))
+		sim.contact(station,u,PackedInt32Array([100,0,0,0,0,0,0,0])); sim.settle_units()
 	check(sim.explorers.is_empty() and not sim.finished and station.alive,"losing scouts does not end play")
 
 	var cell:=sim.cell_at(station.pos)
 	check(sim.nav.is_point_solid(cell),"intact station blocks navigation")
-	sim.contact(sim.find_type(53),station,PackedInt32Array([100,0,0,0,0,0,0,0]))
+	sim.contact(sim.find_type(53),station,PackedInt32Array([100,0,0,0,0,0,0,0])); sim.settle_units()
 	check(not station.alive and station not in sim.units and not sim.nav.is_point_solid(cell),"destroyed station clears navigation")
 
 func test_droids():
@@ -1351,7 +1359,7 @@ func test_defenders():
 	for tick in 3: battle.intercept(laser)
 	check(first.durability==2 and laser.readiness==10 and laser.xp==0,"partial interception keeps charge")
 	battle.intercept(laser)
-	battle.fly()
+	battle.fly(); battle.land()
 	check(battle.shots.is_empty() and laser.readiness==-30 and laser.xp==1,"interception consumes charge and awards credit")
 	var station:=sim.find_type(52)
 	station.readiness=10
@@ -1382,14 +1390,14 @@ func test_defenders():
 			scout.pos=fighter.pos+Vector2.RIGHT*48
 			battle.hangar.fly()
 			check(fighter.ammo==9 and battle.shots[0].speed==12,"Omni uses its own ammunition")
-		scout.hp[0]=0
+		scout.alive=false
 		# Two wingmen lose the target exactly over their berths. CD 0xC953
 		# excludes zero distance, so they fly out before coming back.
 		for tick in 150:
 			battle.hangar.fly()
 			if battle.hangar.fighters.is_empty(): break
 		check(battle.hangar.fighters.is_empty() and parent.pads.all(func(p): return not p.away),"fighter docks after recall or target loss")
-		scout.hp[0]=scout.maximum[0]
+		scout.alive=true
 
 func test_carrier_idle():
 	for kind in [7,18,29,40,56]:
@@ -1468,7 +1476,7 @@ func test_carrier_wings():
 			battle.update()
 			if battle.contacts>0: break
 		check(battle.contacts>0,"fighter hits after relaunch %d"%kind)
-		u.hp[0]=0
+		u.alive=false
 		battle.hangar.fly()
 		check(battle.hangar.fighters.is_empty(),"destroyed carrier clears wing %d"%kind)
 
@@ -1724,7 +1732,8 @@ func test_effects():
 		var bomb:=sim.spawn(21,1,scout.pos+Vector2.RIGHT*36,"")
 		bomb.hp[Mission.State.System.TECH]=tech
 		hp=scout.hp[0]
-		sim.resolve_effect(bomb,PackedInt32Array([100,0,0,0,0,0,0,0]),0)
+		sim.resolve_effect(bomb,PackedInt32Array([100,0,0,0,0,0,0,0]),0); sim.settle_units()
+		sim.battle.fly(); sim.battle.land()
 		check((scout.hp[0]<hp)==(tech>0),"Bomb Droid blast with Tech %d"%tech)
 	var matrix:=sim.spawn(68,0,scout.pos+Vector2.DOWN*250,"")
 	sim.production=15
@@ -1734,7 +1743,7 @@ func test_effects():
 	sim.stock[105]=2
 	hp=scout.hp[0]
 	check(sim.commands.order(scout.pos) and not sim.commands.order(scout.pos) and scout.hp[0]==hp and sim.stock[105]==1 and sim.production==0,"Omni-Repair pays once at launch")
-	for i in 100: sim.battle.fly_repairs()
+	for i in 100: sim.battle.fly_repairs(); sim.battle.land()
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
 
@@ -1755,13 +1764,13 @@ func test_support_orders():
 	var shot=sim.battle.repairs[0]
 	check(shot.pos==Vector2(206,292) and shot.primary==4 and shot.secondary==4 and shot.speed==3,"Tech Repair muzzle and both headings")
 	scout.pos+=Vector2(20,50)
-	for i in 80: sim.battle.fly_repairs()
+	for i in 80: sim.battle.fly_repairs(); sim.battle.land()
 	check(scout.hp[2]==10 and repair.xp==1 and enemy.hp[2]==1,"moving repair contact and experience")
 	var statcon:=sim.spawn(69,0,Vector2(100,300),"")
 	enemy.hp[3]=3
 	sim.battle.launch_station_charge(statcon,enemy.pos)
 	check(enemy.owner==1,"Controller has no effect before contact")
-	for i in 100: sim.battle.fly_repairs()
+	for i in 100: sim.battle.fly_repairs(); sim.battle.land()
 	check(enemy.owner==0 and enemy.hp[3]==enemy.maximum[3],"Controller captures at zero Control")
 	sim=Mission.new()
 	sim.find_type(72).owner=0
@@ -2026,7 +2035,7 @@ func test_terran_orders():
 	check(trainees.all(func(u): return u.level==2),"academy trains all Terran ship classes")
 
 	var hq:=sim.owned(65)
-	sim.commands.destroy(hq)
+	sim.commands.destroy(hq); sim.settle_units()
 	sim.production=15
 	var before:=sim.stock.duplicate()
 	check(not sim.construction.build(61) and sim.production==15 and sim.stock==before,"no charge after HQ demolition")
@@ -2139,7 +2148,7 @@ func test_weapon_dispatch():
 	sim.spawn(33,1,center+Vector2(50,0),"")
 	sim.spawn(33,1,center+Vector2(51,0),"")
 	battle.contacts=0
-	for tick in 15: battle.fly()
+	for tick in 15: battle.fly(); battle.land()
 	check(battle.contacts==2,"Foldspacer blast hits aim and inside neighbour only")
 
 func test_terran_roles():
@@ -2167,8 +2176,8 @@ func test_terran_roles():
 	sim.tick(Mission.STEP_DT)
 	check(sim.battle.repairs.is_empty() and repair.readiness==10,"Tech Repair waits for alignment")
 	sim.tick(3*Mission.STEP_DT)
-	check(sim.battle.repairs.size()==1 and repair.readiness==-35,"Tech Repair launches on alignment")
-	for i in 24: sim.battle.fly()
+	check(sim.battle.repairs.size()==1 and repair.readiness==-34,"Tech Repair launches on alignment")
+	for i in 24: sim.battle.fly(); sim.battle.land()
 	check(scout.hp[2]==10,"Tech Repair restores Tech on arrival")
 	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
 	switcher.readiness=10

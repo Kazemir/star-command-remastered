@@ -86,7 +86,7 @@ func test_carrier_flight():
 			enemy.pos+=Vector2(0,200)
 			for tick in 100:
 				probe.draw=tick%5
-				probe.fly()
+				probe.fly(); probe.land()
 				if probe.shots.is_empty(): break
 			var credit:=0 if kind==56 else (1 if hp==30 else 2)
 			check(other.hp[0]==hp-1 and parent.xp==credit,"carrier credit %d for hit at %d HP"%[kind,hp])
@@ -117,7 +117,37 @@ func test_retarget_after_hit():
 		if events.size()==2 and battle.shots.any(func(s):return s.source==gun and s.target==other):
 			events.append(tick)
 			break
-	check(events==[17,20,61],"CD building death, new lock and second launch %s"%str(events))
+	check(events==[18,20,61],"CD building death, new lock and second launch %s"%str(events))
+
+# CD runs guns, flight, removal, impacts. A hull lost on one tick stays a
+# target and fires once more on the next (0x143F5 follows 0xCB78, 0x1EB17).
+func test_last_shot():
+	var sim:=Duel.Sim.new()
+	sim.units.clear()
+	var battle:=FlightProbe.new(sim)
+	sim.battle=battle
+	var gun:=sim.spawn(33,0,Vector2(1056,1200),"")
+	var enemy:=sim.spawn(53,2,Vector2(1200,1200),"")
+	enemy.readiness=-100
+	gun.readiness=10
+	gun.heading=PI/2
+	battle.targets[gun]=enemy
+	battle.pursuit[gun]=enemy
+	sim.resolve_effect(gun,PackedInt32Array([200,0,0,0,0,0,0,0]),2)
+	check(gun in sim.units and gun.hp[0]==0,"hull stays until the object pass")
+	battle.update()
+	check(gun not in sim.units and not gun.alive,"object pass removes the hull")
+	check(battle.shots.size()==1 and battle.shots[0].source==null and battle.shots[0].target==enemy,"destroyed Explorer fires a last missile")
+	# The droid's blast is a projectile created by its removal (0x14488).
+	var bomb:=sim.spawn(21,0,Vector2(600,600),"")
+	var near:=sim.spawn(33,2,Vector2(630,600),"")
+	near.readiness=-100
+	var shield:=near.hp[0]
+	sim.resolve_effect(bomb,PackedInt32Array([200,0,0,0,0,0,0,0]),2)
+	battle.update()
+	check(bomb not in sim.units and near.hp[0]==shield,"droid removal precedes its blast")
+	battle.update()
+	check(near.hp[0]<shield,"blast lands one tick later")
 
 func test_guidance():
 	var d:=Duel.new()
@@ -199,6 +229,7 @@ func test_charges():
 			tick+=1
 			probe.draw=tick%5
 			probe.fly_repairs()
+			probe.land()
 		check(tick==15 and shot.pos==origin+Vector2(135,-3),"CD guided point arrival %d"%kind)
 		var fx:=probe.fx.flashes[0]
 		check(fx.size==92 and fx.frame==1 and fx.row==fx.LARGE+(kind-66)*92,"station impact strip %d"%kind)
@@ -304,11 +335,11 @@ func test_after_death():
 				if guided and tick==2: victim.pos.y=1224
 				if tick==4:
 					var dead:=gun if kill_gun else victim
-					sim.resolve_effect(dead,PackedInt32Array([100,0,0,0,0,0,0,0]),2 if dead.owner==0 else 0)
+					sim.resolve_effect(dead,PackedInt32Array([100,0,0,0,0,0,0,0]),2 if dead.owner==0 else 0); sim.settle_units()
 					if not kill_gun: other.pos=victim.pos
 				if guided and kill_gun and tick==6: victim.pos.y=1248
 				if tick==arrival: sim.rng.seed=334 # Zero shield rolls for both impacts
-				battle.fly()
+				battle.fly(); battle.land()
 				timing=timing and battle.shots.size()==(0 if tick==arrival else count)
 			var hit:=victim if kill_gun else other
 			var point:=Vector2(1191,1243 if kill_gun else 1219) if guided else Vector2(1200,1200)
@@ -320,7 +351,7 @@ func test_after_death():
 			check(actual==expected,label+" shield, maximum and XP %s"%[actual])
 
 func capture_unit(sim:Duel.Sim,u:Duel.Sim.Unit):
-	sim.resolve_effect(u,PackedInt32Array([0,0,0,0,0,0,100,0]),2 if u.owner==0 else 0)
+	sim.resolve_effect(u,PackedInt32Array([0,0,0,0,0,0,100,0]),2 if u.owner==0 else 0); sim.settle_units()
 
 func test_after_capture():
 	for kind in [53,15,38,1]:
@@ -369,7 +400,7 @@ func test_after_capture():
 					if not capture_gun: other.pos=Vector2(1200,1224)
 				if tick==arrival:
 					sim.rng.seed=334 if kind==53 else minimum_roll_seed(Array(gun.stats.slice(12,28)))
-				battle.fly()
+				battle.fly(); battle.land()
 			var actual:=[gun.xp,victim.hp[0],other.hp[0]]
 			check(rounds.size()==(2 if kind==53 else 1) and rounds.all(func(s): return s.ticks==arrival and s.pos==point and s.source==gun) and battle.shots.is_empty() and battle.repairs.is_empty(),label+" flight")
 			check(actual==expected,label+" XP and shields %s"%[actual])
@@ -399,9 +430,9 @@ func test_laser_after_launch():
 				battle.intercept(defender)
 				check(rounds[0].durability==6,"former owner ignores its own salvo")
 			if tick==death_tick:
-				sim.resolve_effect(base,PackedInt32Array([100,0,0,0,0,0,0,0]),2)
+				sim.resolve_effect(base,PackedInt32Array([100,0,0,0,0,0,0,0]),2); sim.settle_units()
 			battle.intercept(laser)
-			battle.fly()
+			battle.fly(); battle.land()
 			var pulses:=tick if death_tick<=0 else mini(tick,death_tick-1)
 			var intercepted:=pulses==5
 			var actual:=[rounds[0].durability,rounds[1].durability,battle.shots.size(),laser.readiness,laser.xp]
@@ -497,7 +528,7 @@ func test_projectile_loss():
 			for tick in range(1,arrival+1):
 				if tick==(1 if loss=="early" else 2):
 					var dead:=gun if loss=="source" else victim
-					sim.resolve_effect(dead,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+					sim.resolve_effect(dead,PackedInt32Array([200,0,0,0,0,0,0,0]),-1); sim.settle_units()
 					ok=ok and not dead.alive and s.source!=dead and s.target!=dead
 				if tick==arrival and loss=="source":
 					recipient=sim.spawn(33,2,point,"")
@@ -510,7 +541,7 @@ func test_projectile_loss():
 					ok=ok and seed_value>=0
 					sim.rng.seed=seed_value
 				battle.draw=tick%5
-				battle.fly()
+				battle.fly(); battle.land()
 				ok=ok and battle.shots.size()+battle.repairs.size()==int(tick<arrival)
 			if recipient:
 				ok=ok and recipient.owner==2 and gun.xp==0 and battle.contacts>0
@@ -529,10 +560,10 @@ func test_long_flight():
 	var victim:=sim.spawn(33,2,Vector2(772,188),"")
 	battle.guided_volley(gun,victim)
 	var s:=battle.shots[0]
-	sim.resolve_effect(victim,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
+	sim.resolve_effect(victim,PackedInt32Array([200,0,0,0,0,0,0,0]),-1); sim.settle_units()
 	for tick in range(1,189):
 		battle.draw=tick%5
-		battle.fly()
+		battle.fly(); battle.land()
 		if tick==120: check(s.pos==Vector2(281,70),"CD model 21 at six seconds")
 	check(s.ticks==188 and s.pos==Vector2(9,2) and battle.shots.is_empty(),"CD model 21 long flight")
 
@@ -545,6 +576,7 @@ func _initialize():
 	test_carrier_flight()
 	test_targets()
 	test_retarget_after_hit()
+	test_last_shot()
 	test_guidance()
 	test_charges()
 	var demo:=Duel.new()
@@ -564,15 +596,15 @@ func _initialize():
 	demo.battle.launch(b,s)
 	check(demo.battle.shots.size()==2 and b.readiness==-30,"double launch and reset")
 	s.pos-=Vector2(50,30)
-	for i in 60: demo.battle.fly()
+	for i in 60: demo.battle.fly(); demo.battle.land()
 	check(demo.battle.contacts==2 and s.hp[0]<30 and b.xp==0,"moving target and base hits")
 	s.readiness=10
 	s.spend_charge()
-	for i in 39: demo.sim.step_units()
+	for i in 39: demo.sim.settle_units()
 	check(b.readiness==9,"no second volley before 2 seconds")
-	demo.sim.step_units()
+	demo.sim.settle_units()
 	check(b.readiness==10 and s.readiness==-10,"40 shared DOS readiness updates")
-	for i in 20: demo.sim.step_units()
+	for i in 20: demo.sim.settle_units()
 	check(s.readiness==10,"promoted Explorer retains 60-update cycle")
 	check(demo.sim.mother==null,"no BASIC flagship in duel")
 	var squad:=Duel.new(4)

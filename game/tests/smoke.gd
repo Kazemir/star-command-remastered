@@ -428,7 +428,7 @@ func check_title():
 	var score=app.audio.score.stream
 	if audio: app.audio.score.seek(145.0)
 	for u in hq.units.duplicate():
-		if u.objective: hq.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
+		if u.objective: hq.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0); hq.settle_units()
 	app._physics_process(.05)
 	check(not menu.visible and 32 in hq.completed and hq.battle.fx.destruction.active(),"final explosion visible before reward")
 	for frame in 30:
@@ -557,7 +557,7 @@ func check_defeat(slot:int,sector:int,mouse:bool):
 	var audible:=audio and mouse
 	if audible: key(KEY_M)
 	var lost=app.sim
-	lost.resolve_effect(lost.mother,PackedInt32Array([10000,0,0,0,0,0,0,0]),3)
+	lost.resolve_effect(lost.mother,PackedInt32Array([10000,0,0,0,0,0,0,0]),3); lost.settle_units()
 	app._physics_process(.05)
 	check(lost.finished and not menu.visible and not app.audio.sounds[clips[0]].playing,"finish flagship destruction without duplicate FX-114")
 	app._physics_process(3.0)
@@ -592,7 +592,7 @@ func check_finale():
 	app.session.campaign_sim=final_field
 	app.session.switch_field(final_field)
 	for u in final_field.units.duplicate():
-		if u.objective: final_field.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
+		if u.objective: final_field.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0); final_field.settle_units()
 	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
 	if audio: key(KEY_M)
 	for i in 101: app._physics_process(.05)
@@ -763,6 +763,8 @@ func run(scene):
 	var bomb=view.sim.find_type(55)
 	var matrix=view.sim.find_type(68)
 	click(view.origin+bomb.pos*view.scale_factor)
+	# The blast lands on the next tick, the station leaves on the one after.
+	for i in 2: view.duel.battle.update()
 	check(not bomb.alive and view.duel.opponent.hp[0]<view.duel.opponent.maximum[0],"Bomb detonation")
 	click(view.origin+matrix.pos*view.scale_factor)
 	click(view.origin+view.sim.explorers[0].pos*view.scale_factor,MOUSE_BUTTON_RIGHT)
@@ -934,6 +936,7 @@ func run(scene):
 	key(KEY_E)
 	check(m.selected==[station] and app.controls.follow==station and station.alive and m.resources.size()==before_drops,"E follows selected Missile Base without demolition")
 	click(app.project(station.pos),MOUSE_BUTTON_LEFT,false,true)
+	m.settle_units()
 	check(station not in m.units and m.resources.size()==before_drops+2,"Ctrl-click leaves two pickups at Missile Base")
 	# Place four ships in the open corridor and drive the real mouse handlers.
 	var pack=m.commands.point_unit(Vector2(1583,504),0)

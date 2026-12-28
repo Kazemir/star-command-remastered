@@ -105,19 +105,19 @@ func advance_bay(base:Sim.Unit=null):
 	base.bay_frame+=signi(base.bay_goal-base.bay_frame)
 	if base.bay_frame==base.bay_goal: base.bay_goal=0
 
-func mine():
-	harvest(sim.mother)
-	if sim.sector_id:
-		for u in sim.units:
-			if u.kind==6 and u.owner>1 and u.alive: harvest(u)
-
-func harvest(base:Sim.Unit):
+# The flagship's slot in the gun pass, 0xDBF0..0xDEB7: shuttle and missiles
+# share one readiness check.
+func work(base:Sim.Unit):
 	advance_bay(base)
-	# CD 0xDBF0..0xDEB7 shares one readiness check between shuttle and missiles.
-	var armed:=base==sim.mother and sim.mother.armed_flagship and sim.mother.readiness>=Sim.State.READY
+	var armed:=base==sim.mother and base.armed_flagship and base.readiness>=Sim.State.READY
 	try_launch(base)
-	if armed: sim.battle.fire_flagship(sim.mother)
-	if base==sim.mother and sim.mother.readiness<Sim.State.READY: sim.mother.recharge(sim.rng.randi())
+	if armed: sim.battle.fire_flagship(base)
+
+func fly():
+	for u in sim.units:
+		if u.kind==6 and not u.shuttles.is_empty(): fly_shuttles(u)
+
+func fly_shuttles(base:Sim.Unit):
 	var active:Array[Sim.Shuttle]=[]
 	for craft in base.shuttles:
 		if craft.cargo:

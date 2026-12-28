@@ -101,7 +101,6 @@ func set_pursuit(u:Sim.Unit,v:Sim.Unit,goal:=Sim.NO_CELL):
 
 func clear_pursuit(u:Sim.Unit):
 	pursuit.erase(u)
-	u.replan=false
 	u.goal_cell=Sim.NO_CELL
 
 func clear_targets(u:Sim.Unit):
@@ -137,7 +136,6 @@ func remove_target(v:Sim.Unit):
 		if pursuit[u]!=v: continue
 		clear_pursuit(u)
 		u.close_attack=false
-		u.attack_delay=0
 		u.stop_after_step()
 
 func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
@@ -222,8 +220,6 @@ func follows_captor(u:Sim.Unit,v:Sim.Unit) -> bool:
 func refresh_capture(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
 	if not follows_captor(u,v): return
-	# 0xB05F counts down during the reserved step, even after capture.
-	if u.owner==0 and u.repath_delay>0: u.repath_delay-=1
 	# CD 0xAE6D checks this before movement and the automatic weapon scan.
 	# The destination is the lower-left tile, including for a 4x4 StatCon.
 	var anchor:=v.committed_pos+Vector2(-1,1)*(v.frame.size-Sim.SHIP)/2
@@ -232,8 +228,7 @@ func refresh_capture(u:Sim.Unit):
 	var delta:Vector2i=(cell-goal).abs()
 	if maxi(delta.x,delta.y)>=2 and order_rng.randi()%30==0:
 		u.goal_cell=cell
-		# move_ship counts this same tick again.
-		sim.movement.head_for(u,sim.movement.anchor_point(u,v),u.repath_delay+1 if u.owner==0 else 0)
+		sim.movement.head_for(u,sim.movement.anchor_point(u,v),u.attack_delay)
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
@@ -280,7 +275,6 @@ func guide_pursuit(u:Sim.Unit):
 		return
 	if not auto_guided(u): return
 	if in_range(u,v) and u.kind!=21:
-		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.keep_reserved_step()
 		u.goal_cell=Sim.NO_CELL
@@ -296,11 +290,8 @@ func chase(u:Sim.Unit,v:Sim.Unit,cell:Vector2i):
 	var delta:=(cell-goal).abs()
 	if order_rng.randi()%30==0 and maxi(delta.x,delta.y)>=2:
 		u.goal_cell=cell
-		u.stop_after_step()
-		u.replan=true
-	if u.replan and not u.moving and u.repath_delay<=0:
-		u.replan=false
-		sim.movement.head_for(u,sim.movement.anchor_point(u,v))
+		# The goal outlives the contact: 0x1D5DA clears the target only.
+		sim.movement.head_for(u,sim.movement.anchor_point(u,v),u.attack_delay)
 
 func send_home(u:Sim.Unit):
 	clear_targets(u)
@@ -332,7 +323,7 @@ func respond(u:Sim.Unit):
 		u.keep_reserved_step()
 	clear_pursuit(u)
 	u.rescan=true
-	u.repath_delay=10
+	u.attack_delay=10
 
 func fixed_count(u:Sim.Unit) -> int:
 	# CD 0x10A81 adds one Mass Driver round. The Obliteroid always
@@ -482,10 +473,6 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	var victims:=sim.units.duplicate()
 	if model in IMPACT: fx.flashes.append(Effects.Flash.new(IMPACT[model],origin))
-	if source and source.kind==55:
-		# The station must still exist when resolving damage to neighbours.
-		victims.erase(source)
-		victims.append(source)
 	# CD 0x15C27 accepts exact aim before applying the large round offset.
 	var center:=origin
 	if model==15: center+=Vector2(12,-12)
@@ -519,19 +506,31 @@ func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
 func respond_after_capture(v:Sim.Unit,previous:int,locked:bool):
 	if previous<=1 or not can_pursue(v) or v.step_size<=0: return
 	v.rescan=true
-	v.repath_delay=10
+	v.attack_delay=10
 	if locked:
 		v.stop_after_step()
 		v.goal_cell=sim.cell_at(v.committed_pos)
 
-func droid_blast(point:Vector2):
-	# 0x14458: effect 115 has no living source and uses MISSSTAT.
-	resolve_area(point,45,null,115)
+# 0x14458: effect 115 has no living source and uses MISSSTAT.
+func droid_blast(u:Sim.Unit):
+	explode(u.pos,45,null)
+
+# CD creates a projectile at rest. It lands on the next impact pass.
+func explode(point:Vector2,extra:int,source:Sim.Unit):
+	var s:=Shot.new()
+	s.source=source
+	s.fixed=true
+	s.model=115
+	s.extra_radius=extra
+	s.pos=point
+	s.endpoint=point
+	s.flight_pos=point
+	shots.append(s)
 
 func detonate(u:Sim.Unit) -> bool:
 	if u.kind!=55 or u not in sim.units or not u.alive or sim.finished: return false
 	# 0x18079: command detonation also damages the station itself.
-	resolve_area(u.pos,40,u,115)
+	explode(u.pos,40,u)
 	return true
 
 func request_repair(u:Sim.Unit,v:Sim.Unit) -> bool:
@@ -602,9 +601,7 @@ func fly_repairs():
 			repairs.erase(s)
 			continue
 		s.ticks+=1
-		if guide(s):
-			resolve_area(s.pos,s.extra_radius,s.source,s.model)
-			repairs.erase(s)
+		s.arrived=guide(s)
 
 # CD 0x14551 dispatches by class, even when loot is suppressed.
 func loss_feedback(v:Sim.Unit):
@@ -645,9 +642,11 @@ func update():
 		if not u.alive: continue
 		if sim.sector_id and u.owner>1 and u.kind<44 and u.step_size>0:
 			check_retreat(u)
-		if u.armed_flagship:
-			follow(u)
-			continue
+		if u.kind==6 and (u==sim.mother or (sim.sector_id and u.owner>1)):
+			if u.armed_flagship: follow(u)
+			if u!=sim.mother: sim.enemy_ai.defend(sim,u)
+			sim.mining.work(u)
+		if u.armed_flagship: continue
 		if u.kind in Sim.REPAIRS:
 			# 0xCE86: an idle computer searches on one draw in ten.
 			if u.owner>1 and sim.sector_id and not targets.has(u) and not take_rescan(u) and sim.rng.randi()%10!=0:
@@ -669,6 +668,9 @@ func update():
 		update_weapon(u,alien_gun)
 	hangar.fly()
 	fly()
+	sim.settle_units()
+	sim.mining.fly()
+	land()
 	# Both effects must meet the craft or projectile at its rendered position.
 	for beam in fx.beams: fx.scatter_sparks(beam.endpoint())
 
@@ -680,7 +682,6 @@ func update_weapon(u:Sim.Unit,alien_gun:bool):
 		if u.heat<=0: u.cooling=false
 	if can_auto_pursue(u):
 		u.computer_pilot=true
-		if u.repath_delay>0: u.repath_delay-=1
 	var forced:=take_rescan(u)
 	var preferred:Sim.Unit=pursuit.get(u)
 	var explicit_target:=u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred)
@@ -785,16 +786,24 @@ func fly():
 				active.append(s)
 			else:
 				s.pos=s.endpoint
-				resolve_area(s.pos,s.extra_radius,s.source,s.model)
+				s.arrived=true
+				active.append(s)
 			continue
-		if guide(s):
-			resolve_area(s.pos,5,s.source,s.model)
-		else:
-			# 0x1E061: ROC4 and Missile Base leave a directional puff.
-			if s.model in [19,37] and s.ticks>1 and s.ticks%3==1:
-				fx.flashes.append(Effects.Flash.new(43+s.primary,s.pos))
-			active.append(s)
+		s.arrived=guide(s)
+		# 0x1E061: ROC4 and Missile Base leave a directional puff.
+		if not s.arrived and s.model in [19,37] and s.ticks>1 and s.ticks%3==1:
+			fx.flashes.append(Effects.Flash.new(43+s.primary,s.pos))
+		active.append(s)
 	shots=active
+
+# 0x15982 lands only what the flight pass has finished. Hulls lost on the
+# previous tick are gone by now, those lost here stay until the next one.
+func land():
+	for pool:Array[Shot] in [repairs,shots]:
+		for s:Shot in pool.duplicate():
+			if not s.arrived: continue
+			resolve_area(s.pos,s.extra_radius,s.source,s.model)
+			pool.erase(s)
 
 func draw_effects(canvas:CanvasItem,texture:Texture2D,origin:Vector2,scale_factor:float):
 	fx.draw(canvas,texture,origin,scale_factor,[shots,hangar.visible_fighters,repairs])

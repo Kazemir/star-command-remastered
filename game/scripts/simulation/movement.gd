@@ -810,10 +810,6 @@ static func grid_cell(grid:AStarGrid2D,point:Vector2) -> Vector2i:
 	return Vector2i(((point-grid.offset)/Sim.CELL).round())
 
 func move_ship(u:Sim.Unit,slot:=-1):
-	# 0xB05F counts down during a reserved step too.
-	if u.attack_delay>0:
-		u.attack_delay-=1
-		if not u.moving and not u.nav_goal.is_finite(): return
 	if u.course.is_empty() and (u.moving or not u.nav_goal.is_finite()): return
 	var moving:=u.moving
 	var previous:=u.bounds

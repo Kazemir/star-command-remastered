@@ -50,7 +50,7 @@ func start():
 func clear_hostiles():
 	for u in sim.units.duplicate():
 		if u.owner>1 and u.kind!=Sim.PACK:
-			sim.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
+			sim.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0); sim.settle_units()
 
 func fly(cell:Vector2i,ship:Sim.Unit) -> bool:
 	if not check(ship!=null,"missing ship for %s"%cell): return false
@@ -120,7 +120,7 @@ func live_start(extended:bool):
 	# Dismantle the starting outposts and let the shuttle collect the drops.
 	for station in sim.units.duplicate():
 		if station.owner==0 and station.kind>=50 and sim.cell_at(station.pos).x<40:
-			sim.commands.destroy(station)
+			sim.commands.destroy(station); sim.settle_units()
 	for point in [Vector2i(16,100),Vector2i(29,110)]:
 		if not fly(point,sim.mother): return
 		sim.tick(1900*Sim.STEP_DT)
@@ -218,7 +218,7 @@ func hold_eastern_pass() -> bool:
 	var laser:Sim.Unit=sim.last_built
 	if not check(laser!=null and laser.kind==16,"Point Laser ready"): return false
 	# Free the Nomad base after launch and cover both lanes from the west.
-	sim.commands.destroy(sim.owned(71))
+	sim.commands.destroy(sim.owned(71)); sim.settle_units()
 	for y in [48,46,50,44]:
 		for x in [130,132]:
 			if not build(57,Vector2i(x,y)): return false

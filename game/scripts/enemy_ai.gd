@@ -57,24 +57,21 @@ func seek_resource(sim:Sim,flagship:Sim.Unit,draw:int):
 
 # CD 0xDAB7: a ready computer flagship tries one site by the first
 # player hull in range. The six successful builds are a lifetime limit.
-func defend(sim:Sim):
-	for index in sim.units.size():
-		var flagship:=sim.units[index]
-		if flagship.kind!=6 or flagship.owner<2 or not flagship.alive: continue
-		# 0xD958 compares the navigation goal with the ship's own cell.
-		if not flagship.moving and flagship.destination==flagship.pos:
-			seek_resource(sim,flagship,sim.rng.randi())
-		if flagship.readiness<Sim.State.READY or flagship.towers_built>=6: continue
-		var origin:=anchor(flagship)
-		for v in sim.units:
-			if v.owner!=0 or not v.alive or v.kind==Sim.PACK: continue
-			var delta:=(anchor(v)-origin).abs()
-			var distance:=maxf(delta.x,delta.y)
-			if distance==0 or distance>=300: continue
-			var cell:=Vector2i((anchor(v)/Sim.CELL).floor())
-			cell+=Vector2i(sim.rng.randi()%5,sim.rng.randi()%5)
-			build_tower(sim,flagship,cell,sim.rng.randi()%4)
-			break
+func defend(sim:Sim,flagship:Sim.Unit):
+	# 0xD958 compares the navigation goal with the ship's own cell.
+	if not flagship.moving and flagship.destination==flagship.pos:
+		seek_resource(sim,flagship,sim.rng.randi())
+	if flagship.readiness<Sim.State.READY or flagship.towers_built>=6: return
+	var origin:=anchor(flagship)
+	for v in sim.units:
+		if v.owner!=0 or not v.alive or v.kind==Sim.PACK: continue
+		var delta:=(anchor(v)-origin).abs()
+		var distance:=maxf(delta.x,delta.y)
+		if distance==0 or distance>=300: continue
+		var cell:=Vector2i((anchor(v)/Sim.CELL).floor())
+		cell+=Vector2i(sim.rng.randi()%5,sim.rng.randi()%5)
+		build_tower(sim,flagship,cell,sim.rng.randi()%4)
+		break
 
 func build_tower(sim:Sim,flagship:Sim.Unit,cell:Vector2i,race:int):
 	var point:=sim.nav.get_point_position(cell) if sim.nav.is_in_boundsv(cell) else Vector2.INF

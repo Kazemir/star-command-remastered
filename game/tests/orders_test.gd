@@ -143,12 +143,12 @@ func test_route_cache():
 	sim.movement.rebuild_paths()
 	var cell:=sim.cell_at(tower.pos)
 	sim.movement.region_for(sim.cell_at(ship.pos))
-	sim.resolve_effect(ship,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+	sim.resolve_effect(ship,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
 	check(not ship.alive and not sim.movement.regions.is_empty(),"ship loss keeps cached regions")
 	check(sim.nav.is_point_solid(cell),"tower blocks its cell")
-	sim.resolve_effect(tower,PackedInt32Array([0,0,0,0,0,0,200,0]),0)
+	sim.resolve_effect(tower,PackedInt32Array([0,0,0,0,0,0,200,0]),0); sim.settle_units()
 	check(tower.owner==0 and not sim.movement.regions.is_empty(),"capture keeps cached regions")
-	sim.resolve_effect(tower,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+	sim.resolve_effect(tower,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
 	check(not tower.alive and sim.movement.regions.is_empty() and not sim.nav.is_point_solid(cell),"destroyed tower opens its cells")
 
 # The ray cache must agree with walking every line on an irregular grid.

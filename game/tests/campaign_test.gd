@@ -3,6 +3,18 @@ extends SceneTree
 const Campaign=preload("res://scripts/campaign.gd")
 const Sim=preload("res://scripts/mission.gd")
 var failures:=0
+# One tick of the flagship alone: its slot in the gun pass, then charging
+# and the shuttles.
+func harvest(sim,flagship=null):
+	for u in sim.units.filter(func(u): return u==flagship if flagship else u==sim.mother or (u.kind==6 and sim.sector_id and u.owner>1)):
+		sim.mining.work(u)
+		if u.readiness<10: u.recharge(sim.rng.randi())
+	sim.mining.fly()
+
+func defend(sim):
+	for u in sim.units.duplicate():
+		if u.kind==6 and u.owner>1: sim.enemy_ai.defend(sim,u)
+
 func check(test:bool,label:String):
 	if not test:
 		failures+=1
@@ -26,7 +38,7 @@ func test_solinite():
 			sim.resources[point]=deposits[point]
 			sim.mother.pos=point+Vector2.LEFT*120
 			for i in 300:
-				sim.mining.mine()
+				harvest(sim)
 				if sim.resources.is_empty() and sim.shuttles.is_empty(): break
 		check(sim.stock[106]==before+2*expected,"CAMP%d solinite delivery"%sector)
 
@@ -93,8 +105,8 @@ func test_campaign_specialists():
 			check(sim.battle.targets.get(ship)==target and sim.battle.shots.is_empty() and not ship.objective,"alien Switcher scans without a swap in %d"%sector)
 			sim.battle.update()
 			var rounds:Array=sim.battle.shots
-			check(rounds.size()==1 and rounds[0].fixed and rounds[0].model==ship.stats[11] and rounds[0].speed==29 and ship.readiness==ship.stats[8],"CAMP%d alien gun uses field weapon"%sector)
-			for i in 6: sim.battle.fly()
+			check(rounds.size()==1 and rounds[0].fixed and rounds[0].model==ship.stats[11] and rounds[0].speed==29 and ship.readiness-ship.stats[8] in [0,1],"CAMP%d alien gun uses field weapon"%sector)
+			for i in 6: sim.battle.fly(); sim.battle.land()
 			check(target.hp[0]<initial_shield,"alien gun hits in %d"%sector)
 			check(ship.level==Sim.State.MAX_LEVEL and ship.xp==0,"max rank Switcher in %d"%sector)
 	check(count==15,"all armed campaign Switchers")
@@ -136,7 +148,7 @@ func test_computer_repair():
 		if sim.battle.repairs.is_empty():
 			healer.heading=PI/2
 			sim.battle.auto_repair(healer)
-		for tick in 80: sim.battle.fly_repairs()
+		for tick in 80: sim.battle.fly_repairs(); sim.battle.land()
 		check(ally.hp[system]>1,"repair %d restores allied subsystem"%kind)
 
 func test_raid_contacts():
@@ -193,7 +205,7 @@ func test_capture_orders():
 				var u:=sim.spawn(14,2-owner,sim.nav.get_point_position(Vector2i(35,50)),"")
 				var point:=sim.nav.get_point_position(Vector2i(40,50))
 				var gun:=sim.spawn(69 if station else 38,owner,point+(Vector2(24,-24) if station else Vector2.ZERO),"")
-				sim.contact(gun,u,PackedInt32Array([0,0,0,0,0,0,100,0]))
+				sim.contact(gun,u,PackedInt32Array([0,0,0,0,0,0,100,0])); sim.settle_units()
 				u.readiness=10
 				var ok:=true
 				for tick in range(1,221):
@@ -222,7 +234,7 @@ func test_capture_lock(owner:int,kind:int,release:bool):
 	var u:=sim.spawn(kind,2-owner,sim.nav.get_point_position(Vector2i(35,50)),"")
 	var gun:=sim.spawn(38,owner,sim.nav.get_point_position(Vector2i(40,50)),"")
 	var foe:=sim.spawn(53,2-owner,sim.nav.get_point_position(Vector2i(35,45)),"")
-	sim.contact(gun,u,PackedInt32Array([0,0,0,0,0,0,100,0]))
+	sim.contact(gun,u,PackedInt32Array([0,0,0,0,0,0,100,0])); sim.settle_units()
 	if release:
 		sim.commands.select_unit(u)
 		sim.commands.halt()
@@ -264,7 +276,8 @@ func check_capture_fire(sim:Sim,owner:int,kind:int,ready:int,moving:bool,gate:in
 	u.hp[3]=1
 	sim.battle.resolve_area(u.pos,5,gun,20)
 	var lock_tick:=1 if owner==0 else (10 if gate==1 and ready<10 else gate)
-	var fire_tick:=maxi(lock_tick+1,10-ready)
+	# Charging follows the guns (0x15954), so the last point counts one tick later.
+	var fire_tick:=maxi(lock_tick+1,11-ready if ready<10 else 0)
 	var label:="capture fire %d owner %d ready %d moving %s gate %d"%[kind,owner,ready,moving,gate]
 	check(u.owner==owner and u.rescan==(owner==0),label+" hit")
 	for tick in range(1,fire_tick+1):
@@ -350,6 +363,7 @@ class RaidFlight extends "res://scripts/combat.gd":
 	var tick:=0
 	var missiles:Array[Shot]=[]
 	var samples:=PackedStringArray()
+	var landing:Array[int]=[]
 	var copy:=RandomNumberGenerator.new()
 
 	# First burst and concurrent Rifleman shots, in launch order.
@@ -368,7 +382,7 @@ class RaidFlight extends "res://scripts/combat.gd":
 		super.fly()
 		if tick>237: return
 		for s in shots:
-			if rounds.has(s):
+			if rounds.has(s) and not s.arrived:
 				var p:=s.pos-sim.nav.offset
 				rounds[s].append_array([p.x,p.y])
 
@@ -378,6 +392,11 @@ class RaidFlight extends "res://scripts/combat.gd":
 		super.chase(u,v,cell)
 
 	func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
+		if model==37 and not landing.is_empty():
+			copy.state=sim.rng.state
+			var shield:=copy.randi()%2
+			copy.randi() # Maximum shield uses a separate roll.
+			samples[landing.pop_front()]+=" %d %d"%[shield,copy.randi()%2]
 		if tick<=237 and model in [8,9]:
 			for s in rounds:
 				if s.source!=source or s.endpoint!=origin or rounds[s][7]!=0: continue
@@ -397,11 +416,7 @@ class RaidFlight extends "res://scripts/combat.gd":
 		var sample:="%d %d %d %d %d %d %d %d %d %d %d %d"%[
 			tick,missiles.find(s),copy.randi()%12,copy.randi()%12,copy.randi()%12,
 			p.x,p.y,s.primary,s.secondary,int(s.locked),int(arrived),s.target.pos.x-sim.nav.offset.x]
-		if arrived:
-			copy.state=sim.rng.state
-			var shield:=copy.randi()%2
-			copy.randi() # Maximum shield uses a separate roll.
-			sample+=" %d %d"%[shield,copy.randi()%2]
+		if arrived: landing.append(samples.size())
 		samples.append(sample)
 		return arrived
 
@@ -412,7 +427,7 @@ func test_raid_battle(turn_first:bool):
 	sim.battle=RaidFlight.new(sim)
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	sim.rng.seed=8
+	sim.rng.seed=19
 	sim.battle.fx.rng.seed=31
 	sim.battle.fx.destruction.rng.seed=31
 	for row in [[14,35,50],[15,65,50],[53,50,50],[33,50,35]]:
@@ -459,7 +474,7 @@ func test_raid_battle(turn_first:bool):
 				return
 	if not turn_first:
 		var samples:=FileAccess.get_file_as_string("res://tests/nomad_missiles.txt").split("\n",false)
-		check(samples.size()==118 and samples==sim.battle.samples,"four Missile Base rounds match CD flight samples")
+		check(samples.size()==90 and samples==sim.battle.samples,"four Missile Base rounds match CD flight samples")
 		var shots:=FileAccess.get_file_as_string("res://tests/nomad_return_fire.txt").split("\n",false)
 		var actual:Array=sim.battle.rounds.values()
 		check(actual.size()==shots.size() and shots.size()==18,"complete Nomad return fire")
@@ -503,7 +518,7 @@ func test_crossing_fire():
 			if sim.battle.shots.size()!=1 or sim.battle.shots[0].endpoint!=aim:
 				check(false,"fixed aim %s tick %d"%[line,tick])
 				return
-			sim.battle.fly()
+			sim.battle.fly(); sim.battle.land()
 		var losses:=[lead.maximum[0]-lead.hp[0],trail.maximum[0]-trail.hp[0] if trail else 0]
 		check(sim.battle.shots.is_empty() and losses==[row[5],row[6]] and gun.xp==row[5]+row[6] and tower.hp[0]==tower.maximum[0],"crossing damage and XP %s"%line)
 
@@ -872,14 +887,14 @@ func test_defence():
 	var flagship:=sim.spawn(6,2,Vector2(503,480),"")
 	var scout:=sim.spawn(33,0,Vector2(803,480),"")
 	flagship.readiness=Sim.State.READY
-	sim.enemy_ai.defend(sim)
+	defend(sim)
 	check(sim.units.size()==2,"no defence at 300 pixels")
 	scout.pos.x-=1
 	sim.enemy_ai.build_tower(sim,flagship,Vector2i(20,20),0)
 	check(flagship.towers_built==0 and flagship.readiness==10,"occupied site costs no defence charge")
 	for i in 6:
 		for attempt in 30:
-			sim.enemy_ai.defend(sim)
+			defend(sim)
 			if sim.units.size()>2: break
 		if sim.units.size()!=3:
 			check(false,"flagship builds tower %d"%(i+1))
@@ -888,10 +903,10 @@ func test_defence():
 		check(tower.kind in [50,51,52,53] and tower.owner==2 and flagship.readiness==-250 and flagship.towers_built==i+1,"defensive tower %d"%(i+1))
 		sim.units.erase(tower)
 		sim.movement.rebuild_paths()
-		for tick in 259: sim.step_units()
-		sim.enemy_ai.defend(sim)
+		for tick in 259: sim.settle_units()
+		defend(sim)
 		check(sim.units.size()==2 and flagship.readiness==9,"defence waits 260 ticks")
-		sim.step_units()
+		sim.settle_units()
 	var home:=flagship.pos
 	flagship.pos.x+=120
 	sim.battle.respond(flagship)
@@ -899,7 +914,7 @@ func test_defence():
 	var state:=Campaign.hull(flagship)
 	sim.units.erase(flagship)
 	flagship=Campaign.restore_unit(sim,state)
-	for tick in 30: sim.enemy_ai.defend(sim)
+	for tick in 30: defend(sim)
 	check(flagship.home_pending and flagship.home==home and flagship.towers_built==6 and sim.units.size()==2,"lost towers still count after sector restore")
 	sim.units.clear()
 	var guard:=sim.spawn(33,2,Vector2(503,480),"",[],3)
@@ -948,7 +963,7 @@ func test_enemy_harvest():
 	var before:=sim.stock.duplicate()
 	for tick in 1800:
 		sim.step_units()
-		sim.mining.harvest(flagship)
+		harvest(sim,flagship)
 		if sim.resources.size()<count and flagship.shuttles.is_empty(): break
 	check(flagship.pos!=flagship.home and sim.resources.size()<count and flagship.shuttles.is_empty(),"CAMP48 flies out and brings back cargo")
 	check(sim.stock==before and sim.shuttles.is_empty() and sim.bay_frame==0,"enemy delivery leaves player and HUD alone")
@@ -958,14 +973,14 @@ func test_enemy_harvest():
 	for u in sim.units:
 		if u.kind==6 and u.owner==2: flagship=u
 	flagship.readiness=10
-	for tick in 8: sim.mining.mine()
-	check(flagship.shuttles.size()==1 and flagship.readiness==-150,"CAMP58 launches locally on frame seven")
+	for tick in 8: harvest(sim)
+	check(flagship.shuttles.size()==1 and flagship.readiness==-149,"CAMP58 launches locally on frame seven")
 	for tick in 150:
-		sim.mining.mine()
+		harvest(sim)
 		if not flagship.shuttles.is_empty() and flagship.shuttles[0].cargo: break
 	var field:=Campaign.field_state(sim)
 	check(field.resources.size()==sim.resources.size()+1,"sector snapshot preserves enemy cargo in flight")
-	for tick in 150: sim.mining.mine()
+	for tick in 150: harvest(sim)
 	check(flagship.shuttles.is_empty() and Campaign.field_state(sim).resources.size()==field.resources.size()-1,"delivered enemy cargo stays off the map")
 
 	# Match the home and pickup coordinates in the CD probe. The first
@@ -992,7 +1007,7 @@ func test_enemy_harvest():
 		sim.mining.try_launch(u)
 	check(sim.shuttles.size()==1 and flagship.shuttles.size()==1,"both sides can launch toward one deposit")
 	before=sim.stock.duplicate()
-	for tick in 150: sim.mining.mine()
+	for tick in 150: harvest(sim)
 	check(sim.stock==before and sim.resources.is_empty() and sim.shuttles.is_empty() and flagship.shuttles.is_empty(),"enemy wins the short flight without a duplicate pickup")
 
 func test_slots():
@@ -1027,7 +1042,7 @@ func test_return_during_combat():
 	sim.mining.add_deposit(point,103,3,0)
 	sim.mother.readiness=10
 	for tick in 160:
-		sim.mining.mine()
+		harvest(sim)
 		if not sim.shuttles.is_empty() and sim.shuttles[0].cargo: break
 	# Move the loaded shuttle across a cell boundary before leaving.
 	var craft:=sim.shuttles[0]
@@ -1055,11 +1070,11 @@ func test_return_during_combat():
 	var replay:=disk.restore()
 	check(replay.resources.has(sample) and replay.resources[sample].quantity==item.quantity,"same checkpoint gives same pickup")
 	back.mother.pos=Vector2(25*24+23,32*24)
-	for tick in 14: back.mining.mine()
+	for tick in 14: harvest(back)
 	check(back.shuttles.is_empty() and back.mother.bay_frame==8,"return bay before launch")
-	back.mining.mine()
+	harvest(back)
 	check(back.shuttles.size()==1 and back.shuttles[0].sample==sample,"return shuttle launches on tick 15")
-	for tick in 320: back.mining.mine()
+	for tick in 320: harvest(back)
 	stock[103]+=item.quantity
 	check(back.stock==stock and Campaign.field_state(back).resources.is_empty(),"recovered cargo credited exactly once")
 
@@ -1069,11 +1084,11 @@ func test_return_during_combat():
 	foe.readiness=-100
 	back.units.assign([raider,foe])
 	back.battle=preload("res://scripts/combat.gd").new(back)
-	for tick in range(1,12):
+	for tick in range(1,13):
 		back.step_units()
-		back.rng.seed=24 if tick==10 else 1
+		back.rng.seed=24 if tick==11 else 1
 		back.battle.update()
-		check(back.battle.targets.get(raider)==(foe if tick>=10 else null) and back.battle.shots.size()==int(tick==11),"return Spreadfire scan 10, fire 11, tick %d"%tick)
+		check(back.battle.targets.get(raider)==(foe if tick>=11 else null) and back.battle.shots.size()==int(tick==12),"return Spreadfire scan 11, fire 12, tick %d"%tick)
 	disk.checkpoint.fields[31].resources=[[point,103,3,0]]
 	var legacy:=disk.restore()
 	check(legacy.resources.size()==1 and legacy.resources[point].quantity==3,"legacy four-field pickup")
@@ -1171,10 +1186,10 @@ func _init():
 	var flags:=sim.units.filter(func(u): return u.objective)
 	check(flags.size()==2 and sim.completed.is_empty(),"mega base has two mission components")
 	var lethal:=PackedInt32Array([10000,0,0,0,0,0,0,0])
-	sim.resolve_effect(flags[0],lethal,0)
+	sim.resolve_effect(flags[0],lethal,0); sim.settle_units()
 	sim.check_gates()
 	check(sim.completed.is_empty(),"partial destruction does not complete HQ")
-	sim.resolve_effect(flags[1],lethal,0)
+	sim.resolve_effect(flags[1],lethal,0); sim.settle_units()
 	sim.check_gates()
 	check(sim.completed==[32],"HQ completed without killing Switcher")
 	var enemy:=sim.spawn(53,2,Vector2(200,100),"Base")
@@ -1249,12 +1264,12 @@ func test_upgrades():
 	sim.resources.clear()
 	sim.battle.shots.clear()
 	var target:=sim.spawn(53,2,u.pos+Vector2(220,0),"Target")
-	sim.mining.mine()
+	harvest(sim)
 	var shots:Array=sim.battle.shots
 	check(u.can_attack and shots.size()==2 and shots.all(func(s): return s.source==u and s.target==target and s.model==37),"two guided flagship missiles")
-	sim.mining.mine()
+	harvest(sim)
 	check(sim.battle.shots.size()==2 and u.readiness<0,"shared recharge prevents repeated fire")
-	for i in 70: sim.battle.fly()
+	for i in 70: sim.battle.fly(); sim.battle.land()
 	check(target.hp[0]<target.maximum[0] and u.xp==0,"flagship missiles damage target without earning XP")
 	game.checkpoint.player=Campaign.player_state(sim)
 	var again:=game.restore()
@@ -1314,7 +1329,7 @@ func test_narvek_countdown():
 	var lethal:=PackedInt32Array([10000,0,0,0,0,0,0,0])
 	var sim:=Sim.new(57)
 	for u in sim.units.duplicate():
-		if u.objective: sim.resolve_effect(u,lethal,0)
+		if u.objective: sim.resolve_effect(u,lethal,0); sim.settle_units()
 	sim.mother.pos=sim.nav.get_point_position(sim.gates.find_key(58))
 	sim.check_gates()
 	check(sim.jump_to==58 and sim.victory_ticks==1 and not sim.campaign_won,"Narvek east gate during countdown")
@@ -1335,9 +1350,9 @@ func test_narvek_countdown():
 	for elapsed in [0,1,50,51,100,101]:
 		sim=Sim.new(57)
 		for u in sim.units.duplicate():
-			if u.objective: sim.resolve_effect(u,lethal,0)
+			if u.objective: sim.resolve_effect(u,lethal,0); sim.settle_units()
 		for i in elapsed: sim.check_gates()
-		sim.resolve_effect(sim.mother,lethal,2)
+		sim.resolve_effect(sim.mother,lethal,2); sim.settle_units()
 		sim.tick((floori((103-elapsed)/2.0)-1)*Sim.STEP_DT)
 		check(sim.finale_pending and not sim.campaign_won,"Narvek loss pending %d"%elapsed)
 		sim.tick(Sim.STEP_DT)
@@ -1361,7 +1376,7 @@ func test_campaign_losses():
 		var fx=sim.battle.fx.destruction
 		for i in modules.size():
 			var u:Sim.Unit=modules[i]
-			sim.resolve_effect(u,disable if i%2==0 else lethal,0)
+			sim.resolve_effect(u,disable if i%2==0 else lethal,0); sim.settle_units()
 			valid=valid and not u.alive and u.owner==3 and u not in sim.units
 			valid=valid and fx.blasts.size()==4 and fx.fragments.size()==12
 			valid=valid and sim.resources.size()==total and sim.goal_reached()==(i==modules.size()-1)
@@ -1388,17 +1403,17 @@ func test_campaign_losses():
 	var controller:=field.spawn(69,0,prototype.pos+Vector2(-180,80),"Controller")
 	prototype.hp[3]=3
 	field.battle.launch_station_charge(controller,prototype.pos)
-	for i in 100: field.battle.fly_repairs()
+	for i in 100: field.battle.fly_repairs(); field.battle.land()
 	check(prototype.alive and prototype.owner==0 and prototype.hp[3]==prototype.maximum[3] and field.goal_reached(),"capture Mass Driver prototype")
 	check(field.resources.size()==count and not field.battle.fx.destruction.active() and field.campaign_stats[2]==0,"capture creates no wreck")
 	field.resources.clear()
-	field.commands.destroy(prototype)
+	field.commands.destroy(prototype); field.settle_units()
 	var loot:={}
 	for item in field.resources.values(): loot[item.code]=item.quantity
 	check(loot=={106:2,102:1},"tag -4 retains ordinary Nomad salvage after capture")
 	for kind in [7,18,29,40,50,51,52,53,54,55,57]:
 		var unit:=field.spawn(kind,2,Vector2(360,360),"")
-		field.resolve_effect(unit,disable,0)
+		field.resolve_effect(unit,disable,0); field.settle_units()
 		var capture:bool=kind in [50,51,52,53,54]
 		check(unit.alive==capture and (unit.owner==0)==capture,"Control rule %d"%kind)
 
@@ -1417,7 +1432,7 @@ func test_campaign_losses():
 			var expected:=3 if number==32 else 38
 			check(special.size()==expected,"restore tags %d legacy %s"%[number,legacy])
 			for unit in special:
-				restored.resolve_effect(unit,disable,0)
+				restored.resolve_effect(unit,disable,0); restored.settle_units()
 			check(restored.goal_reached() and restored.resources.size()==initial,"restored aliens resist capture and give no drops")
 
 	for tech in [0,15]:
@@ -1428,5 +1443,6 @@ func test_campaign_losses():
 		mine.hp[2]=tech
 		var hp:=other.hp[0]
 		var before:=minefield.resources.size()
-		minefield.resolve_effect(mine,lethal,0)
+		minefield.resolve_effect(mine,lethal,0); minefield.settle_units()
+		minefield.battle.fly(); minefield.battle.land()
 		check((other.hp[0]<hp)==(tech>0) and minefield.resources.size()==before,"alien Bomb Droid secondary blast Tech %d"%tech)

@@ -25,8 +25,9 @@ var threshold:int:
 	get: return THRESHOLDS[kind] if kind>=0 and kind<THRESHOLDS.size() else 0
 var hp:=PackedInt32Array([0,0,0,0])
 var maximum:=PackedInt32Array([0,0,0,0])
-var alive:bool:
-	get: return hp[System.SHIELD]>0
+# CD 0x143F5 removes a hull in the object pass, not on the hit. Until then
+# it moves, fires and stays a target with no shield left.
+var alive:=true
 var rows:Array
 var stats:PackedInt32Array
 var step_size:int:

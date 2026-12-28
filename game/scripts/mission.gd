@@ -163,16 +163,15 @@ class Unit extends "res://scripts/ship_state.gd":
 	var retreat_issued:=false
 	var home_pending:=false
 	var towers_built:=0
+	var credited:=false
 	var bay_frame:=0
 	var bay_goal:=0
 	var shuttles:Array[Shuttle]=[]
 	var rally:=Vector2i.ZERO
 	var refresh_order:=false
-	var replan:=false # CD +0x164: a new goal waits for the end of the step
 	var academy_target:Unit
 	var academy_goal:=Vector2i(-1,-1)
 	var computer_pilot:=false
-	var repath_delay:=0
 	var navigating: bool:
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
@@ -589,7 +588,22 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.start_wave(channel,time)
 	battle.fx.scatter_sparks(victim.pos if point==Vector2.INF else point,channel)
 	victim.apply_effect(effect,owner)
-	if victim.alive and victim.owner==previous: return
+	# CD +0x21D keeps the side of the last hit for the loss counters.
+	if owner>=0: victim.credited=owner==0 and previous>1
+	if victim.owner==previous: return
+	detach(victim)
+	# 0x162EE changes allegiance in place. The pending step and the old
+	# destination survive until a hit response or a new order replaces them.
+	if not source: victim.stop_after_step()
+	if victim.payload: victim.payload.owner=victim.owner # CD 0x162EE
+	if victim.mobile and victim.kind in SCOUTS: explorers.append(victim)
+	# CD 0x1639B assigns the capturing ship or station as the movement target.
+	if source and victim.kind<44 and victim.step_size>0:
+		victim.computer_pilot=victim.owner!=0
+		battle.set_pursuit(victim,source,cell_at(victim.destination))
+
+# Shared by capture and removal: nothing may keep an order for the old side.
+func detach(victim:Unit):
 	battle.forget(victim)
 	battle.remove_target(victim)
 	if victim.campaign_tag>0: victim.campaign_tag=-1
@@ -597,47 +611,43 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	victim.home_pending=false
 	victim.computer_pilot=false
 	victim.academy_target=null
-	# 0x162EE changes allegiance in place. The pending step and the old
-	# destination survive until a hit response or a new order replaces them.
-	if not victim.alive:
-		victim.forget_goal()
-		victim.course.clear()
-		victim.moving=false
-	elif not source:
-		victim.stop_after_step()
-	victim.repath_delay=0
 	victim.waiting=0
 	victim.convoy=false
-	if victim.payload: victim.payload.owner=victim.owner # CD 0x162EE
 	commands.remove_from_groups(victim)
 	selected.erase(victim)
 	explorers.erase(victim)
 	schools.erase(victim)
-	if not victim.alive:
-		if sector_id and owner==0 and previous>1 and victim.kind!=PACK:
-			campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
-		battle.fx.destruction.spawn(victim.kind,victim.owner,victim.bounds)
-		battle.loss_feedback(victim)
-		units.erase(victim)
-		if victim.kind==PACK:
-			mining.scatter(victim.pos)
-			packs+=1
-		else:
-			mining.drop_salvage(victim)
-		if victim==mother:
-			shuttles.clear()
-			selected.clear()
-			sound.emit(3)
+
+# CD 0x143E0: hulls without shields leave, the rest charge by one tick.
+# Runs after the flight of projectiles and before their impacts.
+func settle_units():
+	for u in units.duplicate():
+		if u.hp[State.System.SHIELD]<=0: remove_unit(u)
+		elif u.kind!=PACK and u.readiness<State.READY: u.recharge(rng.randi())
+
+func remove_unit(victim:Unit):
+	victim.alive=false
+	detach(victim)
+	victim.forget_goal()
+	victim.course.clear()
+	victim.moving=false
+	if sector_id and victim.credited and victim.kind!=PACK:
+		campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
+	battle.fx.destruction.spawn(victim.kind,victim.owner,victim.bounds)
+	battle.loss_feedback(victim)
+	units.erase(victim)
+	if victim.kind==PACK:
+		mining.scatter(victim.pos)
+		packs+=1
 	else:
-		if victim.mobile and victim.kind in SCOUTS: explorers.append(victim)
-		# CD 0x1639B assigns the capturing ship or station as the movement target.
-		if source and victim.kind<44 and victim.step_size>0:
-			victim.computer_pilot=victim.owner!=0
-			battle.set_pursuit(victim,source,cell_at(victim.destination))
+		mining.drop_salvage(victim)
+	if victim==mother:
+		shuttles.clear()
+		selected.clear()
+		sound.emit(3)
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
-	if not victim.alive and victim.kind>=PACK: movement.rebuild_paths()
-	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
-		battle.droid_blast(victim.pos)
+	if victim.kind>=PACK: movement.rebuild_paths()
+	if victim.kind==21 and victim.hp[State.System.TECH]>0: battle.droid_blast(victim)
 
 func step_units():
 	movement.begin_step()
@@ -657,7 +667,9 @@ func step_units():
 		# CD 0x8C97: advance once per tick, independent of charge and targeting.
 		if u.kind in STATION_FRAMES:
 			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]
-		if u!=mother and u.readiness<State.READY: u.recharge(rng.randi())
+		# CD +0x168: the pause after an order or a hit, counted at 0xB05F
+		# before planning and during a reserved step too.
+		if u.attack_delay>0: u.attack_delay-=1
 		if u.navigating:
 			if battle and battle.pursuit.has(u):
 				battle.refresh_capture(u)
@@ -681,20 +693,21 @@ func tick(dt:float):
 			step_mission()
 			if jump_to or campaign_won: break
 
+# The CD loop runs exploration (0x186BC), guns (0xCB78), flight (0x1EB17),
+# removal and charging, impacts, production (all 0x143E0), the computer
+# (0x1AAA0) and movement (0xAE58). A step here starts at the computer.
 func step_mission():
 	time+=STEP_DT
 	if sector_id:
 		regenerate()
 		enemy_ai.step(self)
-	construction.charge()
 	step_units()
-	if sector_id: enemy_ai.defend(self)
 	update_exploration()
 	if battle:
 		battle.update()
 		if finished:
 			if finale_pending: check_gates()
 			return
-	mining.mine()
+	construction.charge()
 	training.train()
 	if sector_id: check_gates()
