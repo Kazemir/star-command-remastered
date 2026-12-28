@@ -665,7 +665,7 @@ func test_mixed_lane():
 		u.pos=grid.get_point_position(Vector2i(spec[1],25-int(u.frame.size.y/23)))
 		starts[u]=u.pos
 		goals[u]=u.pos+Vector2.RIGHT*8*Mission.CELL
-	check(sim.movement.route(sim.units,goals[sim.units[0]],false,goals),"mixed fleet accepts lane order")
+	check(sim.movement.route(sim.units,goals[sim.units[0]],goals),"mixed fleet accepts lane order")
 	# CD 0xAE58 reserves the next cell on ticks 1, 25, 49, 73 and 97.
 	for tick in 120:
 		sim.step_units()
