@@ -84,6 +84,28 @@ static func line_clear(grid:AStarGrid2D,cell:Vector2i,goal:Vector2i) -> bool:
 		if grid.is_point_solid(cell): return false
 	return true
 
+# Same answer as line_clear for each later cell, last one first. All lines
+# from one cell start along eight rays, so each ray is walked only once.
+static func farthest_visible(grid:AStarGrid2D,cells:Array[Vector2i],i:int) -> int:
+	var origin:=cells[i]
+	var clear_steps:Dictionary[Vector2i,int]={}
+	for j in range(cells.size()-1,i+1,-1):
+		var delta:=cells[j]-origin
+		var size:=delta.abs()
+		var diagonal:=mini(size.x,size.y)
+		var steps:=diagonal if diagonal>0 else maxi(size.x,size.y)
+		var dir:=delta.sign()
+		if not clear_steps.has(dir):
+			var count:=0
+			var cell:=origin+dir
+			while grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
+				count+=1
+				cell+=dir
+			clear_steps[dir]=count
+		if steps>clear_steps[dir]: continue
+		if line_clear(grid,origin+dir*steps,cells[j]): return j
+	return i+1
+
 # CD 0x20622 supplies bends, not every tile. Walk diagonally toward the
 # farthest visible point on the A* route, checking the same footprint grid.
 static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i],align_finish:=false) -> PackedVector2Array:
@@ -92,8 +114,7 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i],align_finish:=fal
 	result.append(grid.get_point_position(cells[0]))
 	var i:=0
 	while i<cells.size()-1:
-		var j:=cells.size()-1
-		while j>i+1 and not line_clear(grid,cells[i],cells[j]): j-=1
+		var j:=farthest_visible(grid,cells,i)
 		var cell:=cells[i]
 		# On the final approach keep a straight run to the school axis
 		# when that removes a diagonal turn around the last obstacle.
@@ -265,9 +286,11 @@ func move_order(ships:Array,point:Vector2,convoy:bool,destinations:Dictionary) -
 	sim.pulse.emit(point,Color("65ffe1"))
 	return true
 
-func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
+# Ships in planned already hold a route from building_approach. They only
+# reserve a landing cell here, so the rest of the group keeps its formation.
+func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={},planned:Dictionary={}) -> bool:
 	if close_attack: return route(ships,target.pos,destinations,Route.TRAVEL,target)
-	return route(ships,target.pos,destinations,Route.ATTACK)
+	return route(ships,target.pos,destinations,Route.ATTACK,null,planned)
 
 # CD 0x1381C checks whether the clicked tile lies anywhere under the
 # reserved hull. Explicit formation slots already describe exact centres.
@@ -346,7 +369,7 @@ func hull_click(u:Sim.Unit,point:Vector2) -> Vector2:
 				point[axis]=u.committed_pos[axis]
 	return point
 
-func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Route.TRAVEL,close_target:Sim.Unit=null) -> bool:
+func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Route.TRAVEL,close_target:Sim.Unit=null,planned:Dictionary={}) -> bool:
 	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
 	var plan:=LandingPlan.new(nav,group_units.size()>=INDEX_THRESHOLD)
 	for u in group_units: plan.members[u]=true
@@ -387,10 +410,10 @@ func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Rout
 				slot=sim.cell_at(line[-1-sent*2])
 			var cell:=landing_cell(plan,start,slot,goal,close_target!=null)
 			if cell.x==-1:
-				u.stop_after_step()
+				if not planned.has(u): u.stop_after_step()
 				plan.reserve(u.reserved)
 				continue
-			path=grid_route(nav,start,cell,false,mode==Route.ATTACK)
+			path=u.course if planned.has(u) else grid_route(nav,start,cell,false,mode==Route.ATTACK)
 			if path.is_empty(): continue
 			if click and sent==0 and not sim.exact_arrival(u,cell):
 				trim_at_click(path,u.frame.size,point,plan)
@@ -398,7 +421,7 @@ func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Rout
 			if sent==0 and mode==Route.CONVOY: line=path.duplicate()
 			landing=nav.get_point_position(cell)
 			# A mid-step order must retain the reserved segment.
-			if not u.moving and u.pos.is_equal_approx(path[0]): path.remove_at(0)
+			if not planned.has(u) and not u.moving and u.pos.is_equal_approx(path[0]): path.remove_at(0)
 		plan.reserve(Rect2(landing-u.frame.size/2,u.frame.size))
 		u.course=path
 		u.convoy=mode==Route.CONVOY
@@ -655,11 +678,12 @@ func perimeter_goal(base:Vector2i,first:int,ignore:Array=[]) -> Vector2i:
 		if nav.is_in_boundsv(goal) and not sim.occupied(Rect2(Vector2(goal)*Sim.CELL,Vector2.ONE*23),ignore): break
 	return goal
 
-func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator):
+# Returns false when the ship still needs an ordinary attack route.
+func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator) -> bool:
 	var goal:=Vector2i(((target.hull_anchor()-Vector2(0,23))/Sim.CELL).round())
 	if target.frame.size==Vector2(46,92):
 		goal=perimeter_goal(goal,rng.randi()%PERIMETER.size())
-	route_to_building(u,goal,target.frame.size.y>=92,false)
+	return route_to_building(u,goal,target.frame.size.y>=92,false)
 
 func retry_academy(u:Sim.Unit,base:Vector2i):
 	u.course.clear()
@@ -675,10 +699,10 @@ func academy_path(u:Sim.Unit):
 	route_to_building(u,u.academy_goal,true,true)
 	for cell in marked: nav.set_point_solid(cell,false)
 
-func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool):
-	if not nav.is_in_boundsv(goal): return
+func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool) -> bool:
+	if not nav.is_in_boundsv(goal): return false
 	var start:=sim.cell_at(u.committed_pos)
-	if not nav.is_in_boundsv(start): return
+	if not nav.is_in_boundsv(start): return false
 	# 0x21235 temporarily clears the four goal tiles, including any
 	# building or wall there. Only the nine overlapping anchors can change.
 	var tiles:=pursuit_grid(Vector2(23,23))
@@ -707,11 +731,12 @@ func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool):
 			if training and i>0:
 				path.append_array(approach_bend(nav,sim.cell_at(path[i-1]),goal,true,u.previous_cell if i==1 else path[i-2]))
 			break
-	if path.size()<2: return
+	if path.size()<2: return false
 	if not u.moving: path.remove_at(0)
 	u.course=path
 	# A bent route spends its first tick on the initial waypoint.
 	if direct and not training: u.attack_delay-=1
+	return true
 
 # 0xB0F4..0xB241 plans when the attack timer expires. The first
 # step may be around a corner. Keep the existing route if the group

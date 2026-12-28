@@ -193,15 +193,18 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 		if not shift and sim.battle.in_range(u,enemy):
 			u.keep_reserved_step()
 		else: approach.append(u)
-	# Preserve the target even when the closest reachable point is the
-	# current cell. A shot may cross the wall or the target may move.
-	if not approach.is_empty():
-		sim.movement.attack_route(approach,enemy,shift,destinations)
+	# Plan the approach to a building first. Only the remaining ships need
+	# an ordinary route, each search can cross the whole field.
+	var planned:={}
 	for u in group_units:
 		sim.battle.focus(u,enemy,shift)
 		# Explicit formation slots must survive a change of weapon focus.
 		if u.attack_delay>0 and u.frame.size==Sim.SHIP and enemy.kind>=50 and not destinations.has(u):
-			sim.movement.building_approach(u,enemy,sim.battle.order_rng)
+			if sim.movement.building_approach(u,enemy,sim.battle.order_rng): planned[u]=true
+	# Preserve the target even when the closest reachable point is the
+	# current cell. A shot may cross the wall or the target may move.
+	if not approach.is_empty():
+		sim.movement.attack_route(approach,enemy,shift,destinations,planned)
 	sim.pulse.emit(enemy.pos,Color("65ffe1"))
 	return true
 

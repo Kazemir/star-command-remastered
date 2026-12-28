@@ -604,7 +604,8 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 			victim.computer_pilot=victim.owner!=0
 			var destination:=victim.course[-1] if not victim.course.is_empty() else victim.pos
 			battle.set_pursuit(victim,source,cell_at(destination))
-	movement.rebuild_paths()
+	# Grids hold buildings and solinite only. Ships and captures leave them intact.
+	if not victim.alive and victim.kind>=PACK: movement.rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
 		battle.droid_blast(victim.pos)
 

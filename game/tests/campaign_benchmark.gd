@@ -27,7 +27,9 @@ func run():
 	for id in [21,24,31]:
 		await measure(id,false)
 	await measure(31,true)
-	if not app: measure_reorder()
+	if not app:
+		measure_reorder()
+		for id in [24,45]: measure_attack(id)
 	quit(int(failed))
 
 func distribution(values:Array[int]) -> String:
@@ -91,6 +93,37 @@ func measure_reorder():
 			failed=true
 		routes=paths
 		print("order ", "cold" if i==0 else "warm", " ms=",elapsed/1000.0)
+
+# 48 scouts around the flagship attack every enemy building in turn.
+# The checksum covers routes and delays, so an optimisation must keep it.
+func measure_attack(id:int):
+	var m:=sector(id)
+	m.battle.order_rng.seed=id
+	m.fog_enabled=false
+	m.selected.clear()
+	var center:=m.cell_at(m.mother.pos)
+	for radius in range(2,40,2):
+		for x in range(-radius,radius+1,2):
+			for y in range(-radius,radius+1,2):
+				if maxi(absi(x),absi(y))!=radius or m.selected.size()==48: continue
+				var cell:=center+Vector2i(x,y)
+				if not m.nav.is_in_boundsv(cell) or m.nav.is_point_solid(cell): continue
+				var pos:=m.nav.get_point_position(cell)
+				if m.occupied(Rect2(pos-Sim.SHIP/2,Sim.SHIP)): continue
+				m.selected.append(m.spawn(33,0,pos,"Explorer"))
+	var times:Array[int]=[]
+	var digest:=0
+	for target in m.units.duplicate():
+		if target.owner<2 or target.kind<50: continue
+		var before:=Time.get_ticks_usec()
+		m.commands.order(target.pos)
+		times.append(Time.get_ticks_usec()-before)
+		for u in m.selected: digest=hash([digest,u.course,u.attack_delay])
+	if m.selected.size()!=48 or times.is_empty():
+		push_error("Incomplete attack workload in sector %d"%id)
+		failed=true
+		return
+	print("attack CAMP",id," ships=48 orders=",times.size()," ",distribution(times)," over50=",times.filter(func(t): return t>50000).size()," checksum=",digest)
 
 func measure(id:int,stress:bool):
 	var m:=sector(id)

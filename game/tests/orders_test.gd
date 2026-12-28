@@ -92,6 +92,42 @@ func test_player_timeout():
 	check(sim.movement.blocked_step(ship)==Sim.Unit.Wait.EXPIRED and ship.course.is_empty(),"player path expires")
 	check(sim.battle.pursuit.get(ship)==target and sim.battle.goal_cells.get(ship)==sim.cell_at(target.pos),"player keeps destination")
 
+# The route grids hold terrain, buildings and solinite, never ships.
+func test_route_cache():
+	var sim:=field()
+	var ship:=sim.spawn(14,2,ORIGIN,"Spreadfire")
+	var tower:=sim.spawn(53,2,ORIGIN+Vector2(480,0),"Tower")
+	sim.movement.rebuild_paths()
+	var cell:=sim.cell_at(tower.pos)
+	sim.movement.region_for(sim.cell_at(ship.pos))
+	sim.resolve_effect(ship,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+	check(not ship.alive and not sim.movement.regions.is_empty(),"ship loss keeps cached regions")
+	check(sim.nav.is_point_solid(cell),"tower blocks its cell")
+	sim.resolve_effect(tower,PackedInt32Array([0,0,0,0,0,0,200,0]),0)
+	check(tower.owner==0 and not sim.movement.regions.is_empty(),"capture keeps cached regions")
+	sim.resolve_effect(tower,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+	check(not tower.alive and sim.movement.regions.is_empty() and not sim.nav.is_point_solid(cell),"destroyed tower opens its cells")
+
+# The ray cache must agree with walking every line on an irregular grid.
+func test_visible_bend():
+	var sim:=field()
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=5
+	for i in 1500: sim.terrain_solid[Vector2i(rng.randi_range(0,159),rng.randi_range(0,119))]=true
+	sim.movement.rebuild_paths()
+	var agree:=true
+	var bends:=0
+	for attempt in 40:
+		var start:=Vector2i(rng.randi_range(2,156),rng.randi_range(2,116))
+		var goal:=Vector2i(rng.randi_range(2,156),rng.randi_range(2,116))
+		var cells:=sim.nav.get_id_path(start,goal)
+		for i in cells.size()-1:
+			var expected:=cells.size()-1
+			while expected>i+1 and not sim.movement.line_clear(sim.nav,cells[i],cells[expected]): expected-=1
+			agree=agree and sim.movement.farthest_visible(sim.nav,cells,i)==expected
+			bends+=int(expected<cells.size()-1)
+	check(agree and bends>100,"ray cache matches a full walk")
+
 func _initialize():
 	test_blocked_raid(0)
 	test_blocked_raid(99)
@@ -99,5 +135,7 @@ func _initialize():
 	test_school_wait()
 	test_scan_and_fire()
 	test_player_timeout()
+	test_route_cache()
+	test_visible_bend()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=27 else 0)
+	quit(1 if failures or checks!=32 else 0)
