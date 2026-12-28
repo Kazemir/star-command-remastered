@@ -89,7 +89,7 @@ func test_player_timeout():
 	sim.battle.focus(ship,target)
 	ship.waiting=99
 	ship.course.append(ORIGIN+Vector2(24,0))
-	check(sim.movement.blocked_timeout(ship) and ship.course.is_empty(),"player path expires")
+	check(sim.movement.blocked_step(ship)==Sim.Unit.Wait.EXPIRED and ship.course.is_empty(),"player path expires")
 	check(sim.battle.pursuit.get(ship)==target and sim.battle.goal_cells.get(ship)==sim.cell_at(target.pos),"player keeps destination")
 
 func _initialize():

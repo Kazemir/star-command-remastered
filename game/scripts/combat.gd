@@ -214,6 +214,21 @@ func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
 
+# A fresh automatic lock has no planned cell yet. An explicit order
+# already knows its destination. Neither operation changes the gun lock.
+func set_pursuit(u:Sim.Unit,v:Sim.Unit,goal:=Vector2i(-1,-1)):
+	pursuit[u]=v
+	if goal==Vector2i(-1,-1): goal_cells.erase(u)
+	else: goal_cells[u]=goal
+
+func clear_pursuit(u:Sim.Unit):
+	pursuit.erase(u)
+	goal_cells.erase(u)
+
+func clear_targets(u:Sim.Unit):
+	targets.erase(u)
+	clear_pursuit(u)
+
 func forget(u:Sim.Unit):
 	u.close_attack=false
 	u.pending_aim=false
@@ -222,9 +237,7 @@ func forget(u:Sim.Unit):
 	if not u.alive:
 		heat.erase(u)
 		cooling.erase(u)
-	targets.erase(u)
-	pursuit.erase(u)
-	goal_cells.erase(u)
+	clear_targets(u)
 	rescan.erase(u)
 
 # CD 0x1575D clears both references before the next weapon pass.
@@ -243,8 +256,7 @@ func remove_target(v:Sim.Unit):
 			u.pending_aim=false
 	for u in pursuit.keys():
 		if pursuit[u]!=v: continue
-		pursuit.erase(u)
-		goal_cells.erase(u)
+		clear_pursuit(u)
 		u.close_attack=false
 		u.attack_delay=0
 		u.stop_after_step()
@@ -256,8 +268,7 @@ func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	# step forces a replan even if the original timer has not expired.
 	if not close_attack and not in_range(u,v):
 		u.attack_delay=mini(15,2+order_rng.randi()%15)
-	pursuit[u]=v
-	goal_cells[u]=sim.cell_at(v.pos)
+	set_pursuit(u,v,sim.cell_at(v.pos))
 	rescan[u]=true
 
 # 0xCBF0 tests the lower-left anchors before forcing an immediate scan.
@@ -277,8 +288,7 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	if hostile(u,current) and in_range(u,current):
 		# 0x1C28C restores pursuit of a valid gun target even during reload.
 		if u.owner!=0 and can_pursue(u) and u.step_size>0 and preferred!=current:
-			pursuit[u]=current
-			goal_cells.erase(u)
+			set_pursuit(u,current)
 		return current
 	targets.erase(u)
 	if u.owner!=0 and u.readiness<Sim.State.READY: return null
@@ -307,10 +317,9 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	if u.owner!=0 and can_pursue(u) and u.step_size>0:
 		var next:=best if best else chase
 		if next!=preferred:
-			goal_cells.erase(u)
-			if next: pursuit[u]=next
+			if next: set_pursuit(u,next)
 			else:
-				pursuit.erase(u)
+				clear_pursuit(u)
 				# 0x1D5DA clears the pointer, not the last ordered cell.
 				if not sim.sector_id:
 					u.stop_after_step()
@@ -340,7 +349,7 @@ func refresh_capture(u:Sim.Unit):
 	elif u.course.is_empty() and goal!=sim.cell_at(u.pos):
 		# A partial route stops at the hull. CD still counts blocked
 		# steps toward the occupied destination (e.g. StatCon).
-		if sim.movement.blocked_timeout(u): goal_cells.erase(u)
+		if sim.movement.blocked_step(u)==Sim.Unit.Wait.EXPIRED: goal_cells.erase(u)
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
@@ -358,7 +367,7 @@ func follow(u:Sim.Unit):
 	if acquired and not u.close_attack and in_range(u,v) and u.kind!=21:
 		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
-		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+		u.keep_reserved_step()
 		goal_cells.erase(u)
 		return
 	var cell:=sim.cell_at(v.pos)
@@ -376,13 +385,11 @@ func follow(u:Sim.Unit):
 	elif sim.movement.attack_route([u],v,u.close_attack): goal_cells[u]=cell
 
 func send_home(u:Sim.Unit):
-	targets.erase(u)
-	pursuit.erase(u)
-	goal_cells.erase(u)
+	clear_targets(u)
 	u.computer_pilot=true
 	u.home_pending=u.moving
 	if u.moving:
-		if u.course.size()>1: u.course.resize(1)
+		u.keep_reserved_step()
 		return
 	u.course.clear()
 	if not u.pos.is_equal_approx(u.home): sim.movement.pursue(u,u.home)
@@ -404,9 +411,8 @@ func respond(u:Sim.Unit):
 	# 0x16102: request a fresh scan without resetting a burst or hangar.
 	if u.owner==0 or not can_pursue(u) or not u.alive or u.step_size<=0: return
 	if targets.erase(u):
-		u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
-	pursuit.erase(u)
-	goal_cells.erase(u)
+		u.keep_reserved_step()
+	clear_pursuit(u)
 	rescan[u]=true
 	u.repath_delay=10
 

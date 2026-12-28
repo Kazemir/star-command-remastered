@@ -771,15 +771,12 @@ func move_ship(u:Sim.Unit,slot:=-1):
 
 # 0xB6B1..0xB781 counts consecutive failed steps. A player keeps
 # the movement target and can refresh the route after the timeout.
-func blocked_timeout(u:Sim.Unit) -> bool:
-	u.waiting+=1
-	if u.waiting<100: return false
-	u.waiting=0
-	u.course.clear()
-	if u.computer_pilot and sim.battle:
-		sim.battle.pursuit.erase(u)
-		sim.battle.goal_cells.erase(u)
-	return true
+func blocked_step(u:Sim.Unit) -> Sim.Unit.Wait:
+	var result:=u.record_wait()
+	if result==Sim.Unit.Wait.EXPIRED:
+		u.course.clear()
+		if u.computer_pilot and sim.battle: sim.battle.clear_pursuit(u)
+	return result
 
 func advance_ship(u:Sim.Unit):
 	if not u.moving:
@@ -787,8 +784,7 @@ func advance_ship(u:Sim.Unit):
 		# CD 0xBEF9 also rejects an immediate return to the last cell.
 		var reversing:=u.academy_target!=null and u.course[0]==u.previous_cell
 		if (other or reversing) and (u.convoy or not sidestep(u)):
-			if blocked_timeout(u): return
-			if u.waiting in [15,80]:
+			if blocked_step(u)==Sim.Unit.Wait.RETRY:
 				if sim.battle and sim.battle.pursuit.has(u) and sim.battle.pursuit[u].alive:
 					pursue(u,sim.battle.pursuit[u].pos)
 				elif u.academy_target:

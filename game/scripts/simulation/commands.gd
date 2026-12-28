@@ -191,7 +191,7 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 	var approach:Array[Sim.Unit]=[]
 	for u in group_units:
 		if not shift and sim.battle.in_range(u,enemy):
-			u.course.resize(1 if u.moving and not u.course.is_empty() else 0)
+			u.keep_reserved_step()
 		else: approach.append(u)
 	# Preserve the target even when the closest reachable point is the
 	# current cell. A shot may cross the wall or the target may move.

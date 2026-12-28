@@ -70,8 +70,22 @@ class Unit extends "res://scripts/ship_state.gd":
 		var offset:=((frame.size/23).round()-Vector2.ONE)*12
 		return hull_anchor()+Vector2(offset.x,-offset.y)
 
-	func stop_after_step():
+	# 0xB6B1 counts failed steps both en route and while awaiting a school path.
+	enum Wait { BLOCKED, RETRY, EXPIRED }
+
+	func record_wait() -> Wait:
+		waiting+=1
+		if waiting>=100:
+			waiting=0
+			return Wait.EXPIRED
+		return Wait.RETRY if waiting in [15,80] else Wait.BLOCKED
+
+	# A combat pause preserves the wait counter. Cancellation resets it.
+	func keep_reserved_step():
 		course.resize(1 if moving and not course.is_empty() else 0)
+
+	func stop_after_step():
+		keep_reserved_step()
 		if course.is_empty(): moving=false
 		waiting=0
 	var heading := 0.0
@@ -588,8 +602,8 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		# CD 0x1639B assigns the capturing ship or station as the movement target.
 		if source and victim.kind<44 and victim.step_size>0:
 			victim.computer_pilot=victim.owner!=0
-			battle.pursuit[victim]=source
-			battle.goal_cells[victim]=cell_at(victim.course[-1] if not victim.course.is_empty() else victim.pos)
+			var destination:=victim.course[-1] if not victim.course.is_empty() else victim.pos
+			battle.set_pursuit(victim,source,cell_at(destination))
 	movement.rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:
 		battle.droid_blast(victim.pos)

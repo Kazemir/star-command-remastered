@@ -142,8 +142,8 @@ godot --windowed --resolution 1280x800 --audio-driver Dummy --path game --script
 
 ### Порядок упрощения
 
-1. **Приказы.** Сейчас enemy_ai, combat, mission и movement напрямую меняют pursuit. Сначала собрать в [combat](../game/scripts/combat.gd#L217) операции назначения и снятия преследования вместе с goal_cells. Явно оставить выбор, сохранять ли цель орудия, текущий шаг и ожидание. Проверить рейд, сбор, захват и потерю контакта в campaign_test.gd.
-2. **Ожидание.** [Подход к академии](../game/scripts/enemy_ai.gd#L249) и [движение](../game/scripts/simulation/movement.gd#L784) независимо проверяют пороги 15, 80 и 100 одного счётчика. Вынести вычисление момента повтора и истечения срока. Сохранить разные последствия для академии, игрока и ИИ. Сверить test_nomad_academy, test_nomad_wave и блокировку на всех трёх порогах.
+1. **Приказы, выполнено.** [Combat](../game/scripts/combat.gd) меняет преследование и его клетку через set_pursuit и clear_pursuit. Для сбора и возврата есть clear_targets, который дополнительно снимает цель орудия. Смена приказа не сбрасывает нагрев.
+2. **Ожидание, выполнено.** [Unit.record_wait](../game/scripts/mission.gd) задаёт пороги 15, 80 и 100. Реакции [академии](../game/scripts/enemy_ai.gd) и [движения](../game/scripts/simulation/movement.gd) остаются разными. keep_reserved_step сохраняет ожидание, stop_after_step сбрасывает. [Тесты приказов](../game/tests/orders_test.gd) включают CODE-03 и CODE-04 как наблюдения порта.
 3. **Групповой маршрут.** У [route](../game/scripts/simulation/movement.gd#L312) семь аргументов. Флаг feedback меняет привязку клика к корпусу, расстановку группы, сигнал и результат вызова. Разделить входы для клика и атаки, оставить общий расчёт и вынести одинаковую запись course, convoy, waiting и previous_cell для обоих размеров корпуса. Проверить test_blocked_orders, Shift, смешанную группу и повторный приказ во время шага. Сравнить контрольные суммы [fleet_benchmark](../game/tests/fleet_benchmark.gd) до и после.
 
 ## Где упростить код при следующих изменениях

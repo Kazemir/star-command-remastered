@@ -206,16 +206,17 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	var point:=Vector2(u.rally)*Sim.CELL+Vector2(u.frame.size.x/2,23-u.frame.size.y/2)
 	# 0x1AB58 cancels both targets on rally. An attack changes only
 	# the pursuit pointer, so a gun can finish engaging a nearby ship.
-	sim.battle.pursuit.erase(u)
-	sim.battle.goal_cells.erase(u)
-	if academy: return
+	if academy:
+		sim.battle.clear_pursuit(u)
+		return
 	if target:
 		point=target.pos
 		if sim.battle.can_pursue(u) and sim.battle.hostile(u,target):
-			sim.battle.pursuit[u]=target
-			sim.battle.goal_cells[u]=sim.cell_at(point)
+			sim.battle.set_pursuit(u,target,sim.cell_at(point))
+		else:
+			sim.battle.clear_pursuit(u)
 	else:
-		sim.battle.targets.erase(u)
+		sim.battle.clear_targets(u)
 	sim.movement.pursue(u,point)
 
 # CD distinguishes selecting an academy (0x1AAA0) from updating the
@@ -249,9 +250,6 @@ func advance_to_academy(sim:Sim,u:Sim.Unit):
 		u.academy_delay-=1
 		if u.academy_delay==0: sim.movement.academy_path(u)
 		return
-	u.waiting+=1
-	if u.waiting in [15,80]:
-		sim.movement.retry_academy(u,base)
-	elif u.waiting>=100:
-		u.academy_target=null
-		u.waiting=0
+	match u.record_wait():
+		Sim.Unit.Wait.RETRY: sim.movement.retry_academy(u,base)
+		Sim.Unit.Wait.EXPIRED: u.academy_target=null
