@@ -490,6 +490,8 @@ func test_basic_approach(tower:bool):
 	var starts:=sim.explorers.map(func(u): return u.pos)
 	var delays:=sim.explorers.map(func(u): return u.attack_delay)
 	check(delays==[12,15,14,13],"BASIC attack assigns a separate delay to each Explorer")
+	# CD 0xB0F4 plans on the ship's own turn once its delay runs out.
+	check(sim.explorers.all(func(u): return u.course.is_empty() and u.nav_goal.is_finite()),"BASIC attack order leaves planning to the movement pass")
 	var departed:={}
 	# CD fixture columns: tick, Explorer index, reserved anchor x and y.
 	var steps:=PackedStringArray()

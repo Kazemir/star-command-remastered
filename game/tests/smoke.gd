@@ -745,7 +745,9 @@ func run(scene):
 	key(KEY_X)
 	var mobile=app.test_view.duel
 	mobile.sim.rng.seed=123
-	mobile.advance(7.5)
+	# The chase starts on one draw in thirty.
+	mobile.battle.order_rng.seed=123
+	mobile.advance(10.0)
 	await step(0)
 	check(mobile.opponent.kind==33 and mobile.opponent.pos.x<479 and mobile.battle.contacts>0,"V switches to pursuing Explorer")
 	await snap("pursuit")

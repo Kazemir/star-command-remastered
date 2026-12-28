@@ -40,9 +40,12 @@ func covers(cell:Vector2i,goal:Vector2i) -> bool:
 # Every cell from start to where the ship stops. exact goes on until the
 # anchor itself stands on the goal, for explicit landing slots.
 func route(start:Vector2i,goal:Vector2i,exact:=false) -> Array[Vector2i]:
+	return walk(start,goal,bends(start,goal),exact)
+
+func walk(start:Vector2i,goal:Vector2i,corners:Array[Vector2i],exact:=false) -> Array[Vector2i]:
 	var cells:Array[Vector2i]=[start]
 	var cell:=start
-	for bend in bends(start,goal):
+	for bend in corners:
 		while cell!=bend:
 			if not exact and covers(cell,goal): return cells
 			var next:Vector2i=cell+(bend-cell).sign()

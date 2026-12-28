@@ -112,18 +112,25 @@ func measure_attack(id:int):
 				if m.occupied(Rect2(pos-Sim.SHIP/2,Sim.SHIP)): continue
 				m.selected.append(m.spawn(33,0,pos,"Explorer"))
 	var times:Array[int]=[]
+	var ticks:Array[int]=[]
 	var digest:=0
 	for target in m.units.duplicate():
 		if target.owner<2 or target.kind<50: continue
 		var before:=Time.get_ticks_usec()
 		m.commands.order(target.pos)
 		times.append(Time.get_ticks_usec()-before)
-		for u in m.selected: digest=hash([digest,u.course,u.attack_delay])
+		# Every ship plans when its own delay of 2 to 16 ticks runs out.
+		for i in 17:
+			before=Time.get_ticks_usec()
+			m.step_units()
+			ticks.append(Time.get_ticks_usec()-before)
+		for u in m.selected: digest=hash([digest,u.course,u.pos])
 	if m.selected.size()!=48 or times.is_empty():
 		push_error("Incomplete attack workload in sector %d"%id)
 		failed=true
 		return
 	print("attack CAMP",id," ships=48 orders=",times.size()," ",distribution(times)," over50=",times.filter(func(t): return t>50000).size()," checksum=",digest)
+	print("  planning ticks ",distribution(ticks)," over50=",ticks.filter(func(t): return t>50000).size())
 
 func measure(id:int,stress:bool):
 	var m:=sector(id)

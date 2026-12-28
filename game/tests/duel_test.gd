@@ -263,20 +263,21 @@ func test_targets():
 	chase.sim.rng.seed=123
 	# Idle turns also affect time to acquire a firing angle.
 	chase.battle.idle_rng.seed=123
+	chase.battle.order_rng.seed=123
 	chase.start()
 	chase.halt()
 	var scout:=chase.sim.explorers[0]
 	var start:=scout.pos
 	chase.advance(1.0)
 	check(not chase.battle.pursuit.has(scout) and scout.pos==start,"stop cancels pursuit")
-	chase.advance(8.0)
+	chase.advance(12.0)
 	check(chase.opponent.pos.x<479 and chase.battle.in_range(chase.opponent,scout),"computer closes to firing range")
 	check(scout.pos==start and chase.battle.contacts>0,"stationary scout exchanges fire")
 	chase.command(chase.opponent.pos)
 	check(chase.battle.pursuit.get(scout)==chase.opponent,"explicit attack selects moving target")
 	chase.command(Vector2(71,72))
 	check(not chase.battle.pursuit.has(scout),"move cancels explicit target")
-	chase.advance(50.0)
+	chase.advance(70.0)
 	check(chase.ended,"mobile round completes")
 
 # Same positions, turns and damage draws as after_death in probe_combat.py.

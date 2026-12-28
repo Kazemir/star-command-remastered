@@ -634,8 +634,6 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		if source and victim.kind<44 and victim.step_size>0:
 			victim.computer_pilot=victim.owner!=0
 			battle.set_pursuit(victim,source,cell_at(victim.destination))
-			# A player ship keeps the drawn route and moves by the player's rules.
-			if victim.owner==0: victim.forget_goal()
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
 	if not victim.alive and victim.kind>=PACK: movement.rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:

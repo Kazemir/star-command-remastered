@@ -143,10 +143,9 @@ func remove_target(v:Sim.Unit):
 func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 	forget(u)
 	u.close_attack=close_attack
-	# CD 0x174B3 sets 2..16 ticks per attacker. The 15th failed
-	# step forces a replan even if the original timer has not expired.
+	# CD 0x174B3 sets 2..16 ticks per attacker.
 	if not close_attack and not in_range(u,v):
-		u.attack_delay=mini(15,2+order_rng.randi()%15)
+		u.attack_delay=2+order_rng.randi()%15
 	set_pursuit(u,v,sim.cell_at(v.pos))
 	u.rescan=true
 
@@ -233,13 +232,8 @@ func refresh_capture(u:Sim.Unit):
 	var delta:Vector2i=(cell-goal).abs()
 	if maxi(delta.x,delta.y)>=2 and order_rng.randi()%30==0:
 		u.goal_cell=cell
-		u.waiting=0
-		sim.movement.pursue(u,anchor,v)
-		if u.owner==0: u.attack_delay=u.repath_delay
-	elif u.owner==0 and u.course.is_empty() and goal!=sim.cell_at(u.pos):
-		# A partial route stops at the hull. CD still counts blocked
-		# steps toward the occupied destination (e.g. StatCon).
-		if sim.movement.blocked_step(u)==Sim.Unit.Wait.EXPIRED: u.goal_cell=Sim.NO_CELL
+		# move_ship counts this same tick again.
+		sim.movement.head_for(u,sim.movement.anchor_point(u,v),u.repath_delay+1 if u.owner==0 else 0)
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
@@ -252,32 +246,39 @@ func follow(u:Sim.Unit):
 		u.stop_after_step()
 		return
 	if auto_guided(u): return
-	# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
-	# stops on acquiring the preferred target (0xB026).
-	var acquired:bool=u.owner!=0 or v.kind<50 or v.frame.size==Sim.SHIP or targets.get(u)==v
-	if acquired and not u.close_attack and in_range(u,v) and u.kind!=21:
+	if acquired(u,v) and not u.close_attack and in_range(u,v) and u.kind!=21:
 		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.keep_reserved_step()
 		u.goal_cell=Sim.NO_CELL
 		return
+	if not u.close_attack: return
 	var cell:=sim.cell_at(v.pos)
 	if u.goal_cell!=Sim.NO_CELL:
 		var delta:Vector2i=(cell-u.goal_cell).abs()
-		if u.close_attack:
-			# Keep firing at rest. Refresh only after a two-cell displacement.
-			if u.moving or maxi(delta.x,delta.y)<2 or sim.rng.randi()%30!=0: return
-		elif not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
-	if sim.movement.attack_route([u],v,u.close_attack): u.goal_cell=cell
+		# Keep firing at rest. Refresh only after a two-cell displacement.
+		if u.moving or maxi(delta.x,delta.y)<2 or sim.rng.randi()%30!=0: return
+	if sim.movement.attack_route([u],v,true): u.goal_cell=cell
+
+# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
+# stops on acquiring the preferred target (0xB026).
+func acquired(u:Sim.Unit,v:Sim.Unit) -> bool:
+	return u.owner!=0 or v.kind<50 or v.frame.size==Sim.SHIP or targets.get(u)==v
 
 func auto_guided(u:Sim.Unit) -> bool:
-	return u.owner!=0 and u.kind not in [0,EXPLORER] and (can_pursue(u) or u.armed_flagship)
+	return u.owner!=0 and (can_pursue(u) or u.armed_flagship)
 
 # CD 0xAE58 updates a computer's pursuit in the movement pass, before the
 # step and before any weapon can drop the target.
 func guide_pursuit(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
-	if not v or not auto_guided(u) or not hostile(u,v): return
+	if not v or not hostile(u,v): return
+	if u.owner==0:
+		# 0xAEE3 never refreshes a player's approach to a class 6 station.
+		if not u.close_attack and v.frame.size!=Vector2(46,92) and not (acquired(u,v) and in_range(u,v) and u.kind!=21):
+			chase(u,v,Vector2i((v.hull_anchor()/Sim.CELL).floor()))
+		return
+	if not auto_guided(u): return
 	if in_range(u,v) and u.kind!=21:
 		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
@@ -299,7 +300,7 @@ func chase(u:Sim.Unit,v:Sim.Unit,cell:Vector2i):
 		u.replan=true
 	if u.replan and not u.moving and u.repath_delay<=0:
 		u.replan=false
-		sim.movement.pursue(u,sim.movement.anchor_point(u,v))
+		sim.movement.head_for(u,sim.movement.anchor_point(u,v))
 
 func send_home(u:Sim.Unit):
 	clear_targets(u)
