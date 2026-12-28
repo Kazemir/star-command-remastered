@@ -6,6 +6,7 @@ var regions := {}
 var approach_cache:Dictionary[int,Vector2i]={}
 var approach_goal:=Vector2i(-1,-1)
 var pursuit_grids:Dictionary={}
+var crowds:Dictionary={}
 var nav:=AStarGrid2D.new()
 
 func setup_grid():
@@ -34,13 +35,17 @@ func rebuild_paths():
 	regions.clear()
 	approach_cache.clear()
 	pursuit_grids.clear()
+	crowds.clear()
 
 # Alternate hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
 # CD 0xB1B4 lifts everything the player owns, stations included, while a
 # computer ship plans. raid selects that view.
 func pursuit_grid(size:Vector2,raid:=false) -> AStarGrid2D:
 	var key:=[size,raid]
-	if pursuit_grids.has(key): return pursuit_grids[key]
+	if not pursuit_grids.has(key): pursuit_grids[key]=hull_grid(size,raid)
+	return pursuit_grids[key]
+
+func hull_grid(size:Vector2,raid:bool) -> AStarGrid2D:
 	var span:=Vector2i(size/23)
 	var grid:=AStarGrid2D.new()
 	grid.set_meta("span",span)
@@ -55,8 +60,74 @@ func pursuit_grid(size:Vector2,raid:=false) -> AStarGrid2D:
 	for u in sim.units:
 		if raid and u.owner==0 and u.kind!=Sim.PACK: continue
 		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(grid,size,u.bounds)
-	pursuit_grids[key]=grid
 	return grid
+
+# The hull grid with every parked ship on it. Many ships plan in one tick, so
+# keep the marks between searches and move only those that changed. Cells are
+# counted, because two hulls can block the same one.
+class Crowd:
+	var grid:AStarGrid2D
+	var size:Vector2
+	var raid:bool
+	var current:=false
+	var placed:Dictionary[Sim.Unit,Vector2]={}
+	var counts:Dictionary[Vector2i,int]={}
+
+	func _init(map:AStarGrid2D,hull:Vector2,raiding:bool):
+		grid=map
+		size=hull
+		raid=raiding
+
+	# A raider looks through the player's ships.
+	func stands(v:Sim.Unit) -> bool:
+		return not v.moving and v.kind<44 and not (raid and v.owner==0)
+
+	func sync(units:Array[Sim.Unit]):
+		var standing:=0
+		for v in units:
+			refresh(v)
+			if placed.has(v): standing+=1
+		if placed.size()==standing: return
+		for v:Sim.Unit in placed.keys():
+			if not units.has(v): lift(v)
+
+	func refresh(v:Sim.Unit):
+		if not stands(v): lift(v)
+		elif placed.get(v,Vector2.INF)!=v.pos:
+			lift(v)
+			placed[v]=v.pos
+			shift(v,1)
+
+	func lift(v:Sim.Unit):
+		if not placed.has(v): return
+		shift(v,-1)
+		placed.erase(v)
+
+	func shift(v:Sim.Unit,delta:int):
+		var area:=Sim.Movement.footprint(grid,size,Rect2(placed[v]-v.frame.size/2,v.frame.size))
+		for y in range(area.position.y,area.end.y):
+			for x in range(area.position.x,area.end.x):
+				var cell:=Vector2i(x,y)
+				var count:int=counts.get(cell,0)
+				if not count:
+					# Terrain and buildings stay solid without a count.
+					if delta<0 or grid.is_point_solid(cell): continue
+					grid.set_point_solid(cell)
+				if count+delta: counts[cell]=count+delta
+				else:
+					counts.erase(cell)
+					grid.set_point_solid(cell,false)
+
+# The map without u, the ship that plans. During a step only the ship on its
+# turn changes, so one full pass per step is enough and move_ship does the rest.
+func crowded_grid(u:Sim.Unit,size:Vector2,raid:bool) -> AStarGrid2D:
+	var key:=[size,raid]
+	if not crowds.has(key): crowds[key]=Crowd.new(hull_grid(size,raid),size,raid)
+	var crowd:Crowd=crowds[key]
+	if not crowd.current: crowd.sync(sim.units)
+	crowd.current=stepping
+	crowd.lift(u)
+	return crowd.grid
 
 # Enumerate only overlapping cells. Flush edges are legal, including
 # the initial position of the mothership against the Terran base.
@@ -75,13 +146,12 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 				if marked!=null: marked.append(c)
 
 # Mark parked ships for one search. Always hand the result to unmask.
-# ignore holds hulls that will move away, passes filters out further ships.
-func mask_parked(grid:AStarGrid2D,u:Sim.Unit,ignore:Dictionary={},passes:=Callable(),size:=u.frame.size) -> Array[Vector2i]:
+# ignore holds hulls that will move away.
+func mask_parked(grid:AStarGrid2D,u:Sim.Unit,ignore:Dictionary={}) -> Array[Vector2i]:
 	var marked:Array[Vector2i]=[]
 	for other in sim.units:
 		if other==u or other.kind>=44 or other.moving or other in ignore: continue
-		if passes.is_valid() and passes.call(other): continue
-		mask_hull(grid,size,other.bounds,marked)
+		mask_hull(grid,u.frame.size,other.bounds,marked)
 	return marked
 
 static func unmask(grid:AStarGrid2D,marked:Array[Vector2i]):
@@ -207,11 +277,8 @@ func open_at_goal(grid:AStarGrid2D,tiles:AStarGrid2D,span:Vector2i,goal:Vector2i
 # pilot tests every step against the real map.
 func chart(u:Sim.Unit):
 	var raid:=u.owner>1
-	var grid:=pursuit_grid(u.frame.size,raid)
-	var tiles:=pursuit_grid(Vector2(23,23),raid)
-	var passes:=func(other:Sim.Unit): return other.owner==0
-	var marked:=mask_parked(grid,u,{},passes if raid else Callable())
-	var marked_tiles:=mask_parked(tiles,u,{},passes if raid else Callable(),Vector2(23,23))
+	var grid:=crowded_grid(u,u.frame.size,raid)
+	var tiles:=crowded_grid(u,Vector2(23,23),raid)
 	var span:=Vector2i(u.frame.size/23)
 	var start:=grid_cell(grid,u.committed_pos)
 	var goal:=grid_cell(grid,u.nav_goal)
@@ -226,9 +293,7 @@ func chart(u:Sim.Unit):
 		var cells:=grid.get_id_path(start,goal.clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE),true)
 		for cell in opened: grid.set_point_solid(cell)
 		if cells.size()>1: around=cells
-	unmask(tiles,marked_tiles)
-	unmask(grid,marked)
-	if not around.is_empty() and not settled(u,grid,start,goal): corners=around
+	if not around.is_empty() and not settled(u,pursuit_grid(u.frame.size,raid),start,goal): corners=around
 	u.uncharted=false
 	u.bends.assign(corners.map(func(cell): return grid.get_point_position(cell)))
 	draw_course(u)
@@ -726,9 +791,11 @@ var reservations:Array[Rect2]=[]
 
 func begin_step():
 	stepping=true
+	for crowd:Crowd in crowds.values(): crowd.current=false
 
 func end_step():
 	stepping=false
+	for crowd:Crowd in crowds.values(): crowd.current=false
 	clear_overlay()
 	buckets.clear()
 	reservations.clear()
@@ -837,6 +904,8 @@ func move_ship(u:Sim.Unit,slot:=-1):
 	advance_ship(u)
 	if u.kind>=44: return
 	if slot>=0 and not reservations.is_empty(): index_ship(slot,u.reserved)
+	for crowd:Crowd in crowds.values():
+		if crowd.current: crowd.refresh(u)
 	if overlay_active:
 		if not moving and (u.moving or previous!=u.bounds): mark_parked(previous,-1)
 		if not u.moving and (moving or previous!=u.bounds): mark_parked(u.bounds,1)

@@ -8,7 +8,7 @@ const WALL_STEPS:=100 # 0x20ECA
 const LINE_POINTS:=490 # 0x20585
 const PATH_LIMIT:=499 # 0x20A57
 const BENDS:=48 # 0x20938
-const DIRS:=[Vector2i(0,-1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1),
+const DIRS:Array[Vector2i]=[Vector2i(0,-1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1),
 	Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),Vector2i(-1,-1)]
 
 var grid:AStarGrid2D
@@ -22,6 +22,7 @@ var before:Array[Vector2i]=[]
 var before_at:Array[int]=[]
 var after:Array[Vector2i]=[]
 var after_at:Array[int]=[]
+var exits:Dictionary[Vector2i,int]={}
 var path:Array[Vector2i]=[]
 
 func _init(map:AStarGrid2D,hull:Vector2i,free_at_goal:Array[Vector2i]=[]):
@@ -76,7 +77,7 @@ func trace_line(start:Vector2i,goal:Vector2i):
 	while path.size()<=LINE_POINTS and not covers(cell,goal):
 		var previous:=cell
 		cell+=(goal-cell).sign()
-		if is_open(cell)==not blocked: continue
+		if (grid.is_in_boundsv(cell) and (not grid.is_point_solid(cell) or opened.has(cell)))==not blocked: continue
 		if blocked:
 			after.append(cell)
 			after_at.append(path.size()&255)
@@ -90,6 +91,7 @@ func trace_line(start:Vector2i,goal:Vector2i):
 	if after.size()<before.size():
 		after.append(goal)
 		after_at.append((path.size()-1)&255)
+	for i in after.size(): exits[after[i]]=i
 
 # 0x20B27: two walkers, clockwise and counterclockwise. Returns the winning
 # steps and the obstacle edge they reached, or nothing after 100 steps.
@@ -101,23 +103,27 @@ func follow_wall(k:int) -> Array:
 	var dirs:Array[int]=[facing,facing]
 	var steps:Array=[[],[]]
 	for step in WALL_STEPS+1:
-		var found:Array[int]=[-1,-1]
+		# The last exit on this cell. Those before k are already behind.
+		var left:int=exits.get(cells[0],-1)
+		var right:int=exits.get(cells[1],-1)
+		if maxi(left,right)>=k:
+			return [steps[0],left] if left>right else [steps[1],right]
+		# The hot loop of a group order, so is_open is written out here.
 		for side in 2:
-			for i in range(k,after.size()):
-				if cells[side]==after[i]: found[side]=i
-		if found!=[-1,-1]:
-			var side:=0 if found[0]>found[1] else 1
-			return [steps[side],found[side]]
-		for side in 2:
+			var cell:=cells[side]
+			var dir:=dirs[side]
+			var spin:=turn[side]
+			var next:Vector2i=cell+DIRS[dir]
 			for i in 8:
-				if is_open(cells[side]+DIRS[dirs[side]]): break
-				dirs[side]=posmod(dirs[side]+turn[side],8)
-			var ahead:Vector2i=cells[side]+(target-cells[side]).sign()
-			if is_open(ahead) and covers(ahead,target): cells[side]=ahead
-			else:
-				cells[side]+=DIRS[dirs[side]]
-				dirs[side]=posmod(dirs[side]-turn[side],8)
-			steps[side].append(cells[side])
+				if grid.is_in_boundsv(next) and (not grid.is_point_solid(next) or opened.has(next)): break
+				dir=(dir+spin)&7
+				next=cell+DIRS[dir]
+			var ahead:=cell+(target-cell).sign()
+			if covers(ahead,target) and is_open(ahead): next=ahead
+			else: dir=(dir-spin)&7
+			cells[side]=next
+			dirs[side]=dir
+			steps[side].append(next)
 	return []
 
 # 0x209F8 replaces the obstacle with the walked wall.
@@ -168,7 +174,7 @@ func clear_run(from:Vector2i,dir:int) -> int:
 	if known.has(from): return known[from]
 	var ray:Array[Vector2i]=[from]
 	var cell:Vector2i=from+DIRS[dir]
-	while is_open(cell) and not known.has(cell):
+	while grid.is_in_boundsv(cell) and (not grid.is_point_solid(cell) or opened.has(cell)) and not known.has(cell):
 		ray.append(cell)
 		cell+=DIRS[dir]
 	var count:int=known[cell]+1 if known.has(cell) else 0

@@ -278,6 +278,55 @@ func test_route_cache():
 	sim.resolve_effect(tower,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
 	check(not tower.alive and sim.movement.regions.is_empty() and not sim.nav.is_point_solid(cell),"destroyed tower opens its cells")
 
+# The shared map of parked ships must equal one marked from scratch, whatever
+# moves, stops, dies, changes sides or gets built in between.
+func test_crowd():
+	var sim:=field()
+	sim.fog_enabled=false
+	var dice:=RandomNumberGenerator.new()
+	dice.seed=5
+	var fleet:Array[Sim.Unit]=[]
+	for i in 40:
+		var kind:int=[33,14,42,9][i%4]
+		var at:=Vector2(20+i%8*4,20+floori(i/8.0)*4)*24
+		var ship:=sim.spawn(kind,0 if i%3 else 2,at,"Ship")
+		ship.pos=at+Vector2(ship.frame.size.x/2,23-ship.frame.size.y/2)
+		fleet.append(ship)
+	var same:=0
+	var marks:=0
+	for tick in 200:
+		var u:=fleet[dice.randi()%fleet.size()]
+		if u.alive and u.owner==0 and tick%3==0:
+			sim.movement.head_for(u,sim.movement.on_tile(u,Vector2i(dice.randi_range(10,60),dice.randi_range(10,60))))
+		if tick%40==20: sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
+		if tick%40==30: u.owner=2-u.owner
+		if tick==100: sim.spawn(53,2,Vector2(80*24+23,80*24),"Tower"); sim.movement.rebuild_paths()
+		sim.settle_units()
+		# Stop halfway through a step, while the map relies on move_ship alone.
+		sim.movement.begin_step()
+		var half:=floori(sim.units.size()/2.0)
+		for i in half:
+			if sim.units[i].attack_delay>0: sim.units[i].attack_delay-=1
+			sim.movement.move_ship(sim.units[i],i)
+		var planner:=fleet[dice.randi()%fleet.size()]
+		var raid:=tick%2==0
+		var size:Vector2=[planner.frame.size,Vector2(23,23)][tick%4/2]
+		var shared:=sim.movement.crowded_grid(planner,size,raid)
+		var fresh:=sim.movement.hull_grid(size,raid)
+		for v in sim.units:
+			if v!=planner and v.kind<44 and not v.moving and not (raid and v.owner==0): sim.movement.mask_hull(fresh,size,v.bounds)
+		var equal:=true
+		for x in range(5,90):
+			for y in range(5,90):
+				var solid:=fresh.is_point_solid(Vector2i(x,y))
+				marks+=int(solid)
+				equal=equal and shared.is_point_solid(Vector2i(x,y))==solid
+		same+=int(equal)
+		sim.movement.move_ship(planner)
+		for i in range(half,sim.units.size()): sim.movement.move_ship(sim.units[i],i)
+		sim.movement.end_step()
+	check(same==200 and marks>1000,"shared map of parked ships, %d of 200 ticks agree"%same)
+
 # The ray cache must agree with walking every line on an irregular grid.
 func test_visible_bend():
 	var sim:=field()
@@ -430,6 +479,7 @@ func _initialize():
 	test_scan_and_fire()
 	test_player_timeout()
 	test_route_cache()
+	test_crowd()
 	test_visible_bend()
 	for mover in 2: test_swap_waits(mover)
 	test_swap_cancel()
@@ -442,4 +492,4 @@ func _initialize():
 	test_repair_detour()
 	test_turn_back()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=98 else 0)
+	quit(1 if failures or checks!=99 else 0)
