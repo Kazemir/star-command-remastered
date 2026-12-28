@@ -88,7 +88,7 @@ func update_overlays(y:float):
 		placement.hide()
 	notification.present(app.sector.hover,blocked or app.controls.dragging or app.controls.placing>=0 or mouse.y>=y)
 	if blocked: buttons.clear()
-	if (app.session.paused and not sim.finished) or (sim.finished and not sim.sector_id and not sim.battle.destruction.active()):
+	if (app.session.paused and not sim.finished) or (sim.finished and not sim.sector_id and not sim.battle.fx.destruction.active()):
 		pause_menu.present(sim,mouse)
 		buttons.merge(pause_menu.buttons)
 	else:

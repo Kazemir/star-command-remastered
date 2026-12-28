@@ -214,11 +214,11 @@ func advance(dt):
 		return
 	if paused: return
 	if sim.campaign_won: return
-	if not sim.finished or sim.finale_pending or sim.battle.destruction.active(): sim.tick(dt)
+	if not sim.finished or sim.finale_pending or sim.battle.fx.destruction.active(): sim.tick(dt)
 	elif not sim.sector_id: return
 	if sim.campaign_won:
 		play_ending()
-	elif sim.finished and sim.sector_id and not sim.finale_pending and not sim.battle.destruction.active():
+	elif sim.finished and sim.sector_id and not sim.finale_pending and not sim.battle.fx.destruction.active():
 		app.audio.stop_effects()
 		show_menu("defeat")
 	elif not sim.finished:

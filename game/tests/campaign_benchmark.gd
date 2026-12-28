@@ -69,8 +69,8 @@ func sector(id:int) -> Sim:
 	var m:=Sim.new(id,Vector2i(-1,-1),id)
 	m.rng.seed=id
 	m.battle.idle_rng.seed=id
-	m.battle.effects_rng.seed=id
-	m.battle.destruction.rng.seed=id
+	m.battle.fx.rng.seed=id
+	m.battle.fx.destruction.rng.seed=id
 	return m
 
 func measure_reorder():
@@ -175,7 +175,7 @@ func measure(id:int,stress:bool):
 		for u in m.units:
 			if u.owner>1 and not previous.has(u): builds+=1
 		previous=m.units.duplicate()
-		var fx=m.battle.destruction
+		var fx=m.battle.fx.destruction
 		if not fx.blasts.is_empty(): explosions+=1
 		if not fx.fragments.is_empty() and fx.fragments.any(func(part): return part.row>=24): production+=1
 		shots=maxi(shots,m.battle.shots.size())

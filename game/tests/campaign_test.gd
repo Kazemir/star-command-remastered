@@ -406,8 +406,8 @@ func test_raid_battle(turn_first:bool):
 	sim.units.clear()
 	sim.terrain_solid.clear()
 	sim.rng.seed=8
-	sim.battle.effects_rng.seed=31
-	sim.battle.destruction.rng.seed=31
+	sim.battle.fx.rng.seed=31
+	sim.battle.fx.destruction.rng.seed=31
 	for row in [[14,35,50],[15,65,50],[53,50,50],[33,50,35]]:
 		var u:=sim.spawn(row[0],2 if row[0]<20 else 0,sim.nav.get_point_position(Vector2i(row[1],row[2])),"")
 		u.readiness=Sim.State.READY
@@ -759,8 +759,8 @@ func test_nomad_wave():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
 	sim.rng.seed=31
 	sim.battle.idle_rng.seed=31
-	sim.battle.effects_rng.seed=31
-	sim.battle.destruction.rng.seed=31
+	sim.battle.fx.rng.seed=31
+	sim.battle.fx.destruction.rng.seed=31
 	var side:Dictionary=sim.enemy_ai.sides[2]
 	var wave:Array[Sim.Unit]=[]
 	var launches:=[]
@@ -1341,7 +1341,7 @@ func test_campaign_losses():
 		var total:=sim.resources.size()
 		var modules:=sim.units.filter(func(u): return u.objective)
 		var valid:=true
-		var fx=sim.battle.destruction
+		var fx=sim.battle.fx.destruction
 		for i in modules.size():
 			var u:Sim.Unit=modules[i]
 			sim.resolve_effect(u,disable if i%2==0 else lethal,0)
@@ -1373,7 +1373,7 @@ func test_campaign_losses():
 	field.battle.launch_station_charge(controller,prototype.pos)
 	for i in 100: field.battle.fly_repairs()
 	check(prototype.alive and prototype.owner==0 and prototype.hp[3]==prototype.maximum[3] and field.goal_reached(),"capture Mass Driver prototype")
-	check(field.resources.size()==count and not field.battle.destruction.active() and field.campaign_stats[2]==0,"capture creates no wreck")
+	check(field.resources.size()==count and not field.battle.fx.destruction.active() and field.campaign_stats[2]==0,"capture creates no wreck")
 	field.resources.clear()
 	field.commands.destroy(prototype)
 	var loot:={}

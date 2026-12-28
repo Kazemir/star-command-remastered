@@ -1,6 +1,7 @@
 extends RefCounted
 
 const PACK:=44
+const OMNI:=56
 # CD 0x942B, relative to the upper left of the hull.
 const HEAD_OFFSETS:={0:Vector2(0,2),1:Vector2.ZERO,2:Vector2(0,4),3:Vector2.ZERO,
 	4:Vector2.ZERO,5:Vector2(0,5),13:Vector2.ZERO,14:Vector2.ZERO,15:Vector2.ZERO,
@@ -196,8 +197,10 @@ var commands:=Commands.new(self)
 var training:=Training.new(self)
 var mining:=Mining.new(self)
 
-var battle
-var enemy_ai
+const Combat=preload("combat.gd")
+const EnemyAI=preload("enemy_ai.gd")
+var battle:Combat
+var enemy_ai:EnemyAI
 var data: Dictionary
 var units: Array[Unit] = []
 var selected: Array[Unit] = []
@@ -340,7 +343,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	if sector_id:
 		data.merge(JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/camp%d.json"%sector_id)),true)
 		briefing=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/galaxy.json"))[str(sector_id)]
-		enemy_ai=load("res://scripts/enemy_ai.gd").new(data.enemy_plans)
+		enemy_ai=EnemyAI.new(data.enemy_plans)
 		find_gates()
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
@@ -363,7 +366,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	movement.rebuild_paths()
 	update_exploration()
 	selected.assign([mother])
-	battle=load("res://scripts/combat.gd").new(self)
+	battle=Combat.new(self)
 
 static func model_name(kind:int) -> String:
 	for order_id in 64:
@@ -410,7 +413,7 @@ func check_gates():
 		apply_upgrades()
 		# The modal report stops the mixer and freezes all visual effects.
 		if sector_id!=57:
-			reward_at=time+battle.destruction.remaining_ticks()*STEP_DT
+			reward_at=time+battle.fx.destruction.remaining_ticks()*STEP_DT
 
 	# CD 0x16ED1 precedes 0x16FC9. Loss and victory share 0xFA4C.
 	# Whichever check reaches 102 first ends the solo campaign.
@@ -566,7 +569,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	var previous:=victim.owner
 	var channel:=impact_wave(victim,effect)
 	victim.start_wave(channel,time)
-	battle.scatter_sparks(victim.pos if point==Vector2.INF else point,channel)
+	battle.fx.scatter_sparks(victim.pos if point==Vector2.INF else point,channel)
 	victim.apply_effect(effect,owner)
 	if victim.alive and victim.owner==previous: return
 	battle.forget(victim)
@@ -594,7 +597,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	if not victim.alive:
 		if sector_id and owner==0 and previous>1 and victim.kind!=PACK:
 			campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
-		battle.destruction.spawn(victim.kind,victim.owner,victim.bounds)
+		battle.fx.destruction.spawn(victim.kind,victim.owner,victim.bounds)
 		battle.loss_feedback(victim)
 		units.erase(victim)
 		if victim.kind==PACK:
@@ -643,14 +646,14 @@ func step_units():
 	movement.end_step()
 
 func tick(dt:float):
-	if campaign_won or (finished and not finale_pending and not battle.destruction.active()): return
+	if campaign_won or (finished and not finale_pending and not battle.fx.destruction.active()): return
 	step_fraction+=dt*STEP_HZ
 	var steps:=floori(step_fraction+0.000001)
 	step_fraction-=steps
 	for i in steps:
 		if finished:
-			if not battle.destruction.active() and not finale_pending: break
-			battle.advance_effects()
+			if not battle.fx.destruction.active() and not finale_pending: break
+			battle.fx.advance()
 			if finale_pending:
 				check_gates()
 				if campaign_won: break

@@ -1,24 +1,21 @@
 extends RefCounted
 
 const Sim=preload("mission.gd")
+const Shots=preload("combat/shots.gd")
+const Shot=Shots.Shot
+const Fighter=Shots.Fighter
+const Effects=preload("combat/effects.gd")
+const Hangar=preload("combat/hangar.gd")
 const EXPLORER:=33
 const PURSUERS:=[0,2,3,4,5,7,9,10,11,14,15,18,20,21,22,24,25,26,27,29,31,32,EXPLORER,36,37,38,40,42,43]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
-const SPARKS:=preload("res://assets/textures/sparks.png")
-const LASER_COLORS:=[Color("33ffff"),Color("ff0066")] # palette 111 and 222
-const LASER_ORIGIN:=Vector2(0,-19)
-const CARRIERS:=preload("res://assets/textures/carriers.png")
-const OMNI:=56
 const FIXED:={2:42,3:43,4:44,5:27,10:29,14:3,15:18,21:21,24:51,25:52,26:53,27:54,
 	32:23,36:32,38:34,43:38,DRIVER:17,52:24,66:46}
 const GUIDED:={0:63,9:28,11:47,20:20,22:49,31:22,EXPLORER:11,37:33,42:37,50:45,BASE:12}
 const INTERCEPT_SOUND:=19
 const ALIEN_GUN_SOUND:=52 # fx-026, CD 0xF1C2
-const HANGAR_SOUND:=26
-const FIGHTER_SOUND:={7:39,18:20,29:40,40:35,56:25}
-const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
 # 0x16833 maps missile IDs to MISC.HRM effects, independently of the shooter.
 const IMPACT:={0:10,1:0,2:1,3:2,4:27,5:3,6:10,7:7,8:8,9:8,10:10,11:13,12:14,13:15,14:16,15:26,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
 	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,34:2,35:8,36:16,37:21,38:42,
@@ -27,118 +24,6 @@ const HIT_SOUND:=13
 const LOSS_SOUND:=16 # fx-115
 const SMALL_LOSS_SOUND:=61 # fx-114
 const LARGE_LOSS_SOUND:=62 # fx-116
-
-class Shot extends Sim.Guided:
-	# CD +0x80 is fixed at launch for interception. Impact uses +4.
-	var launch_owner:=-1
-	var source:Sim.Unit:
-		set(value):
-			source=value
-			if value: launch_owner=value.owner
-	var target:Sim.Unit
-	var endpoint:Vector2
-	var flight_pos:Vector2
-	var remaining:=0
-	var extra_radius:=5
-	var turn_period:=4
-	var fixed:=false
-	var durability:=10
-	var model:int
-	var ticks:=0
-
-	# 0x1DE12 increments animated strips before drawing. Model 28 holds
-	# its expanded shape by repeating the final three frames.
-	func sprite() -> Rect2:
-		var frame:=mini(primary,16-primary)
-		match model:
-			1,7,11,17,22,31: frame=ticks%3
-			4,29,34: frame=ticks%16
-			12: frame=primary
-			15,28: frame=ticks if ticks<16 else 13+(ticks-13)%3
-		if model>=114: return Rect2(frame*46,39*23+(model-114)*46,46,46)
-		return Rect2(frame*23,model*23,23,23)
-
-	func mirrored() -> bool:
-		return primary>8 and model not in [1,4,7,11,12,15,17,22,28,29,31,34]
-
-class Fighter extends Shot:
-	var row:=0
-	var pad:Sim.Pad
-	var draw_pos:Vector2
-	var draw_heading:int
-	var ammo:int
-	var cooldown:=0
-
-class Beam:
-	var start:Vector2
-	var shot:Shot
-	var color:Color
-
-	func endpoint() -> Vector2:
-		return shot.draw_pos if shot is Fighter else shot.pos
-
-class Spark:
-	var pos:Vector2
-	var velocity:Vector2
-	var ticks:int
-	var frame:=0
-	var variant:int
-
-class Transit:
-	const ATLAS:=preload("res://assets/textures/transfers.png")
-	enum Strip { TELEPORTAL, SWITCHER, FOLD, DROID }
-	var first:Rect2
-	var second:Rect2
-	var strip:Strip
-	var launcher:Sim.Unit
-	var frame:=1
-
-	func _init(a:Rect2,b:Rect2,kind:Strip):
-		strip=kind
-		# DOS stores the lower-left anchor, even for differently sized hulls.
-		var size:Vector2=Vector2.ONE*[46,46,92,23][kind]
-		first=Rect2(Vector2(a.position.x,a.end.y-size.y),size)
-		second=Rect2(Vector2(b.position.x,b.end.y-size.y),size)
-
-	func draw(canvas:CanvasItem):
-		var src:=Rect2(Vector2(frame*first.size.x,[0,46,92,184][strip]),first.size)
-		canvas.draw_texture_rect_region(ATLAS,first,src)
-		if launcher: second.position=launcher.bounds.position+Vector2(12,7)
-		canvas.draw_texture_rect_region(ATLAS,second,src)
-
-class Flash:
-	# Rows follow the projectile strips in tools/prepare_basic.py.
-	const SMALL:=39*23+4*46
-	const WAKE:=SMALL+26*23+46+2*72
-	const LARGE:=WAKE+17*23
-	var pos:Vector2
-	var frame:=1
-	var last:=4
-	var row:int
-	var size:=23
-
-	func _init(effect:int,point:Vector2):
-		pos=point
-		if effect>=84:
-			size=92
-			row=LARGE+(effect-84)*size
-		elif effect>=42:
-			row=WAKE+(effect-42)*size
-			if effect>42: last=5
-		elif effect>=27:
-			size=72
-			row=SMALL+26*23+46+(effect-27)*size
-			last=5
-		elif effect==26:
-			size=46
-			row=SMALL+26*23
-		else:
-			row=SMALL+effect*size
-			if effect==8: last=1
-			if effect in [10,11,12]: last=2
-
-	func sprite() -> Rect2:
-		return Rect2(frame*size,row,size,size)
 
 static var missile_stats:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/missile_stats.json"))
 var repairs:Array[Shot]=[]
@@ -149,14 +34,8 @@ var sim:Sim:
 var idle_rng:=RandomNumberGenerator.new()
 var order_rng:=RandomNumberGenerator.new()
 var shots:Array[Shot]=[]
-var fighters:Array[Fighter]=[]
-var visible_fighters:Array[Fighter]=[]
-var effects_rng:=RandomNumberGenerator.new()
-var beams:Array[Beam]=[]
-var sparks:Array[Spark]=[]
-var flashes:Array[Flash]=[]
-var transits:Array[Transit]=[]
-var destruction:=preload("destruction.gd").new()
+var fx:=Effects.new()
+var hangar:Hangar
 var targets:Dictionary={}
 # Separate pointers in DOS: current firing target and destination (+4).
 var pursuit:Dictionary={}
@@ -164,11 +43,12 @@ var contacts:=0
 
 func _init(model:Sim):
 	model_ref=weakref(model)
+	hangar=Hangar.new(self)
 
 # CD 0x12114, indexed by hull category.
 static func radius(v:Sim.Unit) -> int:
 	if v.frame.size.x==23: return 9
-	if v.kind in Sim.PADS and v.kind!=OMNI: return 37
+	if v.kind in Sim.PADS and v.kind!=Sim.OMNI: return 37
 	if v.frame.size.x==144: return 60
 	if v.frame.size.x==92: return 45
 	if v.frame.size.y==92: return 33
@@ -246,7 +126,7 @@ func remove_target(v:Sim.Unit):
 		for s:Shot in pool:
 			if s.target==v: s.target=null
 			if not v.alive and s.source==v: s.source=null
-	for f in fighters:
+	for f in hangar.fighters:
 		if f.target==v: f.target=null
 	for u in targets.keys():
 		if targets[u]==v:
@@ -496,40 +376,6 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 		u.head_goal=u.head_dir
 	shots.append(s)
 
-# 0xE84F chooses the beam colour once per simulation tick. The impact
-# fragments (0x1F1CF) are visual only and cannot be intercepted themselves.
-func laser_effect(u:Sim.Unit,shot:Shot):
-	var beam:=Beam.new()
-	beam.start=u.pos+LASER_ORIGIN
-	beam.shot=shot
-	beam.color=LASER_COLORS[effects_rng.randi()%2]
-	beams.append(beam)
-
-func scatter_sparks(point:Vector2,channel:=Sim.Wave.SHIELD):
-	# Spark strips are red, orange, purple, blue, green.
-	var bank:=4 if channel==Sim.Wave.GREEN else channel-Sim.Wave.SHIELD
-	for i in 12:
-		var spark:=Spark.new()
-		spark.pos=point
-		var delta:=Vector2(effects_rng.randi_range(-35,34),effects_rng.randi_range(-35,34))
-		var speed:=effects_rng.randi_range(4,6)
-		var distance:=maxf(absf(delta.x),absf(delta.y))
-		spark.ticks=floori(distance/speed)
-		spark.velocity=delta*speed/maxf(distance,1.0)
-		spark.variant=bank*3+effects_rng.randi()%3
-		sparks.append(spark)
-
-func advance_lasers():
-	beams.clear()
-	for i in range(sparks.size()-1,-1,-1):
-		var spark:=sparks[i]
-		if spark.ticks==0:
-			sparks.remove_at(i)
-			continue
-		spark.ticks-=1
-		spark.pos+=spark.velocity
-		spark.frame=(spark.frame+1)%4
-
 # CD 0xEA14. A fighter and the ammunition it fires have separate IDs.
 static func interceptable(model:int) -> bool:
 	return (model>=0 and model<=13) or (model>=16 and model<=22) \
@@ -539,15 +385,15 @@ static func interceptable(model:int) -> bool:
 # CD 0xE6E8. Each tick affects only the first eligible object.
 func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
-	for pool in [shots,fighters,repairs]:
+	for pool in [shots,hangar.fighters,repairs]:
 		for s:Shot in pool:
 			if not s.source or not s.source.alive or (u.owner==0)==(s.launch_owner==0) or s.durability<=0: continue
 			if s is Fighter:
-				if s.source.kind==OMNI or s.ammo==0: continue
+				if s.source.kind==Sim.OMNI or s.ammo==0: continue
 			elif not interceptable(s.model): continue
 			var d:=(s.pos-u.pos).abs()
 			if maxf(d.x,d.y)>=u.stats[10]: continue
-			laser_effect(u,s)
+			fx.laser(u.pos,s)
 			if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND)
 			s.durability-=2+int(u.level>=4)+int(u.level>=7)
 			if s.durability<=0:
@@ -557,105 +403,6 @@ func intercept(u:Sim.Unit):
 					u.start_wave(Sim.Wave.LEVEL,sim.time)
 					sim.sound.emit(Sim.LEVEL_SOUND)
 			return
-
-# 0x1FD6B / 0x1FA32: docked craft prepare in parallel. On a target lock
-# the landing animation runs backwards. Orders do not reset pad timers.
-func sortie(u:Sim.Unit,v:Sim.Unit):
-	var omni:=u.kind==OMNI
-	for pad in u.pads:
-		if pad.away:
-			pad.deck_frame=-1
-			continue
-		# 0x1FD76 / 0x1FA29 check target and pad timer only.
-		if not v or pad.ticks<u.stats[8]:
-			pad.ticks=mini(u.stats[8],pad.ticks+1)
-			pad.frame=mini(pad.last,pad.frame+1)
-		else:
-			pad.frame-=1
-		# The launch tick still blits frame zero (0x1F728). A landing
-		# starts a new strip on the next pass, advancing to frame one.
-		pad.deck_frame=pad.frame
-		if pad.frame>0: continue
-		pad.away=true
-		var f:=Fighter.new()
-		f.source=u
-		f.pad=pad
-		f.target=v
-		f.pos=u.pos+pad.offset
-		f.speed=2
-		f.primary=4
-		f.secondary=4 if omni else 13
-		f.ammo=10 if omni else 5
-		f.row=sim.data.wings[str(u.kind)][u.owner][2]
-		fighters.append(f)
-		if not omni: u.readiness=-150
-		sim.sound.emit(HANGAR_SOUND)
-
-# 0x1E10C dispatches by fighter model. The two guided variants fire
-# from the craft but credit the parent ship like the fixed shots.
-func fighter_volley(f:Fighter):
-	var kind:=f.source.kind
-	if kind in [7,40]:
-		for offset in ([4,-4] if kind==7 else [4]):
-			var s:=Shot.new()
-			s.source=f.source
-			# The CD supplies a point and a null tracking target.
-			s.endpoint=aim_point(f.source,f.target)
-			s.pos=f.pos
-			s.speed=3
-			s.primary=f.primary
-			s.secondary=posmod(f.primary+offset,16)
-			s.direction=step_vector(s.primary)
-			s.model=f.source.stats[11]
-			shots.append(s)
-	else:
-		fixed_shot(f.source,f.target,f.pos,12)
-	f.ammo-=1
-	f.cooldown=FIGHTER_INTERVAL[kind]
-	sim.sound.emit(FIGHTER_SOUND[kind])
-
-func fly_fighters():
-	var active:Array[Fighter]=[]
-	visible_fighters.clear()
-	for f in fighters:
-		if not f.source.alive or f.source not in sim.units: continue
-		# 0x2F5E1 draws the fighter before 0x2F65A moves or docks it.
-		f.draw_pos=f.pos
-		f.draw_heading=f.primary
-		visible_fighters.append(f)
-		if not hostile(f.source,f.target): f.ammo=0
-		var omni:=f.source.kind==OMNI
-		var returning:=f.ammo==0
-		var destination:=f.source.pos+f.pad.offset if returning else f.target.pos
-		var delta:Vector2=(destination-f.pos).abs()
-		var distance:=maxf(delta.x,delta.y)
-		# 0x1E199: track the moving pad and brake inside 30 pixels.
-		if returning and distance>0 and distance<6:
-			f.pad.away=false
-			f.pad.ticks=0
-			f.pad.frame=0
-			continue
-		var goal:=sector(destination-f.pos)
-		var primary_period:=4 if omni else 6
-		var secondary_period:=11 if omni else 14
-		if returning:
-			primary_period=3
-			secondary_period=3
-			if distance>0 and distance<30:
-				f.speed=1
-				f.primary=goal
-				secondary_period=1
-		f.primary=steer(f.primary,goal,primary_period)
-		f.secondary=steer(f.secondary,f.primary,secondary_period)
-		f.direction=step_vector(f.primary)
-		f.pos+=(f.direction+step_vector(f.secondary))*f.speed
-		delta=(f.pos-destination).abs()
-		if not returning and delta!=Vector2.ZERO and maxf(delta.x,delta.y)<100 and f.primary==goal and f.cooldown==0:
-			fighter_volley(f)
-		# 0x1E3AF decrements even on the firing tick.
-		f.cooldown=maxi(0,f.cooldown-1)
-		active.append(f)
-	fighters=active
 
 # CD 0xDD48: no hull alignment required. Both projectiles leave the
 # flagship with model 37 and the same +/- quarter-turn as a Missile Base.
@@ -705,7 +452,7 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 # A straight shot can miss its intended target and hit another hull.
 func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	var victims:=sim.units.duplicate()
-	if model in IMPACT: flashes.append(Flash.new(IMPACT[model],origin))
+	if model in IMPACT: fx.flashes.append(Effects.Flash.new(IMPACT[model],origin))
 	if source and source.kind==55:
 		# The station must still exist when resolving damage to neighbours.
 		victims.erase(source)
@@ -863,33 +610,8 @@ func turn_head(u:Sim.Unit,goal:=-1):
 	elif goal<0 and idle_rng.randi()%100==0:
 		u.head_goal=idle_rng.randi()%16
 
-func show_transfer(departure:Rect2,arrival:Rect2):
-	transits.append(Transit.new(departure,arrival,Transit.Strip.TELEPORTAL))
-
-func show_fold(departure:Rect2,arrival:Rect2):
-	transits.append(Transit.new(departure,arrival,Transit.Strip.FOLD))
-
-func show_droid(launcher:Sim.Unit,droid:Sim.Unit):
-	var fx:=Transit.new(droid.bounds,launcher.bounds,Transit.Strip.DROID)
-	fx.launcher=launcher
-	transits.append(fx)
-
-func show_swap(actor:Rect2,other:Rect2):
-	transits.append(Transit.new(actor,other,Transit.Strip.SWITCHER))
-
-func advance_effects():
-	for i in range(transits.size()-1,-1,-1):
-		transits[i].frame+=1
-		var limit:=4 if transits[i].strip==Transit.Strip.FOLD else 9
-		if transits[i].frame>limit: transits.remove_at(i)
-	destruction.advance()
-	advance_lasers()
-	for f in flashes:
-		f.frame+=1
-	flashes=flashes.filter(func(f): return f.frame<=f.last)
-
 func update():
-	advance_effects()
+	fx.advance()
 	for u in sim.units:
 		if not u.alive: continue
 		if sim.sector_id and u.owner>1 and u.kind<44 and u.step_size>0:
@@ -913,10 +635,10 @@ func update():
 			idle_turn(u)
 			continue
 		update_weapon(u,alien_gun)
-	fly_fighters()
+	hangar.fly()
 	fly()
 	# Both effects must meet the craft or projectile at its rendered position.
-	for beam in beams: scatter_sparks(beam.endpoint())
+	for beam in fx.beams: fx.scatter_sparks(beam.endpoint())
 
 # Keep search and fire adjacent for each unit. A scan can update
 # pursuit even on a tick where this weapon cannot fire.
@@ -945,7 +667,7 @@ func update_weapon(u:Sim.Unit,alien_gun:bool):
 	u.pending_aim=acquiring and v!=null and delayed_aim
 	if acquiring and v: return
 	if not u.pads.is_empty():
-		sortie(u,v)
+		hangar.sortie(u,v)
 		return
 	if not v:
 		idle_turn(u)
@@ -1038,33 +760,9 @@ func fly():
 		else:
 			# 0x1E061: ROC4 and Missile Base leave a directional puff.
 			if s.model in [19,37] and s.ticks>1 and s.ticks%3==1:
-				flashes.append(Flash.new(43+s.primary,s.pos))
+				fx.flashes.append(Effects.Flash.new(43+s.primary,s.pos))
 			active.append(s)
 	shots=active
 
-func draw_effects(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float):
-	for pool in [shots,visible_fighters,repairs]:
-		for shot:Shot in pool:
-			if shot is Fighter:
-				var size:=46 if shot.source.kind==OMNI else 23
-				var facing:int=shot.draw_heading
-				var frame:=mini(facing,16-facing)
-				var flip:=Vector2(-1,1) if facing>8 else Vector2.ONE
-				canvas.draw_set_transform(origin+shot.draw_pos*scale_factor,0,flip*scale_factor)
-				canvas.draw_texture_rect_region(CARRIERS,Rect2(-Vector2.ONE*size/2,Vector2.ONE*size),Rect2(frame*size,shot.row,size,size))
-				continue
-			var tile:=shot.sprite()
-			var flip:=Vector2(-1,1) if shot.mirrored() else Vector2.ONE
-			canvas.draw_set_transform(origin+shot.pos*scale_factor,0,flip*scale_factor)
-			canvas.draw_texture_rect_region(effects,Rect2(-(tile.size/2).floor(),tile.size),tile)
-	canvas.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
-	for beam in beams:
-		canvas.draw_line(beam.start,beam.endpoint(),beam.color,1.0)
-	for spark in sparks:
-		canvas.draw_texture_rect_region(SPARKS,Rect2(spark.pos-Vector2(11,11),Vector2(23,23)),
-				Rect2(spark.frame*23,spark.variant*23,23,23))
-	for transit in transits: transit.draw(canvas)
-	destruction.draw(canvas)
-	for fx in flashes:
-		var tile:=fx.sprite()
-		canvas.draw_texture_rect_region(effects,Rect2(fx.pos-(tile.size/2).floor(),tile.size),tile)
+func draw_effects(canvas:CanvasItem,texture:Texture2D,origin:Vector2,scale_factor:float):
+	fx.draw(canvas,texture,origin,scale_factor,[shots,hangar.visible_fighters,repairs])

@@ -52,7 +52,7 @@ func factory_exit(factory:Sim.Unit,size:Vector2) -> Vector2:
 func produce(kind:int,owner:int,pos:Vector2,label:String) -> Sim.Unit:
 	var u:=sim.spawn(kind,owner,pos,label,[],sim.recruit_level(kind) if owner==0 else 1)
 	if sim.sector_id and owner==0 and kind!=Sim.PACK: sim.campaign_stats[3 if kind<44 else 4]+=1
-	if kind!=Sim.PACK: sim.battle.destruction.production(u.bounds)
+	if kind!=Sim.PACK: sim.battle.fx.destruction.production(u.bounds)
 	if sim.mother and sim.mother.alive and sim.mother.owner==owner: sim.bay_goal=Sim.BAY_FULL
 	return u
 
@@ -200,7 +200,7 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 		var departure:=station.bounds
 		station.pos=pos
 		sim.movement.update_routes(station)
-		sim.battle.show_fold(departure,station.bounds)
+		sim.battle.fx.show_fold(departure,station.bounds)
 		sim.sound.emit(Sim.ABILITY_SOUNDS[0])
 		return true
 	if id%16==15:

@@ -87,8 +87,8 @@ func advance(dt:float):
 		sim.time+=DT
 		if ended:
 			# Let the last explosion finish without resolving another hit.
-			battle.advance_effects()
-			if battle.flashes.is_empty() and not battle.destruction.active():
+			battle.fx.advance()
+			if battle.fx.flashes.is_empty() and not battle.fx.destruction.active():
 				running=false
 				break
 			continue

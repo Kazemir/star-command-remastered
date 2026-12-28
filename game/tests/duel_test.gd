@@ -23,18 +23,18 @@ func test_carrier_flight():
 		for tech in [10,5,0]:
 			parent.hp[2]=tech
 			parent.readiness=-150
-			probe.fighters.clear()
+			probe.hangar.fighters.clear()
 			for pad in parent.pads:
 				pad.away=false
 				pad.frame=0
 				pad.ticks=0
-			for i in 150+parent.pads[0].last-1: probe.sortie(parent,enemy)
-			var waiting:=probe.fighters.is_empty()
-			probe.sortie(parent,enemy)
-			check(waiting and probe.fighters.size()==parent.pads.size(),"launch %d at Tech %d"%[kind,tech])
-		if probe.fighters.is_empty(): continue
-		var f:=probe.fighters[0]
-		probe.fighters.resize(1)
+			for i in 150+parent.pads[0].last-1: probe.hangar.sortie(parent,enemy)
+			var waiting:=probe.hangar.fighters.is_empty()
+			probe.hangar.sortie(parent,enemy)
+			check(waiting and probe.hangar.fighters.size()==parent.pads.size(),"launch %d at Tech %d"%[kind,tech])
+		if probe.hangar.fighters.is_empty(): continue
+		var f:=probe.hangar.fighters[0]
+		probe.hangar.fighters.resize(1)
 		var origin:=parent.pos
 		var berth:=origin+f.pad.offset
 		sim.units.erase(enemy)
@@ -43,10 +43,10 @@ func test_carrier_flight():
 			f.pad.away=true
 			f.pos=berth+Vector2.RIGHT*distance
 			f.speed=2
-			probe.fly_fighters()
+			probe.hangar.fly()
 			bounds_ok=bounds_ok and (f.pad.away==(distance!=5))
 			if f.pad.away: bounds_ok=bounds_ok and f.speed==(1 if distance in [6,29] else 2)
-			else: probe.fighters.append(f)
+			else: probe.hangar.fighters.append(f)
 		check(bounds_ok,"CD landing boundaries %d"%kind)
 		f.pos=berth+Vector2(144,-40)
 		f.primary=4
@@ -57,9 +57,9 @@ func test_carrier_flight():
 		for tick in range(1,151):
 			if kind!=56: parent.pos=origin+Vector2(tick,tick>>1)
 			probe.draw=tick%5
-			probe.fly_fighters()
+			probe.hangar.fly()
 			if tick in [15,30,45]: trace.append([f.pos-berth,f.primary,f.secondary,f.speed])
-			if probe.fighters.is_empty():
+			if probe.hangar.fighters.is_empty():
 				landed=tick
 				break
 		if kind!=56:
@@ -79,7 +79,7 @@ func test_carrier_flight():
 		for hp in [30,1]:
 			other.hp[0]=hp
 			enemy.pos=point
-			probe.fighter_volley(f)
+			probe.hangar.fighter_volley(f)
 			var shot:=probe.shots[0]
 			check(shot.endpoint==point and shot.source==parent and (shot.fixed or shot.target==null),"fighter records attack point %d"%kind)
 			probe.shots.resize(1)
@@ -200,17 +200,17 @@ func test_charges():
 			probe.draw=tick%5
 			probe.fly_repairs()
 		check(tick==15 and shot.pos==origin+Vector2(135,-3),"CD guided point arrival %d"%kind)
-		var fx:=probe.flashes[0]
+		var fx:=probe.fx.flashes[0]
 		check(fx.size==92 and fx.frame==1 and fx.row==fx.LARGE+(kind-66)*92,"station impact strip %d"%kind)
-		for i in 4: probe.advance_effects()
-		check(probe.flashes.is_empty(),"station impact ends after frame 4")
+		for i in 4: probe.fx.advance()
+		check(probe.fx.flashes.is_empty(),"station impact ends after frame 4")
 	var texture:=load("res://assets/textures/projectiles.png") as Texture2D
 	var bounds:=Rect2(Vector2.ZERO,texture.get_size())
 	var fits:=true
 	for model in Duel.Combat.IMPACT:
 		var s:=Duel.Combat.Shot.new()
 		s.model=model
-		var fx:=Duel.Combat.Flash.new(Duel.Combat.IMPACT[model],Vector2.ZERO)
+		var fx:=Duel.Combat.Effects.Flash.new(Duel.Combat.IMPACT[model],Vector2.ZERO)
 		fx.frame=fx.last
 		fits=fits and bounds.encloses(fx.sprite())
 		for j in 20:
@@ -598,7 +598,7 @@ func _initialize():
 		print("size ",size," elapsed ",d.sim.time," contacts ",d.battle.contacts," scouts ",d.sim.explorers.size()," base ",d.opponent.hp[0])
 		check(d.ended and not d.running and d.battle.shots.is_empty(),"round ends cleanly")
 		check(at_end==d.battle.contacts,"no hits during final explosion")
-		check(not d.battle.destruction.active(),"duel waits for final explosions")
+		check(not d.battle.fx.destruction.active(),"duel waits for final explosions")
 		check(d.opponent.alive==(size==1),"solo loss and group victory")
 		var codes:=d.sim.resources.values().map(func(item): return item.code)
 		check(codes.has(103) and codes.has(106),"crystal and solinite")

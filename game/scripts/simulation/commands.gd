@@ -114,7 +114,7 @@ func launcher_order(launcher:Sim.Unit,point:Vector2,droid:Sim.Unit) -> bool:
 		sim.battle.forget(droid)
 		droid.course.clear()
 		droid.moving=false
-		sim.battle.show_droid(launcher,droid)
+		sim.battle.fx.show_droid(launcher,droid)
 		if sim.last_built==droid: sim.last_built=null
 		remove_from_groups(droid)
 		sim.units.erase(droid)
@@ -130,7 +130,7 @@ func launcher_order(launcher:Sim.Unit,point:Vector2,droid:Sim.Unit) -> bool:
 		launcher.payload=null
 		cargo.pos=dest
 		sim.units.append(cargo)
-		sim.battle.show_droid(launcher,cargo)
+		sim.battle.fx.show_droid(launcher,cargo)
 	sim.sound.emit(55)
 	return true
 
@@ -233,7 +233,7 @@ func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
 		sim.battle.forget(u)
 		u.course.clear()
 		u.moving=false
-	sim.battle.show_swap(actor.bounds,other.bounds)
+	sim.battle.fx.show_swap(actor.bounds,other.bounds)
 	actor.pos=b.get_center()
 	other.pos=a.get_center()
 	if other.kind>=50: sim.movement.update_routes(other)
@@ -256,6 +256,6 @@ func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:
 		sim.shuttles.clear()
 	var departure:=u.bounds
 	u.pos=dest
-	sim.battle.show_transfer(departure,u.bounds)
+	sim.battle.fx.show_transfer(departure,u.bounds)
 	sim.sound.emit(2)
 	return true

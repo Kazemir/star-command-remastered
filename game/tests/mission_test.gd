@@ -199,7 +199,7 @@ func test_demolition():
 	check(not school.alive and school not in sim.units and school not in sim.schools and sim.selected.is_empty(),"one click removes academy and stops training")
 	sim.commands.destroy(base)
 	check(not base.alive and sim.owned(73)==null and sim.construction.charge_period()==37,"remove unselected base and recalculate production")
-	var fx=sim.battle.destruction
+	var fx=sim.battle.fx.destruction
 	check(fx.blasts.size()==24 and fx.fragments.size()==72,"demolition of academy and main base")
 	check(fx.fragments[0].pos==school.pos-Vector2(11,0),"academy debris anchor")
 	for i in range(8,24,4):
@@ -208,7 +208,7 @@ func test_demolition():
 
 func test_destruction():
 	var sim:=Mission.new()
-	var fx=sim.battle.destruction
+	var fx=sim.battle.fx.destruction
 	fx.rng.seed=1234
 	var damage:=PackedInt32Array([200,0,0,0,0,0,0,0])
 	sim.resolve_effect(sim.find_type(44),damage,0)
@@ -1005,10 +1005,10 @@ func test_special_abilities():
 	sim.explored[index]=1
 	var before:=station.bounds
 	check(sim.construction.build(15,point) and station.bounds==sim.construction.site(15,point),"Foldspace remembers previously scouted area")
-	var fx=sim.battle.transits[0]
+	var fx=sim.battle.fx.transits[0]
 	check(fx.first==before and fx.second==station.bounds and fx.strip==2,"Foldspace uses full 92px footprints")
-	for tick in 4: sim.battle.advance_effects()
-	check(sim.battle.transits.is_empty(),"four paired Foldspace frames")
+	for tick in 4: sim.battle.fx.advance()
+	check(sim.battle.fx.transits.is_empty(),"four paired Foldspace frames")
 	var cloaker:=sim.spawn(25,1,Vector2(1000,800),"")
 	check(not cloaker.on_minimap and sim.battle.can_target(scout,cloaker),"hostile Cloaker is hidden only on minimap")
 	cloaker.owner=0
@@ -1058,7 +1058,7 @@ func test_new_fleet():
 	model.commands.select_unit(launcher)
 	check(model.commands.order(droid.pos) and droid not in model.units and launcher.payload==droid,"load friendly droid")
 	check(not model.commands.recall_group(2) and model.selected==[launcher],"loaded droid leaves saved group")
-	check(model.battle.transits[0].first==droid.bounds and model.battle.transits[0].launcher==launcher,"droid effect joins cell and bay")
+	check(model.battle.fx.transits[0].first==droid.bounds and model.battle.fx.transits[0].launcher==launcher,"droid effect joins cell and bay")
 	check(not model.commands.order(Vector2(900,600)) and launcher.payload==droid,"launcher range is strict")
 	check(not model.commands.order(Vector2(1600,600)) and launcher.payload==droid,"out of range retains payload")
 	check(model.commands.order(Vector2(700,600)) and droid in model.units and droid.pos.x>680 and not launcher.payload,"deploy same droid")
@@ -1327,23 +1327,23 @@ func test_defenders():
 	check(wing_shot.durability==10 and first.durability==8,"laser skips wing ammunition and intercepts next eligible missile")
 	battle.shots.erase(wing_shot)
 	first.durability=10
-	battle.beams.clear()
-	battle.sparks.clear()
+	battle.fx.beams.clear()
+	battle.fx.sparks.clear()
 	first.pos=scout.pos
 	battle.intercept(laser)
-	check(first.durability==10 and battle.beams.is_empty() and battle.sparks.is_empty(),"laser radius excludes the boundary")
+	check(first.durability==10 and battle.fx.beams.is_empty() and battle.fx.sparks.is_empty(),"laser radius excludes the boundary")
 	first.pos.x-=1
 	var roster:=sim.units.duplicate()
 	sim.units.assign([laser,scout])
 	var before:Vector2=first.pos
 	battle.update()
 	sim.units.assign(roster)
-	check(first.pos!=before and battle.beams.size()==1 and battle.beams[0].start==laser.pos+Vector2(0,-19)
-		and battle.beams[0].shot==first and battle.beams[0].color in battle.LASER_COLORS,
+	check(first.pos!=before and battle.fx.beams.size()==1 and battle.fx.beams[0].start==laser.pos+Vector2(0,-19)
+		and battle.fx.beams[0].shot==first and battle.fx.beams[0].color in battle.Effects.LASER_COLORS,
 		"Point Laser beam starts at the emitter")
-	check(battle.sparks.size()==12 and battle.sparks.all(func(s): return s.pos==first.pos and s.variant in [0,1,2]),"12 sparks at interception")
-	for i in 10: battle.advance_lasers()
-	check(battle.beams.is_empty() and battle.sparks.is_empty(),"beam and impact animation expire")
+	check(battle.fx.sparks.size()==12 and battle.fx.sparks.all(func(s): return s.pos==first.pos and s.variant in [0,1,2]),"12 sparks at interception")
+	for i in 10: battle.fx.advance_lasers()
+	check(battle.fx.beams.is_empty() and battle.fx.sparks.is_empty(),"beam and impact animation expire")
 	for tick in 3: battle.intercept(laser)
 	check(first.durability==2 and laser.readiness==10 and laser.xp==0,"partial interception keeps charge")
 	battle.intercept(laser)
@@ -1359,14 +1359,14 @@ func test_defenders():
 		var parent:=sim.find_type(kind)
 		scout.pos=parent.pos+Vector2(80,0)
 		var delay:=15 if kind==18 else 7
-		for tick in 150: battle.sortie(parent,scout)
-		check(battle.fighters.is_empty() and parent.pads[0].frame==delay,"hangar prepares for 150 ticks")
-		for tick in delay-1: battle.sortie(parent,scout)
-		check(battle.fighters.is_empty() and parent.pads[0].frame==1,"launch animation precedes takeoff")
-		battle.sortie(parent,scout)
-		check(battle.fighters.size()==parent.pads.size(),"launch from each pad")
-		if battle.fighters.is_empty(): return
-		var fighter=battle.fighters[0]
+		for tick in 150: battle.hangar.sortie(parent,scout)
+		check(battle.hangar.fighters.is_empty() and parent.pads[0].frame==delay,"hangar prepares for 150 ticks")
+		for tick in delay-1: battle.hangar.sortie(parent,scout)
+		check(battle.hangar.fighters.is_empty() and parent.pads[0].frame==1,"launch animation precedes takeoff")
+		battle.hangar.sortie(parent,scout)
+		check(battle.hangar.fighters.size()==parent.pads.size(),"launch from each pad")
+		if battle.hangar.fighters.is_empty(): return
+		var fighter=battle.hangar.fighters[0]
 		laser.pos=parent.pos
 		laser.readiness=10
 		fighter.pos.x+=32
@@ -1376,15 +1376,15 @@ func test_defenders():
 		else:
 			check(fighter.ammo==10 and laser.readiness==10,"Omni immune to Point Laser")
 			scout.pos=fighter.pos+Vector2.RIGHT*48
-			battle.fly_fighters()
+			battle.hangar.fly()
 			check(fighter.ammo==9 and battle.shots[0].speed==12,"Omni uses its own ammunition")
 		scout.hp[0]=0
 		# Two wingmen lose the target exactly over their berths. CD 0xC953
 		# excludes zero distance, so they fly out before coming back.
 		for tick in 150:
-			battle.fly_fighters()
-			if battle.fighters.is_empty(): break
-		check(battle.fighters.is_empty() and parent.pads.all(func(p): return not p.away),"fighter docks after recall or target loss")
+			battle.hangar.fly()
+			if battle.hangar.fighters.is_empty(): break
+		check(battle.hangar.fighters.is_empty() and parent.pads.all(func(p): return not p.away),"fighter docks after recall or target loss")
 		scout.hp[0]=scout.maximum[0]
 
 func test_carrier_idle():
@@ -1402,24 +1402,24 @@ func test_carrier_idle():
 			if i<8: hull.append(u.hull_frame)
 			for p in u.pads:
 				parked=parked and not p.away and p.deck_frame==mini(i+1,last)
-		check(parked and battle.fighters.is_empty(),"idle deck holds all craft %d"%kind)
+		check(parked and battle.hangar.fighters.is_empty(),"idle deck holds all craft %d"%kind)
 		if kind!=56: check(hull==[0,0,1,0,1,0,1,0],"CD hull blit timing %d"%kind)
 		var v:=sim.spawn(71,2,u.pos+Vector2.RIGHT*240,"target")
 		var reversed:=[]
 		for i in 6:
-			battle.sortie(u,v if i<3 else null)
+			battle.hangar.sortie(u,v if i<3 else null)
 			reversed.append(last-u.pads[0].deck_frame)
 		check(reversed==[1,2,3,2,1,0],"cancel launch folds wing %d"%kind)
-		for i in last: battle.sortie(u,v)
-		battle.fly_fighters()
-		check(battle.visible_fighters.size()==u.pads.size() and battle.visible_fighters.all(func(f): return f.draw_pos==u.pos+f.pad.offset and f.draw_heading==4 and f.pad.deck_frame==0),"takeoff at deck anchor %d"%kind)
+		for i in last: battle.hangar.sortie(u,v)
+		battle.hangar.fly()
+		check(battle.hangar.visible_fighters.size()==u.pads.size() and battle.hangar.visible_fighters.all(func(f): return f.draw_pos==u.pos+f.pad.offset and f.draw_heading==4 and f.pad.deck_frame==0),"takeoff at deck anchor %d"%kind)
 		sim.units.erase(v)
-		battle.sortie(u,null)
-		for f in battle.fighters: f.pos=u.pos+f.pad.offset+Vector2.RIGHT*5
-		battle.fly_fighters()
-		check(battle.fighters.is_empty() and battle.visible_fighters.size()==u.pads.size() and u.pads.all(func(p): return p.deck_frame==-1),"landing tick keeps final flight sprite %d"%kind)
+		battle.hangar.sortie(u,null)
+		for f in battle.hangar.fighters: f.pos=u.pos+f.pad.offset+Vector2.RIGHT*5
+		battle.hangar.fly()
+		check(battle.hangar.fighters.is_empty() and battle.hangar.visible_fighters.size()==u.pads.size() and u.pads.all(func(p): return p.deck_frame==-1),"landing tick keeps final flight sprite %d"%kind)
 		battle.update()
-		check(battle.visible_fighters.is_empty() and u.pads.all(func(p): return p.deck_frame==1),"landing strip starts at one %d"%kind)
+		check(battle.hangar.visible_fighters.is_empty() and u.pads.all(func(p): return p.deck_frame==1),"landing strip starts at one %d"%kind)
 		for i in 20: battle.update()
 		check(u.pads.all(func(p): return p.deck_frame==p.last),"entire wing parked again %d"%kind)
 
@@ -1434,43 +1434,43 @@ func test_carrier_wings():
 		for i in 200: battle.update()
 		var count:=1 if kind==56 else 3
 		check(u.pads.size()==count and u.pads.all(func(p): return p.away),"deployed full wing %d"%kind)
-		if battle.fighters.size()!=count:
+		if battle.hangar.fighters.size()!=count:
 			check(false,"active wing size %d"%kind)
 			continue
 		var pads:=[]
-		for f in battle.fighters:
+		for f in battle.hangar.fighters:
 			if not f.pad in pads: pads.append(f.pad)
 		check(pads.size()==count,"distinct launch pads %d"%kind)
-		for i in 30: battle.sortie(u,v)
-		check(battle.fighters.size()==count,"one active craft per pad %d"%kind)
-		var f=battle.fighters[0]
+		for i in 30: battle.hangar.sortie(u,v)
+		check(battle.hangar.fighters.size()==count,"one active craft per pad %d"%kind)
+		var f=battle.hangar.fighters[0]
 		battle.shots.clear()
-		battle.fighter_volley(f)
+		battle.hangar.fighter_volley(f)
 		check(battle.shots.size()==(2 if kind==7 else 1) and battle.shots[0].fixed==(kind not in [7,40]),"fighter attack mode %d"%kind)
 		u.pos+=Vector2(120,72)
 		sim.units.erase(v)
 		for tick in 600:
-			battle.fly_fighters()
-			if battle.fighters.is_empty(): break
-		check(battle.fighters.is_empty() and u.pads.all(func(p): return not p.away and p.ticks==0),"return to relocated carrier %d"%kind)
-		for tick in 150: battle.sortie(u,null)
+			battle.hangar.fly()
+			if battle.hangar.fighters.is_empty(): break
+		check(battle.hangar.fighters.is_empty() and u.pads.all(func(p): return not p.away and p.ticks==0),"return to relocated carrier %d"%kind)
+		for tick in 150: battle.hangar.sortie(u,null)
 		battle.forget(u)
-		check(u.pads[0].ticks==150 and battle.fighters.is_empty(),"orders preserve prepared wing %d"%kind)
+		check(u.pads[0].ticks==150 and battle.hangar.fighters.is_empty(),"orders preserve prepared wing %d"%kind)
 		sim.units.append(v)
 		battle.focus(u,v)
 		for tick in (7 if kind==56 else 15): battle.update()
-		check(battle.fighters.size()==count,"full wing relaunches %d"%kind)
+		check(battle.hangar.fighters.size()==count,"full wing relaunches %d"%kind)
 		for tick in 600:
 			battle.update()
 			if battle.contacts>0: break
 		check(battle.contacts>0,"fighter hits after relaunch %d"%kind)
 		u.hp[0]=0
-		battle.fly_fighters()
-		check(battle.fighters.is_empty(),"destroyed carrier clears wing %d"%kind)
+		battle.hangar.fly()
+		check(battle.hangar.fighters.is_empty(),"destroyed carrier clears wing %d"%kind)
 
 func test_transit():
 	var sim:=Mission.new()
-	var fx:Array=sim.battle.transits
+	var fx:Array=sim.battle.fx.transits
 	var pulses:=[]
 	sim.pulse.connect(func(pos,_color): pulses.append(pos))
 	var portal:=sim.spawn(54,0,Vector2(623,216),"Teleportal")
@@ -1482,7 +1482,7 @@ func test_transit():
 	var arrival:=ship.bounds
 	check(fx[0].strip==0 and fx[0].frame==1 and fx[0].first==departure and fx[0].second==arrival,"Teleportal covers departure and arrival")
 	ship.pos+=Vector2(24,0)
-	for i in 3: sim.battle.advance_effects()
+	for i in 3: sim.battle.fx.advance()
 	check(fx[0].frame==4 and fx[0].second==arrival,"transit stays at world coordinates")
 	var switcher:=sim.spawn(35,0,Vector2(359,240),"Switcher")
 	var first:=switcher.bounds
@@ -1493,15 +1493,15 @@ func test_transit():
 	switcher.readiness=10
 	check(sim.commands.order(sim.mother.pos) and fx.size()==2,"swap and portal can overlap")
 	check(fx[1].strip==1 and fx[1].first==first and fx[1].second==second and pulses.is_empty(),"Switcher uses both original positions without generic pulses")
-	for i in 5: sim.battle.advance_effects()
+	for i in 5: sim.battle.fx.advance()
 	check(fx[0].frame==9 and fx[1].frame==6,"independent transit clocks")
-	sim.battle.advance_effects()
+	sim.battle.fx.advance()
 	check(fx.size()==1 and fx[0].strip==1,"portal expires after nine ticks")
-	for i in 3: sim.battle.advance_effects()
+	for i in 3: sim.battle.fx.advance()
 	check(fx.is_empty(),"swap expires after nine ticks")
 	var droid:=Rect2(10,20,23,23)
 	var carrier:=Rect2(100,50,92,46)
-	sim.battle.show_swap(droid,carrier)
+	sim.battle.fx.show_swap(droid,carrier)
 	check(fx[0].first==Rect2(10,-3,46,46) and fx[0].second==Rect2(100,50,46,46),"native 46px effects anchored at lower left")
 
 func test_station_animation():
@@ -1683,7 +1683,7 @@ func test_waves():
 		else: effect[bank*2]=1
 		sim.resolve_effect(u,effect,1,impact)
 		var channel:=(bank+1)%5
-		var sparks:Array=sim.battle.sparks.slice(bank*12)
+		var sparks:Array=sim.battle.fx.sparks.slice(bank*12)
 		check(u.wave_frame(channel,sim.time)==0 and sparks.size()==12 and sparks.all(
 			func(s): return s.pos==impact and s.variant>=bank*3 and s.variant<bank*3+3
 		),"wave and matching spark bank %d"%bank)
@@ -1694,7 +1694,7 @@ func test_waves():
 	check(Mission.impact_wave(u,PackedInt32Array([1,0,3,0,0,0,0,0]))==Mission.Wave.SHIELD,"offline engine spill changes wave colour")
 	sim.time=7*Mission.STEP_DT
 	sim.resolve_effect(u,PackedInt32Array([1,0,0,0,0,0,0,0]),1)
-	check(sim.battle.sparks.size()==72 and u.wave_frame(Mission.Wave.SHIELD,sim.time)==7 and u.wave_frame(Mission.Wave.GREEN,sim.time)==7,"repeat impact adds sparks without restarting overlapping waves")
+	check(sim.battle.fx.sparks.size()==72 and u.wave_frame(Mission.Wave.SHIELD,sim.time)==7 and u.wave_frame(Mission.Wave.GREEN,sim.time)==7,"repeat impact adds sparks without restarting overlapping waves")
 	sim.time+=Mission.STEP_DT
 	check(u.wave_frame(Mission.Wave.SHIELD,sim.time)==-1,"eight ticks per wave")
 	u.start_wave(Mission.Wave.SHIELD,sim.time)
@@ -1773,7 +1773,7 @@ func test_support_orders():
 
 func test_production_particles():
 	var sim:=Mission.new()
-	var fx=sim.battle.destruction
+	var fx=sim.battle.fx.destruction
 	fx.rng.seed=1234
 	var pulses:=[]
 	sim.pulse.connect(func(point,_color): pulses.append(point))

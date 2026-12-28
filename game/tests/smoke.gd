@@ -430,7 +430,7 @@ func check_title():
 	for u in hq.units.duplicate():
 		if u.objective: hq.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0)
 	app._physics_process(.05)
-	check(not menu.visible and 32 in hq.completed and hq.battle.destruction.active(),"final explosion visible before reward")
+	check(not menu.visible and 32 in hq.completed and hq.battle.fx.destruction.active(),"final explosion visible before reward")
 	for frame in 30:
 		if menu.visible: break
 		app._physics_process(.05)
