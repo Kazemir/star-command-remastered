@@ -510,9 +510,9 @@ func test_campaign_orders():
 	var flagship:=sim.spawn(6,0,Vector2(1463,480),"Flagship")
 	var base:=sim.spawn(70,0,Vector2(1512,431),"Base")
 	# Both anchors have x=1440. In centre coordinates the flagship is closer.
-	check(ai.nearest(sim,raider,true)==base,"equal anchor distance favours base over flagship")
+	check(ai.nearest_objective(sim,raider)==base,"equal anchor distance favours base over flagship")
 	base.pos.x+=1
-	check(ai.nearest(sim,raider,true)==flagship,"one pixel breaks infrastructure tie")
+	check(ai.nearest_objective(sim,raider)==flagship,"one pixel breaks infrastructure tie")
 	base.pos.x-=1
 	var escort:=sim.spawn(33,0,Vector2(599,480),"Explorer")
 	raider.campaign_tag=3
@@ -702,7 +702,7 @@ func test_nomad_formation():
 	var goals:=[]
 	for spec in [[14,108,84],[15,110,84],[15,108,86],[14,108,82],[16,106,83]]:
 		var u:=sim.spawn(spec[0],2,sim.nav.get_point_position(Vector2i(spec[1],spec[2])),"")
-		var target:Sim.Unit=sim.enemy_ai.nearest(sim,u,true)
+		var target:Sim.Unit=sim.enemy_ai.nearest_objective(sim,u)
 		goals.append(Vector2i((target.hull_anchor()/Sim.CELL).floor()))
 	var flagship:=Vector2i(155,37)
 	var base:=Vector2i(131,36)

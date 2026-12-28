@@ -148,21 +148,18 @@ static func aim_point(u:Sim.Unit) -> Vector2:
 	# correction cancels when converting it back to a Godot centre.
 	return u.aim_anchor()
 
-func nearest(sim:Sim,u:Sim.Unit,infrastructure:bool) -> Sim.Unit:
+# The living player flagship is always registered, and the campaign stops
+# when it dies. Ordinary ships are therefore never raid objectives.
+func nearest_objective(sim:Sim,u:Sim.Unit) -> Sim.Unit:
 	var best:Sim.Unit
 	var distance:=INF
-	var candidates:Array[Sim.Unit]=[]
-	if infrastructure:
-		var registered:Dictionary={}
-		for v in sim.units:
-			if v.owner==0 and v.alive and v.kind in OBJECTIVES: registered[v.kind]=v
-		for kind in OBJECTIVES:
-			if registered.has(kind): candidates.append(registered[kind])
-	else:
-		candidates=sim.units
+	var registered:Dictionary={}
+	for v in sim.units:
+		if v.owner==0 and v.alive and v.kind in OBJECTIVES: registered[v.kind]=v
 	var origin:=anchor(u)
-	for v in candidates:
-		if v.owner!=0 or not v.alive: continue
+	for kind in OBJECTIVES:
+		if not registered.has(kind): continue
+		var v:Sim.Unit=registered[kind]
 		var delta:=(origin-anchor(v)).abs()
 		var d:=maxf(delta.x,delta.y)
 		if d<distance:
@@ -177,7 +174,7 @@ func station_target(sim:Sim,station:Sim.Unit) -> Sim.Unit:
 			if v.owner==0 and v.alive and v.kind in [32,38,40] and sim.rng.randi()%3==0: return v
 	for v in sim.units:
 		if v.owner==0 and v.alive and sim.rng.randi()%12==0: return v
-	return nearest(sim,station,true)
+	return nearest_objective(sim,station)
 
 func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	# Groups 1 and 2 train first. 1 rallies, 2 and 3 raid the player.
@@ -192,10 +189,7 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	if u.campaign_tag in [1,2] and u.can_study(school):
 		target=buildings.get(school)
 	if not target and u.campaign_tag in [2,3]:
-		target=nearest(sim,u,true)
-		if not target:
-			if sim.battle.hostile(u,sim.battle.pursuit.get(u)): return
-			target=nearest(sim,u,false)
+		target=nearest_objective(sim,u)
 	u.computer_pilot=true
 	var academy:=target if target and target.kind==school and u.frame.size==Sim.SHIP else null
 	if u.academy_target!=academy:

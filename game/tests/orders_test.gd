@@ -42,19 +42,17 @@ func test_blocked_raid(ticks:int):
 	else:
 		check(ship.waiting==1 and ship.course.size()==26 and sim.battle.pursuit.get(ship)==base,"fresh order survives first block")
 
-# CODE-04 is synthetic. A living player flagship has strategic priority.
+# A player academy is neither a raid objective nor a school for the enemy.
 func test_foreign_academy():
 	var sim:=field()
 	var ship:=sim.spawn(14,2,ORIGIN,"Spreadfire")
 	ship.campaign_tag=3
-	var school:=sim.spawn(59,0,Vector2(503,1103),"Academy")
+	sim.spawn(59,0,Vector2(503,1103),"Academy")
 	sim.enemy_ai.direct(sim,ship,{})
-	check(ship.academy_target==school,"CODE-04 fallback by kind")
-	if ship.academy_target: sim.enemy_ai.advance_to_academy(sim,ship)
-	check(not ship.academy_target and ship.refresh_order and not sim.battle.pursuit.has(ship),"foreign school rejected")
+	check(not ship.academy_target and not sim.battle.pursuit.has(ship),"foreign school ignored")
 	var flagship:=sim.spawn(6,0,Vector2(1463,480),"Flagship")
 	sim.enemy_ai.direct(sim,ship,{})
-	check(sim.battle.pursuit.get(ship)==flagship and not ship.refresh_order,"flagship prevents fallback")
+	check(sim.battle.pursuit.get(ship)==flagship and not ship.refresh_order,"flagship is the objective")
 
 func test_school_wait():
 	for attempt in [14,15,79,80,99,100]:
@@ -138,4 +136,4 @@ func _initialize():
 	test_route_cache()
 	test_visible_bend()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=32 else 0)
+	quit(1 if failures or checks!=31 else 0)
