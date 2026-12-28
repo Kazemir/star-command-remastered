@@ -66,6 +66,20 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 				grid.set_point_solid(c)
 				if marked!=null: marked.append(c)
 
+# Mark parked ships for one search. Always hand the result to unmask.
+# ignore holds hulls that will move away, passes filters out further ships.
+func mask_parked(grid:AStarGrid2D,u:Sim.Unit,ignore:Dictionary={},passes:=Callable()) -> Array[Vector2i]:
+	var marked:Array[Vector2i]=[]
+	for other in sim.units:
+		if other==u or other.kind>=44 or other.moving or other in ignore: continue
+		if passes.is_valid() and passes.call(other): continue
+		mask_hull(grid,u.frame.size,other.bounds,marked)
+	return marked
+
+static func unmask(grid:AStarGrid2D,marked:Array[Vector2i]):
+	for cell in marked: grid.set_point_solid(cell,false)
+	marked.clear()
+
 # CD 0x210FC walks diagonally until one axis matches, then straight.
 # Use the hull grid's obstacle search only if the direct route fails.
 static func grid_route(grid:AStarGrid2D,start:Vector2i,goal:Vector2i,partial:=false,via_bends:=false,align_finish:=false) -> PackedVector2Array:
@@ -140,13 +154,10 @@ func pursue(u:Sim.Unit,point:Vector2,captor:Sim.Unit=null):
 	var grid:=pursuit_grid(u.frame.size)
 	var start:=Vector2i(((origin-grid.offset)/Sim.CELL).round())
 	var goal:=Vector2i(((point-grid.offset)/Sim.CELL).round()).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
-	var marked:Array[Vector2i]=[]
-	for other in sim.units:
-		if other==u or other==captor or other.kind>=44 or other.moving: continue
-		# CD 0xB1BE plans through the player's mobile fleet. Physical
-		# contact is checked separately when committing each step.
-		if u.owner>1 and other.owner==0 and not other.payload and other.mobile: continue
-		mask_hull(grid,u.frame.size,other.bounds,marked)
+	# CD 0xB1BE plans through the player's mobile fleet. Physical
+	# contact is checked separately when committing each step.
+	var through_fleet:=func(other:Sim.Unit): return other.owner==0 and not other.payload and other.mobile
+	var marked:=mask_parked(grid,u,{captor:true} if captor else {},through_fleet if u.owner>1 else Callable())
 	if grid.is_in_boundsv(start) and not grid.is_point_solid(start):
 		u.course=grid_route(grid,start,goal,true,u.owner==0)
 		if u.moving:
@@ -162,7 +173,7 @@ func pursue(u:Sim.Unit,point:Vector2,captor:Sim.Unit=null):
 				if Rect2(u.course[i]-u.frame.size/2,u.frame.size).has_point(tile):
 					u.course.resize(i+1)
 					break
-	for cell in marked: grid.set_point_solid(cell,false)
+	unmask(grid,marked)
 
 const DIRECTIONS:=[Vector2i.UP,Vector2i(1,-1),Vector2i.RIGHT,Vector2i(1,1),
 	Vector2i.DOWN,Vector2i(-1,1),Vector2i.LEFT,Vector2i(-1,-1)]
@@ -435,18 +446,15 @@ func hull_path(u:Sim.Unit,goal:Vector2,taken:Array[Rect2],partial:=true,members:
 	var start:=Vector2i(((u.committed_pos-grid.offset)/Sim.CELL).round())
 	var target:=grid_cell(grid,goal)
 	if partial: target=target.clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE)
-	var marked:Array[Vector2i]=[]
 	# A group member can vacate its starting cell on the very first tick.
 	# Its destination stays reserved in taken. step_blocker checks each landing.
-	for other in sim.units:
-		if other!=u and other.kind<44 and not other.moving and other not in members:
-			mask_hull(grid,u.frame.size,other.bounds,marked)
+	var marked:=mask_parked(grid,u,members)
 	for area in taken: mask_hull(grid,u.frame.size,area,marked)
 	var path:=PackedVector2Array()
 	if grid.is_in_boundsv(start) and grid.is_in_boundsv(target) and not grid.is_point_solid(start):
 		path=grid_route(grid,start,target,partial)
 		if not u.moving and not path.is_empty() and u.pos.is_equal_approx(path[0]): path.remove_at(0)
-	for cell in marked: grid.set_point_solid(cell,false)
+	unmask(grid,marked)
 	return path
 
 # Only standard hull detours touch nav during step_units. Alternate hulls
@@ -531,15 +539,14 @@ func detour(u:Sim.Unit, blocker:Sim.Unit):
 		clear_overlay()
 		var marked:Array[Vector2i]=[]
 		for scout in candidates:
-			for c in marked: nav.set_point_solid(c,false)
-			marked.clear()
+			unmask(nav,marked)
 			for other in sim.units:
 				if other!=scout and other.navigating: mask_hull(nav,Sim.SHIP,other.reserved,marked)
 			yield_path=side_path(scout,u)
 			if yield_path.size()>1:
 				blocker=scout
 				break
-		for c in marked: nav.set_point_solid(c,false)
+		unmask(nav,marked)
 	if path.size()>1:
 		if u.pos.is_equal_approx(path[0]): path.remove_at(0)
 		u.course=path
@@ -692,12 +699,9 @@ func retry_academy(u:Sim.Unit,base:Vector2i):
 
 func academy_path(u:Sim.Unit):
 	# A stationary garrison also blocks the bends between base and school.
-	var marked:Array[Vector2i]=[]
-	for other in sim.units:
-		if other!=u and other.kind<44 and not other.moving and other.owner!=0:
-			mask_hull(nav,Sim.SHIP,other.bounds,marked)
+	var marked:=mask_parked(nav,u,{},func(other:Sim.Unit): return other.owner==0)
 	route_to_building(u,u.academy_goal,true,true)
-	for cell in marked: nav.set_point_solid(cell,false)
+	unmask(nav,marked)
 
 func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool) -> bool:
 	if not nav.is_in_boundsv(goal): return false
@@ -754,12 +758,9 @@ func departure_path(u:Sim.Unit):
 		bend-=1
 	if bend==0: return
 	var goal:=grid_cell(grid,u.course[bend])
-	var marked:Array[Vector2i]=[]
-	for other in sim.units:
-		if other!=u and other.kind<44 and not other.moving:
-			mask_hull(grid,u.frame.size,other.bounds,marked)
+	var marked:=mask_parked(grid,u)
 	var path:=approach_bend(grid,grid_cell(grid,u.pos),goal)
-	for c in marked: grid.set_point_solid(c,false)
+	unmask(grid,marked)
 	if path.is_empty(): return
 	var tail:=grid_route(grid,goal,grid_cell(grid,target.pos).clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE),true,true)
 	u.course=path+(tail.slice(1) if tail.size()>1 else u.course.slice(bend+1))
