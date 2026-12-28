@@ -178,18 +178,17 @@ func station_target(sim:Sim,station:Sim.Unit) -> Sim.Unit:
 
 func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	# Groups 1 and 2 train first. 1 rallies, 2 and 3 raid the player.
-	# Keep the current cell reservation, even when a group order arrives
-	# mid-step. Retry on arrival instead of losing the 1/300 refresh.
-	if u.moving:
-		u.refresh_order=true
-		return
-	u.refresh_order=false
 	var target:Sim.Unit
 	var school:=58+floori(u.kind/11.0)
 	if u.campaign_tag in [1,2] and u.can_study(school):
 		target=buildings.get(school)
 	if not target and u.campaign_tag in [2,3]:
 		target=nearest_objective(sim,u)
+	# 0x1AAF9 accepts a raid mid-step. Other orders keep the reserved cell
+	# and retry on arrival instead of losing the 1/300 refresh.
+	var raid:=target and sim.battle.can_pursue(u) and sim.battle.hostile(u,target)
+	u.refresh_order=u.moving and not raid
+	if u.refresh_order: return
 	u.computer_pilot=true
 	var academy:=target if target and target.kind==school and u.frame.size==Sim.SHIP else null
 	if u.academy_target!=academy:
@@ -203,12 +202,13 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	if academy:
 		sim.battle.clear_pursuit(u)
 		return
+	if raid:
+		# Only the pursuit changes here. The refresh in Combat.chase sets the goal.
+		sim.battle.set_pursuit(u,target,u.goal_cell)
+		return
 	if target:
 		point=target.pos
-		if sim.battle.can_pursue(u) and sim.battle.hostile(u,target):
-			sim.battle.set_pursuit(u,target,sim.cell_at(point))
-		else:
-			sim.battle.clear_pursuit(u)
+		sim.battle.clear_pursuit(u)
 	else:
 		sim.battle.clear_targets(u)
 	sim.movement.pursue(u,point)

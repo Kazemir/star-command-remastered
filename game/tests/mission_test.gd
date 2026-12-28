@@ -1287,7 +1287,9 @@ func test_droids():
 	scout.pos=Vector2(25,30)*24+Vector2(23,0)
 	droid.readiness=10
 	droid.rescan=true
-	sim.tick(.05)
+	sim.battle.order_rng.seed=24 # 0 mod 30 opens the 0xAE6D refresh
+	# The weapon pass finds the scout, the next movement pass sets the goal.
+	sim.tick(.1)
 	check(sim.battle.pursuit.get(droid)==scout and not droid.course.is_empty(),"droid chases beyond firing range")
 	var crossed:=false
 	for i in 110:

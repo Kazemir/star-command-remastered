@@ -150,6 +150,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var shuttles:Array[Shuttle]=[]
 	var rally:=Vector2i.ZERO
 	var refresh_order:=false
+	var replan:=false # CD +0x164: a new goal waits for the end of the step
 	var academy_target:Unit
 	var academy_goal:=Vector2i(-1,-1)
 	var academy_delay:=0
@@ -641,7 +642,9 @@ func step_units():
 			u.station_frame=(u.station_frame+1)%STATION_FRAMES[u.kind]
 		if u!=mother and u.readiness<State.READY: u.recharge(rng.randi())
 		if u.navigating:
-			if battle and battle.pursuit.has(u): battle.refresh_capture(u)
+			if battle and battle.pursuit.has(u):
+				battle.refresh_capture(u)
+				battle.guide_pursuit(u)
 			movement.move_ship(u,i)
 	movement.end_step()
 

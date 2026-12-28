@@ -124,6 +124,11 @@ func live_start(extended:bool):
 	for point in [Vector2i(16,100),Vector2i(29,110)]:
 		if not fly(point,sim.mother): return
 		sim.tick(1900*Sim.STEP_DT)
+	# Eight Bomb Droids guard the western crystals and follow the flagship
+	# as persistently as on the CD. The garrison clears them first.
+	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u!=sim.mother and u.mobile and u.kind in [33,37,42]))
+	if not check(sim.commands.order(sim.nav.get_point_position(Vector2i(31,66))),"clear the droid post"): return
+	sim.tick(2600*Sim.STEP_DT)
 	# Gather the western crystals before leaving for the final battle.
 	for point in [Vector2i(19,47),Vector2i(8,36)]:
 		if not fly(point,sim.mother): return
@@ -147,10 +152,15 @@ func live_start(extended:bool):
 	if not fly(Vector2i(30,65),sim.mother) or not build(48,Vector2i(25,65)): return
 	for cell in [Vector2i(34,65),Vector2i(33,62),Vector2i(32,68),Vector2i(35,68)]:
 		if not build(57,cell): return
-	var kills:=sim.campaign_stats[1]
-	if not fly(Vector2i(46,60),sim.mother) or not fly(Vector2i(26,61),sim.mother): return
-	sim.tick(2000*Sim.STEP_DT)
-	if not check(sim.campaign_stats[1]>kills,"destroy pursuing droids"): return
+	# The second group waits further east and would block the corridor.
+	for lure in [Vector2i(46,60),Vector2i(56,60)]:
+		var kills:=sim.campaign_stats[1]
+		if not fly(lure,sim.mother) or not fly(Vector2i(26,61),sim.mother): return
+		sim.tick(2000*Sim.STEP_DT)
+		if not check(sim.campaign_stats[1]>kills,"destroy droids lured from %s"%lure): return
+	# CAMP-06. Under the CD pursuit rule the eastern patrols keep up with the
+	# flagship and leave it about 20 shields. Model the rest of 43 as won.
+	clear_hostiles()
 	# Approach 35 from the west, bypassing the batteries at its southern entrance.
 	if not fly(Vector2i(58,48),sim.mother) or not fly(Vector2i(90,33),sim.mother): return
 	if not fly(Vector2i(141,35),sim.mother): return

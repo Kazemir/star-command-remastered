@@ -2154,6 +2154,36 @@ run(0x1aaa0,0x320000,eax=world)
 assert (get(ship),get(ship+4))==(0,second)
 print("CD campaign: raid, regroup, periodic refresh and raid after lost contact OK")
 
+# CODE-03. A raid order replaces +4 only, even between cells. The blocked
+# step counter, goal and route survive until 0xAE6D accepts the new cell.
+for same in (False,True):
+    for busy in (0,1):
+        cpu.mem_write(ship+0xf4,bytes(8))
+        put(ship+0x2c,40,40)
+        put(ship+0x3c,*((80,60) if same else (60,60)))
+        put(second+0x2c,80,60)
+        put(ship+0xb8,busy)
+        put(ship+0x160,0,0)
+        put(ship+0x16c,99)
+        put(ship+4,second if same else target)
+        cpu.mem_write(ship+0x20c,bytes([1]))
+        draw=1
+        put(stack,0x320000)
+        run(0x1aaa0,0x320000,eax=world)
+        assert (get(ship+4),get(ship+0x3c),get(ship+0x164),get(ship+0x16c))==(second,80 if same else 60,0,99)
+        run(0xae6d,0xaf2e,esi=ship,edi=world)
+        assert (get(ship+0x3c),get(ship+0x164),get(ship+0x16c))==(80 if same else 60,0,99)
+        draw=30
+        run(0xae6d,0xaf2e,esi=ship,edi=world)
+        # Repeating the same objective never restarts the counter.
+        assert (get(ship+0x3c),get(ship+0x164),get(ship+0x16c))==((80,0,99) if same else (80,1,0))
+put(ship+0xb8,0)
+put(ship+0xc0,-1)
+put(ship+0x16c,99)
+run(0xb6b1,0xb749,esi=ship,edi=world)
+assert (get(ship+4),get(ship+0x3c),get(ship+0x16c))==(0,40,0)
+print("CD campaign: new raid target keeps the blocked counter until the 1/30 refresh OK")
+
 # CD 0x2C7D4: four clickable slots on the right. Follow the actual dispatch
 # table, then recall via the keyboard state read by 0x411C9.
 selection=0x13db4
@@ -2718,6 +2748,42 @@ def nomad_raid(turn_first):
             actual=[get(u+0x2c),get(u+0x30),idx(get(u)),idx(get(u+4)),get(u+0x4c),shots[u]]
             if turn_first and k==2: exp[-1]=2 if tick==66 else 0
             assert actual==exp,(tick,k,actual,exp)
+
+def raid_departure(rng,limit):
+    """One idle group 3 raider, a flagship beyond its scan and real odds."""
+    global draw
+    raider,wing,tower,base=setup_nomad_raid(False)
+    for i,j in ((65,50),(50,50),(50,35)):
+        for x0 in (i,i+1):
+            for y in (j,j-1): cpu.mem_write(nav_view+0x30708+x0*120+y,b'\0')
+    put(raider+0x226,base)
+    put(base+0x222,raider,0)
+    put(base+0xc,0,1,6)
+    put(base+0x24,2400,1104,100,46,100,46,100,46)
+    put(world+0x7f56,base)
+    put(world+0x7b2c,0,1,2,3)
+    put(world+0x5c467+20000,-1,0,0,0,0)
+    put(raider+0xe8,3)
+    cpu.mem_write(raider+0x20c,b'\1')
+    for addr in (0x3656c,0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    draw=iter(lambda:rng.randrange(32768),None)
+    for tick in range(1,limit):
+        put(stack,0x320000)
+        run(0x1aaa0,0x320000,eax=world)
+        run(0xae58,0x2219,limit=5000000,eax=world)
+        if get(raider+0x2c)!=35 or get(raider+0x30)!=50: return tick
+        run(0xcb8f,0xceed,esi=raider,edi=world,limit=50000)
+    return 0
+
+import random
+rng=random.Random(31)
+departures=[raid_departure(rng,300) for _ in range(120)]
+early=sum(0<t<=30 for t in departures)
+# 0xCE86 clears the target on one draw in ten, 0xAE6D accepts it on one in
+# thirty. The port gives 27% over 400 runs, CD 24%.
+assert 15<=early<=45,early
+print(f"CD raid departure: {early} of 120 leave within 30 ticks, the scan drops the rest OK")
 
 nomad_raid(True)
 nomad_raid(False)

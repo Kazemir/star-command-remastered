@@ -22,7 +22,10 @@ func field() -> Sim:
 	sim.battle.order_rng.seed=31
 	return sim
 
-# CODE-03 characterizes the port until the CD counter is verified.
+# CD 0x1AAF9 replaces only the pursuit. The goal, route and blocked step
+# counter stay until 0xAE6D accepts the new cell on one draw in thirty.
+const NO_REFRESH:=6580
+const REFRESH:=24
 func test_blocked_raid(ticks:int):
 	var sim:=field()
 	var ship:=sim.spawn(14,2,ORIGIN,"Spreadfire")
@@ -31,16 +34,48 @@ func test_blocked_raid(ticks:int):
 	for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
 		sim.spawn(14,0,ORIGIN+dir*48,"Blocker")
 	sim.enemy_ai.direct(sim,ship,{})
-	check(sim.battle.pursuit.get(ship)==flagship,"initial raid")
+	check(sim.battle.pursuit.get(ship)==flagship and ship.course.is_empty(),"raid order waits for a refresh")
+	refresh(sim,ship,NO_REFRESH)
+	check(ship.course.is_empty(),"other draws keep waiting")
+	refresh(sim,ship,REFRESH)
+	check(not ship.course.is_empty() and ship.goal_cell==sim.cell_at(flagship.pos),"refresh plans the raid")
 	for i in ticks: sim.movement.move_ship(ship)
+	var course:=ship.course.duplicate()
 	var base:=sim.spawn(70,0,Vector2(503,1103),"Base")
 	sim.enemy_ai.direct(sim,ship,{})
-	check(sim.battle.pursuit.get(ship)==base and ship.waiting==ticks and ship.course.size()==26,"retarget after %d blocks"%ticks)
-	sim.movement.move_ship(ship)
+	refresh(sim,ship,NO_REFRESH)
+	check(sim.battle.pursuit.get(ship)==base and ship.waiting==ticks and ship.course==course,"new target keeps the counter after %d blocks"%ticks)
 	if ticks==99:
-		check(ship.waiting==0 and ship.course.is_empty() and not sim.battle.pursuit.has(ship) and ship.goal_cell==Sim.NO_CELL,"CODE-03 timeout after retarget")
+		sim.movement.move_ship(ship)
+		check(ship.waiting==0 and ship.course.is_empty() and not sim.battle.pursuit.has(ship),"block 100 cancels the new target")
 	else:
-		check(ship.waiting==1 and ship.course.size()==26 and sim.battle.pursuit.get(ship)==base,"fresh order survives first block")
+		refresh(sim,ship,REFRESH)
+		check(ship.waiting==0 and ship.course.size()==26 and ship.goal_cell==sim.cell_at(base.pos),"refresh restarts the counter")
+
+func refresh(sim:Sim,ship:Sim.Unit,draw:int):
+	sim.battle.order_rng.seed=draw
+	sim.battle.guide_pursuit(ship)
+
+# 0xAE6D runs between cells too. The ship finishes the step, then plans.
+func test_raid_between_cells():
+	var sim:=field()
+	var ship:=sim.spawn(14,2,ORIGIN,"Spreadfire")
+	ship.campaign_tag=3
+	sim.spawn(6,0,Vector2(1463,480),"Flagship")
+	sim.enemy_ai.direct(sim,ship,{})
+	refresh(sim,ship,REFRESH)
+	sim.movement.move_ship(ship)
+	var cell:=ship.committed_pos
+	var base:=sim.spawn(70,0,Vector2(503,1103),"Base")
+	sim.enemy_ai.direct(sim,ship,{})
+	check(ship.moving and sim.battle.pursuit.get(ship)==base,"raid order is accepted between cells")
+	refresh(sim,ship,REFRESH)
+	check(ship.goal_cell==sim.cell_at(base.pos) and ship.course==PackedVector2Array([cell]),"refresh keeps the reserved cell only")
+	for i in 40:
+		if not ship.moving: break
+		sim.movement.move_ship(ship)
+		refresh(sim,ship,NO_REFRESH)
+	check(ship.pos==cell and ship.course.size()>1,"route is planned on arrival without another draw")
 
 # A player academy is neither a raid objective nor a school for the enemy.
 func test_foreign_academy():
@@ -196,6 +231,7 @@ func test_swap_across_map():
 func _initialize():
 	test_blocked_raid(0)
 	test_blocked_raid(99)
+	test_raid_between_cells()
 	test_foreign_academy()
 	test_school_wait()
 	test_scan_and_fire()
@@ -207,4 +243,4 @@ func _initialize():
 	test_swap_drops_pursuit()
 	test_swap_across_map()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=47 else 0)
+	quit(1 if failures or checks!=54 else 0)

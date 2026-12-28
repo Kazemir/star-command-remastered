@@ -101,6 +101,7 @@ func set_pursuit(u:Sim.Unit,v:Sim.Unit,goal:=Sim.NO_CELL):
 
 func clear_pursuit(u:Sim.Unit):
 	pursuit.erase(u)
+	u.replan=false
 	u.goal_cell=Sim.NO_CELL
 
 func clear_targets(u:Sim.Unit):
@@ -250,6 +251,7 @@ func follow(u:Sim.Unit):
 		if hostile(u,replacement): targets[u]=replacement
 		u.stop_after_step()
 		return
+	if auto_guided(u): return
 	# CD 0x17785 sets +0x221 to zero for order 10. Only order 1
 	# stops on acquiring the preferred target (0xB026).
 	var acquired:bool=u.owner!=0 or v.kind<50 or v.frame.size==Sim.SHIP or targets.get(u)==v
@@ -266,12 +268,38 @@ func follow(u:Sim.Unit):
 			# Keep firing at rest. Refresh only after a two-cell displacement.
 			if u.moving or maxi(delta.x,delta.y)<2 or sim.rng.randi()%30!=0: return
 		elif not u.course.is_empty() and (max(delta.x,delta.y)<2 or sim.rng.randi()%30!=0): return
-	if u.owner!=0 and u.kind not in [0,EXPLORER]:
-		if u.moving or u.repath_delay>0: return
-		if u.course.is_empty() and u.goal_cell!=Sim.NO_CELL and sim.rng.randi()%30!=0: return
-		sim.movement.pursue(u,v.pos)
+	if sim.movement.attack_route([u],v,u.close_attack): u.goal_cell=cell
+
+func auto_guided(u:Sim.Unit) -> bool:
+	return u.owner!=0 and u.kind not in [0,EXPLORER] and (can_pursue(u) or u.armed_flagship)
+
+# CD 0xAE58 updates a computer's pursuit in the movement pass, before the
+# step and before any weapon can drop the target.
+func guide_pursuit(u:Sim.Unit):
+	var v:Sim.Unit=pursuit.get(u)
+	if not v or not auto_guided(u) or not hostile(u,v): return
+	if in_range(u,v) and u.kind!=21:
+		u.attack_delay=0
+		# Complete the reserved cell, then turn without drifting toward the target.
+		u.keep_reserved_step()
+		u.goal_cell=Sim.NO_CELL
+		return
+	chase(u,v,sim.cell_at(v.pos))
+
+# CD 0xAE6D runs on every tick, between cells too. One draw in thirty takes
+# the target's cell as the new goal and restarts the blocked step counter.
+# 0xB07A leaves planning until the reserved step has finished.
+func chase(u:Sim.Unit,v:Sim.Unit,cell:Vector2i):
+	var goal:=u.goal_cell
+	if goal==Sim.NO_CELL: goal=sim.cell_at(u.committed_pos if u.course.is_empty() else u.course[-1])
+	var delta:=(cell-goal).abs()
+	if order_rng.randi()%30==0 and maxi(delta.x,delta.y)>=2:
 		u.goal_cell=cell
-	elif sim.movement.attack_route([u],v,u.close_attack): u.goal_cell=cell
+		u.stop_after_step()
+		u.replan=true
+	if u.replan and not u.moving and u.repath_delay<=0:
+		u.replan=false
+		sim.movement.pursue(u,v.pos)
 
 func send_home(u:Sim.Unit):
 	clear_targets(u)
