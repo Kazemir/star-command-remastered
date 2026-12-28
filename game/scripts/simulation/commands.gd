@@ -223,22 +223,28 @@ func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
 	if not sim.battle.in_range(actor,other) or actor.readiness<Sim.State.READY:
 		sim.notice.emit("Switcher должен быть готов и находиться в радиусе цели")
 		return false
-	var a:=Rect2(actor.committed_pos-other.frame.size/2,other.frame.size)
-	var b:=Rect2(other.committed_pos-actor.frame.size/2,actor.frame.size)
-	if a.intersects(b) or sim.occupied(a,[actor,other]) or sim.occupied(b,[actor,other]):
-		sim.notice.emit("Недостаточно места для обмена")
-		return false
-	actor.spend_charge()
-	for u in [actor,other]:
-		sim.battle.forget(u)
-		u.course.clear()
-		u.moving=false
+	sim.battle.forget(actor)
+	sim.battle.targets[actor]=other
+	try_swap(actor)
+	return true
+
+# CD 0xFD84 stops both hulls and retries on every weapon pass until neither
+# is between cells. The gun link holds the request, so a new order, a loss
+# or a capture cancels it.
+func try_swap(actor:Sim.Unit):
+	var other:Sim.Unit=sim.battle.targets[actor]
+	for u in [actor,other]: u.stop_after_step()
+	if actor.moving or other.moving or not actor.spend_charge(): return
 	sim.battle.fx.show_swap(actor.bounds,other.bounds)
-	actor.pos=b.get_center()
-	other.pos=a.get_center()
+	var place:=actor.pos
+	actor.pos=other.pos
+	other.pos=place
+	# 0xFE30 clears every pursuit of either hull. Gun locks and routes stay.
+	for hunter in sim.battle.pursuit.keys():
+		if sim.battle.pursuit[hunter] in [actor,other]: sim.battle.clear_pursuit(hunter)
+	for u in [actor,other]: sim.battle.forget(u)
 	if other.kind>=50: sim.movement.update_routes(other)
 	sim.sound.emit(31)
-	return true
 
 func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:
 	if not u or not u.mobile: return false

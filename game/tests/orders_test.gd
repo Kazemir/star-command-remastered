@@ -126,6 +126,61 @@ func test_visible_bend():
 			bends+=int(expected<cells.size()-1)
 	check(agree and bends>100,"ray cache matches a full walk")
 
+# CD 0xFE14 retries until neither hull is between cells.
+func test_swap_waits(mover:int):
+	var sim:=field()
+	var actor:=sim.spawn(35,0,ORIGIN,"Switcher")
+	var other:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
+	actor.readiness=Sim.State.READY
+	var ship:Sim.Unit=[actor,other][mover]
+	sim.movement.move_order([ship],ship.pos+Vector2(0,240),false,{})
+	sim.step_units()
+	var cell:=ship.committed_pos
+	var still:Sim.Unit=[other,actor][mover]
+	var place:=still.pos
+	check(ship.moving and sim.commands.switch_places(actor,other),"swap accepted during a step %d"%mover)
+	check(still.pos==place and ship.moving and actor.readiness==Sim.State.READY and sim.battle.fx.transits.is_empty(),"swap waits for the step %d"%mover)
+	var ticks:=0
+	while sim.battle.fx.transits.is_empty() and ticks<40:
+		sim.step_units()
+		sim.battle.update()
+		ticks+=1
+	check(ticks>0 and still.pos==cell and ship.pos==place,"swap uses the reached cell %d"%mover)
+	check(ship.course.is_empty() and actor.readiness<Sim.State.READY and not sim.battle.targets.has(actor),"swap completes once %d"%mover)
+
+func test_swap_cancel():
+	var sim:=field()
+	var actor:=sim.spawn(35,0,ORIGIN,"Switcher")
+	var other:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
+	actor.readiness=Sim.State.READY
+	sim.movement.move_order([other],other.pos+Vector2(0,240),false,{})
+	sim.step_units()
+	sim.commands.switch_places(actor,other)
+	sim.selected.assign([actor])
+	sim.commands.halt()
+	for i in 40:
+		sim.step_units()
+		sim.battle.update()
+	check(actor.pos==ORIGIN and sim.battle.fx.transits.is_empty(),"new order cancels a waiting swap")
+
+# CD 0xFE30 clears +4 of every other ship and leaves its gun and route alone.
+func test_swap_drops_pursuit():
+	var sim:=field()
+	var actor:=sim.spawn(35,0,ORIGIN,"Switcher")
+	var other:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
+	var bystander:=sim.spawn(33,0,ORIGIN+Vector2(0,960),"Explorer")
+	actor.readiness=Sim.State.READY
+	var hunters:Array[Sim.Unit]=[]
+	for i in 3:
+		var hunter:=sim.spawn(14,2,ORIGIN+Vector2(960,i*96),"Spreadfire")
+		sim.battle.set_pursuit(hunter,[actor,other,bystander][i])
+		sim.battle.targets[hunter]=[actor,other,bystander][i]
+		hunter.course=PackedVector2Array([hunter.pos+Vector2(24,0)])
+		hunters.append(hunter)
+	check(sim.commands.switch_places(actor,other) and actor.pos==ORIGIN+Vector2(96,0) and other.pos==ORIGIN,"idle hulls swap at once")
+	check(not sim.battle.pursuit.has(hunters[0]) and not sim.battle.pursuit.has(hunters[1]) and sim.battle.pursuit.get(hunters[2])==bystander,"swap drops pursuit of both hulls only")
+	check(sim.battle.targets.get(hunters[0])==actor and sim.battle.targets.get(hunters[1])==other and hunters.all(func(u): return u.course.size()==1),"gun locks and routes survive the swap")
+
 func _initialize():
 	test_blocked_raid(0)
 	test_blocked_raid(99)
@@ -135,5 +190,8 @@ func _initialize():
 	test_player_timeout()
 	test_route_cache()
 	test_visible_bend()
+	for mover in 2: test_swap_waits(mover)
+	test_swap_cancel()
+	test_swap_drops_pursuit()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=31 else 0)
+	quit(1 if failures or checks!=43 else 0)

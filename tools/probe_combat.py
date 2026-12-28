@@ -3496,5 +3496,36 @@ for cls in range(9):
     a,b=(480,720,20,30),(960,1200,40,50)
     assert (where(ship),where(target))==((b,a) if accepted else (a,b)),cls
     assert get(watcher+4)==(0 if accepted else target),cls
-cpu=main_cpu
 print("CD Switcher: classes 0, 1, 4 and 5 trade anchors, other hulls are refused OK")
+
+# Full weapon passes from a fresh order. Both hulls finish the current step,
+# the gun link keeps the request. Neither charge nor distance is tested.
+put(world+0x1c,0x260000)
+cpu.mem_write(0x260000+0xc86+2*29,b'\x02')
+draw=1
+for busy in (None,ship,target):
+    for u,i,j in ((ship,20,30),(target,90,80)):
+        cpu.mem_write(u,bytes(0x230))
+        put(u+0xc,2,0,35 if u==ship else 33)
+        put(u+0x24,24*i,24*j,i,j)
+    put(ship+4,target)
+    put(ship+0x194,-100)
+    put(ship+0x198,100)
+    put(world,watcher)
+    put(watcher+4,target)
+    put(watcher,target)
+    if busy:
+        put(busy+0xb8,1)
+        put(busy+0x34,99,99,99,99)
+        for _ in range(2):
+            run(0xcb8f,0xceed,esi=ship,edi=world)
+            assert (get(ship),get(ship+4),get(ship+0x7c),get(watcher+4))==(target,0,0,target)
+            assert (get(ship+0x2c),get(target+0x2c))==(20,90)
+            assert [get(busy+n) for n in (0x34,0x38)]==[get(busy+0x2c),get(busy+0x30)]
+        put(busy+0xb8,0)
+    run(0xcb8f,0xceed,esi=ship,edi=world)
+    assert (get(ship+0x2c),get(ship+0x30),get(target+0x2c),get(target+0x30))==(90,80,20,30)
+    # The watcher forgets its destination and keeps the weapon lock.
+    assert (get(ship),get(ship+0x7c),get(watcher+4),get(watcher))==(0,-100,0,target)
+cpu=main_cpu
+print("CD Switcher: waits for both steps, ignores charge and range, drops pursuit OK")

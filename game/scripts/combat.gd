@@ -631,6 +631,9 @@ func update():
 			intercept(u)
 			continue
 		var alien_gun:=armed_switcher(u)
+		if u.kind==35 and not alien_gun and targets.has(u):
+			sim.commands.try_swap(u)
+			continue
 		if not alien_gun and u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
 			idle_turn(u)
 			continue
