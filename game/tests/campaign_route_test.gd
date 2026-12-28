@@ -110,6 +110,13 @@ func live_start():
 	for point in [Vector2i(24,85),Vector2i(28,92),Vector2i(16,95)]:
 		if not fly(point,sim.mother): return
 		sim.tick(1600*Sim.STEP_DT)
+	# Gather the western crystals before leaving for the final battle.
+	for point in [Vector2i(19,47),Vector2i(8,36)]:
+		if not fly(point,sim.mother): return
+		sim.tick(1500*Sim.STEP_DT)
+	if not fly(Vector2i(10,79),sim.mother): return
+	if not fly(Vector2i(54,107),sim.mother): return
+	sim.tick(1100*Sim.STEP_DT)
 	if not fly(Vector2i(40,75),sim.mother): return
 	if not travel(42) or not reload_game(): return
 	# Collect the crystals at the north gate before leaving for 43.
@@ -172,7 +179,7 @@ func live_start():
 		if not fly(point,sim.mother): return
 	if not travel(57) or not reload_game(): return
 	if not check(not sim.campaign_won and sim.units.filter(func(u): return u.objective).size()==5,"five Narvek modules still active"): return
-	print("Live opening reached 57 with shields ",sim.mother.hp[0]," and solinite ",sim.stock[106])
+	print("Live opening reached 57 with shields ",sim.mother.hp[0]," and stock ",sim.stock)
 
 func cross_front_line() -> bool:
 	if not fly(Vector2i(23,71),sim.mother) or not build(48,Vector2i(18,70)): return false
