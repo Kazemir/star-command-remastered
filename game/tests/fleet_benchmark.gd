@@ -31,7 +31,7 @@ func measure(count:int):
 	var start:=Time.get_ticks_usec()
 	var sent:=sim.commands.order(Vector2(2303,1440))
 	var order_us:=Time.get_ticks_usec()-start
-	assert(sent and sim.selected.all(func(u): return not u.course.is_empty()))
+	assert(sent and sim.selected.all(func(u): return u.under_way))
 	var peak_us:=0
 	var peak_tick:=0
 	var digest:=0

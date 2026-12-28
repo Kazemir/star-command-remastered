@@ -142,12 +142,8 @@ func test_control_groups():
 	sim.selected.clear()
 	check(sim.commands.recall_group(0) and sim.selected==fleet,"all 150 members in order")
 	check(sim.commands.order(Vector2(2303,1440)),"large fleet accepts move")
-	var arrivals:Array[Rect2]=[]
-	for u in fleet:
-		if u.course.is_empty(): continue
-		var area:=Rect2(u.course[-1]-Mission.SHIP/2,Mission.SHIP)
-		if not arrivals.any(func(other): return area.intersects(other)): arrivals.append(area)
-	check(arrivals.size()==150,"150 non-overlapping destinations on open terrain")
+	# CD queues the same tile for everyone, with a delay of 1..4 ticks.
+	check(fleet.all(func(u): return u.destination==fleet[0].destination and u.attack_delay in [1,2,3,4]),"150 ships share one destination tile")
 	sim.commands.recall_group(1,true)
 	check(sim.selected.size()==151 and sim.selected.back()==sim.mother,"merge groups without duplicates")
 	sim.commands.select_unit(sim.academy)
@@ -393,7 +389,9 @@ func test_paths():
 	sim.commands.destroy(sim.commands.point_unit(Mission.PASS,1)); sim.settle_units()
 	check(not sim.nav.get_id_path(origin,beyond).is_empty(),"lower route opens")
 	var beyond_pack:=Vector2(97.5,23.5)*Mission.CELL
-	check(sim.commands.order(beyond_pack) and not sim.mother.course.is_empty() and sim.mother.course[-1].x<90*Mission.CELL,"flagship approaches the blocked solinite corridor")
+	check(sim.commands.order(beyond_pack),"accept order beyond the solinite")
+	for i in 4: sim.step_units()
+	check(not sim.mother.course.is_empty() and sim.mother.course[-1].x<90*Mission.CELL,"flagship approaches the blocked solinite corridor")
 	sim.terrain_solid.clear()
 	sim.units.clear()
 	sim.resources.clear()
@@ -435,7 +433,9 @@ func test_blocked_orders():
 	for tick in 360: sim.step_units()
 	check(scout.course.is_empty() and scout.bounds.has_point(tile_center),"reissuing after wall removal reaches the clicked tile")
 	var edge:=Vector2(1,1)
-	check(sim.commands.order(edge) and not scout.course.is_empty() and sim.cell_at(scout.course[-1])==Vector2i(0,1),"edge click uses closest valid hull anchor")
+	check(sim.commands.order(edge),"accept edge click")
+	for tick in 900: sim.step_units()
+	check(not scout.under_way and scout.bounds.has_point(edge+Vector2(11,11)),"edge click ends with the hull over the corner tile")
 
 func test_basic_passing():
 	for vertical in [false,true]:
@@ -729,13 +729,15 @@ func test_mixed_lane():
 			u.pos=starts[u]
 		for x in [32,40]:
 			check(sim.commands.order(Vector2(x,24)*24+Vector2(12,12),shift),"open lane click")
+			# The CD run uses draw 1 for every order delay.
+			for u in sim.units: u.attack_delay=0 if shift else 2
 			for tick in 300: sim.step_units()
 			for u in sim.units:
 				# CD tries only the occupied target from the adjacent diagonal.
 				var exit_cell:Vector2i={40:Vector2i(37,24),42:Vector2i(39,25),37:Vector2i(35,24)}[u.kind]
 				var anchor:=Vector2i(((u.hull_anchor()-Vector2(0,23))/24).round())
 				var arrived:bool=u.pos==starts[u]+Vector2.RIGHT*120 if x==32 else anchor==exit_cell
-				check(arrived and u.course.is_empty() and not sim.movement.step_blocker(u,u.pos),
+				check(arrived and not u.moving and not sim.movement.step_blocker(u,u.pos),
 					"open lane shift=%s click=%d ship=%d got %s"%[shift,x,u.kind,u.pos])
 
 	var droid:=sim.units[1]
@@ -744,6 +746,7 @@ func test_mixed_lane():
 	sim.selected.assign([droid])
 	# With the carrier gone the exact same tile must be reachable.
 	check(sim.commands.order(Vector2(40,24)*24+Vector2(12,12)),"droid can take vacated tile")
+	droid.attack_delay=1
 	for tick in 12: sim.step_units()
 	check(droid.pos==diagonal+Vector2(24,-24) and droid.course.is_empty(),"droid completes free diagonal")
 
@@ -2024,7 +2027,7 @@ func test_terran_orders():
 		for index in Mission.MATERIALS.size(): stock[Mission.MATERIALS[index]]-=int(cost[index])
 		check(sim.stock==stock and sim.production==15-int(cost[5]) and not sim.construction.build(id),"charge once for %d"%kind)
 		sim.commands.select_unit(u)
-		check(sim.commands.order(Vector2(335,240)) and not u.course.is_empty(),"move production unit %d"%kind)
+		check(sim.commands.order(Vector2(335,240)) and u.under_way,"move production unit %d"%kind)
 		sim.commands.halt()
 	check(sim.explorers.size()==5,"scout shortcut excludes specialists")
 	var trainees:=sim.units.filter(func(u): return u.mobile and u!=sim.mother)
@@ -2401,7 +2404,9 @@ func _initialize():
 	check(m.commands.point_unit(m.academy.pos+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
 	m.tick(1.0/60)
 	check(m.explorers.back().xp==0,"wait for first wave")
-	check(m.commands.order(Mission.FINISH) and not m.mother.course.is_empty() and m.mother.course[-1].distance_to(Mission.FINISH)<m.mother.pos.distance_to(Mission.FINISH),"flagship approaches the asteroid belt")
+	check(m.commands.order(Mission.FINISH),"accept order to the asteroid belt")
+	for i in 4: m.step_units()
+	check(not m.mother.course.is_empty() and m.mother.course[-1].distance_to(Mission.FINISH)<m.mother.pos.distance_to(Mission.FINISH),"flagship approaches the asteroid belt")
 	m.commands.halt()
 	check(not m.commands.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
 	m.commands.select_box(Rect2(560,300,190,220),false)

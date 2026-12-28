@@ -58,8 +58,8 @@ func fly(cell:Vector2i,ship:Sim.Unit) -> bool:
 	if not check(sim.commands.order(sim.nav.get_point_position(cell)),"order to %s"%cell): return false
 	for i in 4000:
 		sim.tick(Sim.STEP_DT)
-		if sim.finished or sim.jump_to or ship.course.is_empty(): break
-	return check(not sim.finished and (sim.jump_to!=0 or ship.course.is_empty()),"flight to %s"%cell)
+		if sim.finished or sim.jump_to or not ship.under_way: break
+	return check(not sim.finished and (sim.jump_to!=0 or not ship.under_way),"flight to %s"%cell)
 
 func travel(dest:int) -> bool:
 	if not check(dest in sim.gates.values(),"missing gate to %d"%dest): return false

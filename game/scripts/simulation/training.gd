@@ -3,7 +3,7 @@ extends "component.gd"
 var next_training := 0.25
 
 func eligible(u:Sim.Unit, school:Sim.Unit) -> bool:
-	if not u.mobile or not u.course.is_empty() or school.owner!=u.owner or not school.alive: return false
+	if not u.mobile or u.under_way or school.owner!=u.owner or not school.alive: return false
 	if u==sim.mother:
 		if u.pos.distance_to(school.pos)>85: return false
 	elif not school.bounds.grow(Sim.CELL+4).has_point(u.pos): return false

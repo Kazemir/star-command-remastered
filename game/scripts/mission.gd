@@ -77,6 +77,10 @@ class Unit extends "res://scripts/ship_state.gd":
 	var reserved: Rect2:
 		get: return Rect2(committed_pos-frame.size/2,frame.size)
 
+	# The route appears only once the order delay has run out.
+	var under_way:bool:
+		get: return nav_goal.is_finite() or not course.is_empty()
+
 	# Where the ship is heading, even if the planned route stops short.
 	var destination:Vector2:
 		get:

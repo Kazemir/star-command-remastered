@@ -2559,6 +2559,53 @@ for kind,blocks,redirect,expected in [
     if redirect: assert '15 0 31 48' in trace
 print("CD wall, occupied Academy perimeter, mid-step redirection and post-destruction scans OK")
 
+def group_order(ships,idle,rocks,goal,steps):
+    """Command 0 for a whole group. Everyone gets the same tile."""
+    global cpu,draw
+    cpu=fresh_cpu()
+    units=[ship+0x300*k for k in range(len(ships)+len(idle))]
+    put(world,ship)
+    put(world+8,nav_view)
+    put(world+0x10,0x250000)
+    put(world+0x18,planner,players)
+    put(planner+0x16f8,nav_view,world)
+    cpu.mem_write(players+0xc86,bytes([2]))
+    grid=bytearray(19200)
+    for x0,y0,x1,y1 in rocks:
+        for i in range(x0,x1+1): grid[i*120+y0:i*120+y1+1]=bytes([1]*(y1-y0+1))
+    for k,(u,(i,j)) in enumerate(zip(units,ships+idle)):
+        for a in (i,i+1): grid[a*120+j-1:a*120+j+1]=bytes([1,1])
+        put(u+0x14,33)
+        put(u+0x24,i*24,j*24,i,j,i,j,i,j,-1,-1)
+        put(u+0x4c,30,30,10,10,10,10)
+        put(u+0xbc,2,-1)
+        put(u+0x190,rows[33*7][7])
+        put(u+0xdc,k+1)
+        put(u+0x226,units[k+1] if k+1<len(units) else 0)
+    cpu.mem_write(occupancy,bytes(grid))
+    for k in range(len(ships)):
+        put(impact,0,k+1,*goal,0)
+        put(impact+0x20,0)
+        put(stack+0x1c,impact)
+        draw=k
+        run(0x182ab,0x173ac,limit=50000,ebp=world)
+        assert get(units[k]+0x168)==1+k%4
+    draw=1
+    at=[list(p) for p in ships+idle]
+    trace=[]
+    for tick in range(1,(steps[-1][0] if steps else 0)+231):
+        run(0xae58,0x2219,limit=20000000,eax=world)
+        for k,u in enumerate(units):
+            cell=[get(u+0x2c),get(u+0x30)]
+            if cell!=at[k]: trace.append([tick,k,*cell])
+            at[k]=cell
+    return trace
+
+groups=json.loads((ROOT/'game/tests/group_orders.json').read_text())
+for name,spec in groups.items():
+    assert group_order(**spec)==spec['steps'],name
+print(f"CD group orders: {len(groups)} fleets share one tile, {sum(len(g['steps']) for g in groups.values())} steps OK")
+
 # Controlled CD movement with explicit waypoints in a two-cell lane.
 def mixed_lane(command=None,open_exit=False,wall=False):
     global cpu,draw

@@ -151,6 +151,7 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i]) -> PackedVector2
 # once the order delay (CD +0x168) has run out.
 func head_for(u:Sim.Unit,point:Vector2,delay:=0):
 	u.stop_after_step()
+	u.convoy=false
 	u.nav_goal=point
 	u.uncharted=true
 	u.attack_delay=delay
@@ -218,17 +219,26 @@ func chart(u:Sim.Unit):
 	var planner:=Planner.new(grid,span,opened)
 	var corners:=planner.bends(start,goal)
 	var stop:Vector2i=planner.walk(start,goal,corners)[-1] if u.owner==0 else goal
+	var around:Array[Vector2i]=[]
 	if not planner.covers(stop,goal) and not can_fire_from(u,grid.get_point_position(stop)):
 		# A player ship does not give up where the CD planner does.
 		for cell in opened: grid.set_point_solid(cell,false)
-		var cells:=grid.get_id_path(start,goal,true)
+		var cells:=grid.get_id_path(start,goal.clamp(Vector2i.ZERO,grid.region.end-Vector2i.ONE),true)
 		for cell in opened: grid.set_point_solid(cell)
-		if cells.size()>1: corners=cells
-	u.uncharted=false
-	u.bends.assign(corners.map(func(cell): return grid.get_point_position(cell)))
+		if cells.size()>1: around=cells
 	unmask(tiles,marked_tiles)
 	unmask(grid,marked)
+	if not around.is_empty() and not settled(u,grid,start,goal): corners=around
+	u.uncharted=false
+	u.bends.assign(corners.map(func(cell): return grid.get_point_position(cell)))
 	draw_course(u)
+
+# A ship already rests on the goal and nothing but ships is in the way.
+func settled(u:Sim.Unit,grid:AStarGrid2D,start:Vector2i,goal:Vector2i) -> bool:
+	var tile:=(Vector2(goal)+Vector2(0.5,u.frame.size.y/23-0.5))*Sim.CELL
+	if not sim.units.any(func(v): return v!=u and v.kind<44 and not v.moving and v.bounds.has_point(tile)): return false
+	var planner:=Planner.new(grid,Vector2i(u.frame.size/23))
+	return planner.covers(planner.route(start,goal)[-1],goal)
 
 # The anchor of a large station lies inside its hull. The CD route then ends
 # at the wall, which is close enough to shoot.
@@ -260,7 +270,7 @@ func pilot(u:Sim.Unit) -> bool:
 	var start:=grid_cell(grid,u.pos)
 	var goal:=grid_cell(grid,u.nav_goal)
 	# The goal tile is the lower-left one of the target hull.
-	if Rect2i(start,span).has_point(goal+Vector2i(0,span.y-1)):
+	if start==goal or (Rect2i(start,span).has_point(goal+Vector2i(0,span.y-1)) and not sim.exact_arrival(u,sim.cell_at(u.nav_goal))):
 		u.stop_after_step()
 		return false
 	# Waiting for the order delay counts as a blocked tick, so the retry
@@ -407,7 +417,15 @@ enum Route { TRAVEL, CLICK, CONVOY, ATTACK }
 # A valid move click cancels combat even if every ship must stay put.
 func move_order(ships:Array,point:Vector2,convoy:bool,destinations:Dictionary) -> bool:
 	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
-	route(ships,point,destinations,Route.CONVOY if convoy else Route.CLICK)
+	for u in ships: sim.battle.forget(u)
+	if convoy or not destinations.is_empty():
+		route(ships,point,destinations,Route.CONVOY if convoy else Route.CLICK)
+	else:
+		# CD 0x173BC: everyone heads for the clicked tile after 1..4 ticks.
+		# Ships that find it taken settle around it.
+		var tile:=Vector2i((point/Sim.CELL).floor())
+		if sim.sector_id and sim.mother in ships: tile=tile.clamp(Vector2i(0,1),Sim.GRID-Vector2i(2,1))
+		for u:Sim.Unit in ships: head_for(u,on_tile(u,tile),1+sim.battle.order_rng.randi()%4)
 	sim.pulse.emit(point,Color("65ffe1"))
 	return true
 

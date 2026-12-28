@@ -183,9 +183,7 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 			attack=false
 			group_units=sim.selected
 	if not attack:
-		if not sim.movement.move_order(group_units,point,shift,destinations): return false
-		for u in group_units: sim.battle.forget(u)
-		return true
+		return sim.movement.move_order(group_units,point,shift,destinations)
 	# Keep ships already in range on their current cell. Otherwise the first
 	# movement tick reserves a new cell before combat can stop them.
 	var approach:Array[Sim.Unit]=[]
@@ -251,6 +249,7 @@ func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:
 		sim.notice.emit("Нет места у телепорта")
 		return false
 	sim.battle.forget(u)
+	u.forget_goal()
 	u.course.clear()
 	u.moving=false
 	u.waiting=0

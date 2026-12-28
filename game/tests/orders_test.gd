@@ -53,6 +53,40 @@ func test_blocked_raid(ticks:int):
 		refresh(sim,ship,REFRESH)
 		check(ship.waiting==0 and ship.goal_cell==tile(base) and ship.nav_goal==sim.movement.anchor_point(ship,base),"refresh restarts the counter")
 
+# Every step of a group sent to one tile, recorded from the CD code. The four
+# order delays are those of draws 0..3, see group_order in probe_combat.py.
+func test_group_orders():
+	var cases:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://tests/group_orders.json"))
+	for name in cases:
+		var spec:Dictionary=cases[name]
+		var sim:=field()
+		for r in spec.rocks:
+			for x in range(r[0],r[2]+1):
+				for y in range(r[1],r[3]+1): sim.terrain_solid[Vector2i(x,y)]=true
+		sim.movement.rebuild_paths()
+		var fleet:Array[Sim.Unit]=[]
+		for at in spec.ships+spec.idle:
+			fleet.append(sim.spawn(33,0,Vector2(at[0]*24+23,at[1]*24),"Explorer"))
+		sim.selected.assign(fleet.slice(0,spec.ships.size()))
+		sim.commands.order(Vector2(spec.goal[0],spec.goal[1])*24+Vector2(12,12))
+		for k in spec.ships.size(): fleet[k].attack_delay=1+k%4
+		var steps:=[]
+		var at:=fleet.map(func(u): return spot(u))
+		for tick in range(1,900):
+			sim.step_units()
+			for k in fleet.size():
+				if spot(fleet[k])==at[k]: continue
+				at[k]=spot(fleet[k])
+				steps.append([tick,k,at[k].x,at[k].y])
+		var expected:Array=spec.steps.map(func(row): return row.map(func(v): return int(v)))
+		var same:=0
+		while same<mini(steps.size(),expected.size()) and steps[same]==expected[same]: same+=1
+		check(steps==expected,"CD group %s: %d of %d steps match, then %s instead of %s"%[name,same,expected.size(),
+			steps[same] if same<steps.size() else null,expected[same] if same<expected.size() else null])
+
+func spot(u:Sim.Unit) -> Vector2i:
+	return Vector2i(((u.committed_pos-Vector2(23,0))/24).round())
+
 # CD units are stored by their lower left tile.
 func tile(u:Sim.Unit) -> Vector2i:
 	return Vector2i((u.hull_anchor()/Sim.CELL).floor())
@@ -179,6 +213,7 @@ func test_swap_waits(mover:int):
 	actor.readiness=Sim.State.READY
 	var ship:Sim.Unit=[actor,other][mover]
 	sim.movement.move_order([ship],ship.pos+Vector2(0,240),false,{})
+	ship.attack_delay=1
 	sim.step_units()
 	var cell:=ship.committed_pos
 	var still:Sim.Unit=[other,actor][mover]
@@ -199,6 +234,7 @@ func test_swap_cancel():
 	var other:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
 	actor.readiness=Sim.State.READY
 	sim.movement.move_order([other],other.pos+Vector2(0,240),false,{})
+	other.attack_delay=1
 	sim.step_units()
 	sim.commands.switch_places(actor,other)
 	sim.selected.assign([actor])
@@ -307,5 +343,6 @@ func _initialize():
 	test_swap_drops_pursuit()
 	test_swap_across_map()
 	test_cd_routes()
+	test_group_orders()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=57 else 0)
+	quit(1 if failures or checks!=65 else 0)

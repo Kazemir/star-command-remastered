@@ -70,7 +70,7 @@ func tooltip(u:Sim.Unit,i:int) -> String:
 func status_for(u:Sim.Unit) -> String:
 	var status:="На позиции" if u.mobile else "Станция"
 	if u.owner!=0: status="Другая фракция"
-	elif not u.course.is_empty():
+	elif u.under_way:
 		status="В колонне" if u.convoy else "В пути"
 		if not u.moving and u.waiting!=0: status="Ждёт прохода"
 	elif sim.training.can_train(u):

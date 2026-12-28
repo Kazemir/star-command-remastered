@@ -53,7 +53,8 @@ func deploy(m:Sim) -> bool:
 			m.explorers.append(u)
 			m.selected.append(u)
 			if m.selected.size()==48:
-				return m.commands.order(m.nav.get_point_position(Vector2i(19,110)))
+				# Only the Shift convoy still plans by regions at the click.
+				return m.commands.order(m.nav.get_point_position(Vector2i(19,110)),true)
 	return false
 
 func build_tower(m:Sim) -> bool:
@@ -85,7 +86,7 @@ func measure_reorder():
 	var routes:Array=[]
 	for i in 2:
 		var before:=Time.get_ticks_usec()
-		var accepted:=m.commands.order(target)
+		var accepted:=m.commands.order(target,true)
 		var elapsed:=Time.get_ticks_usec()-before
 		var paths:=m.selected.map(func(u): return u.course.duplicate())
 		if not accepted or paths.size()!=48 or m.movement.regions.is_empty() or (i==1 and paths!=routes):
