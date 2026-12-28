@@ -117,6 +117,48 @@ func test_firing_retreat():
 			if fired: break
 		check(fired and fleet.all(func(u): return u.under_way),"retreating convoy fires at its target")
 
+# CD 0x1AAF9 gives the raid target to every ship of the group and 0xAE6D
+# refreshes it on the way, armed or not. raid_support in probe_combat.py has
+# the same flight: the flagship moves on tick 100, the ship gives up at the hull.
+func test_support_raid():
+	for row in [[16,Vector2i(35,50),772],[13,Vector2i(39,50),436],[1,Vector2i(39,50),436],[12,Vector2i(39,50),436],[23,Vector2i(39,50),436],[34,Vector2i(39,50),436]]:
+		var sim:=field()
+		var ship:=sim.spawn(row[0],2,Vector2(30*24+23,50*24),"Support")
+		ship.campaign_tag=3
+		var flagship:=sim.spawn(6,0,Vector2(60*24+23,50*24),"Flagship")
+		sim.enemy_ai.direct(sim,ship,{})
+		check(sim.battle.pursuit.get(ship)==flagship and not ship.under_way,"kind %d gets the target, not a route"%row[0])
+		var turn:=Vector2i.ZERO
+		var quit_tick:=0
+		for tick in range(1,900):
+			if tick==100: flagship.pos.y+=6*24
+			sim.battle.order_rng.seed=REFRESH
+			sim.step_units()
+			if tick==100: turn=spot(ship)
+			if not sim.battle.pursuit.has(ship):
+				quit_tick=tick
+				break
+		check(turn==row[1] and spot(ship)==Vector2i(58,56) and quit_tick==row[2],"kind %d raid: %s at tick 100, %s after %d"%[row[0],turn,spot(ship),quit_tick])
+
+# 0x1C28C: a repair ship that still has its patient in range follows it.
+func test_repair_detour():
+	var sim:=field()
+	var medic:=sim.spawn(1,2,Vector2(30*24+23,50*24),"Shield DOC")
+	medic.campaign_tag=3
+	medic.readiness=Sim.State.READY
+	sim.spawn(6,0,Vector2(60*24+23,50*24),"Flagship")
+	var patient:=sim.spawn(14,2,Vector2(38*24+23,53*24),"Spreadfire")
+	patient.hp[0]=5
+	sim.sector_id=31
+	sim.enemy_ai.direct(sim,medic,{})
+	for tick in 200:
+		sim.battle.auto_repair(medic)
+		if sim.battle.pursuit.get(medic)==patient: break
+	check(sim.battle.targets.get(medic)==patient and sim.battle.pursuit.get(medic)==patient,"repair ship turns to its patient")
+	sim.battle.order_rng.seed=REFRESH
+	sim.step_units()
+	check(medic.goal_cell==tile(patient),"repair ship heads for the patient")
+
 # CD units are stored by their lower left tile.
 func tile(u:Sim.Unit) -> Vector2i:
 	return Vector2i((u.hull_anchor()/Sim.CELL).floor())
@@ -375,5 +417,7 @@ func _initialize():
 	test_cd_routes()
 	test_group_orders()
 	test_firing_retreat()
+	test_support_raid()
+	test_repair_detour()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=76 else 0)
+	quit(1 if failures or checks!=90 else 0)

@@ -258,6 +258,10 @@ func follow(u:Sim.Unit):
 func acquired(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return u.owner!=0 or v.kind<50 or v.frame.size==Sim.SHIP or targets.get(u)==v
 
+# Repair ships, Droid Launcher and Point Laser join a raid without a gun.
+func on_errand(u:Sim.Unit) -> bool:
+	return u.owner!=0 and u.kind<44 and not u.is_flagship and not can_pursue(u)
+
 func auto_guided(u:Sim.Unit) -> bool:
 	return u.owner!=0 and (can_pursue(u) or u.armed_flagship)
 
@@ -265,7 +269,12 @@ func auto_guided(u:Sim.Unit) -> bool:
 # step and before any weapon can drop the target.
 func guide_pursuit(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
-	if not v or not hostile(u,v): return
+	if not v: return
+	if on_errand(u) and v.alive and v.owner!=u.owner:
+		# No gun target can stop these ships. They fly on until the hull blocks them.
+		chase(u,v,Vector2i((v.hull_anchor()/Sim.CELL).floor()))
+		return
+	if not hostile(u,v): return
 	if u.owner==0:
 		# 0xAEE3 never refreshes a player's approach to a class 6 station.
 		if v.frame.size!=Vector2(46,92) and (u.close_attack or not (acquired(u,v) and in_range(u,v) and u.kind!=21)):
@@ -555,6 +564,8 @@ func auto_repair(u:Sim.Unit):
 					if v==pursuit.get(u): break
 		if not targets.has(u): idle_turn(u)
 		return
+	# 0x1C28C: a computer ship follows its patient until the next order.
+	if u.owner!=0 and u.step_size>0 and pursuit.get(u)!=ally: set_pursuit(u,ally,u.goal_cell)
 	# 0xFC5B..0xFD10 aims from the lower-left hull anchor, waits for
 	# alignment and sets speed 3 independently of the SHIPSTAT speed.
 	var goal:=sector(ally.pos-u.pos+Vector2(12,-12))

@@ -2820,6 +2820,57 @@ def nomad_raid(turn_first):
             if turn_first and k==2: exp[-1]=2 if tick==66 else 0
             assert actual==exp,(tick,k,actual,exp)
 
+def raid_support(kind,patient=False):
+    """A raider without a gun chases the flagship, which moves on tick 100."""
+    global draw
+    raider,ally,base,_=setup_nomad_raid(False)
+    for i,j in ((65,50),(50,50),(50,35),(35,50)):
+        for a,b in ((i,j),(i+1,j),(i,j-1),(i+1,j-1)): cpu.mem_write(occupancy+a*120+b,b'\0')
+    def place(u,i,j,solid=1):
+        for a,b in ((i,j),(i+1,j),(i,j-1),(i+1,j-1)): cpu.mem_write(occupancy+a*120+b,bytes([solid]))
+        put(u+0x24,24*i,24*j,i,j,i,j,i,j,-1,-1)
+    row=rows[kind*7]
+    put(raider+0xc,2,0,kind)
+    for m in range(4): put(raider+0x4c+12*m,row[m],row[m])
+    put(raider+0xbc,row[9],-1)
+    put(raider+0x17c,row[6],row[4],row[5])
+    put(raider+0x190,row[7],row[8],row[10])
+    put(raider+0x1e4,row[11])
+    place(raider,30,50)
+    put(base+0xc,0,1,6)
+    put(base+0x4c,50,50)
+    place(base,60,50)
+    chain=[raider,ally,base] if patient else [raider,base]
+    if patient:
+        place(ally,38,53)
+        for m in range(4): put(ally+0x4c+12*m,5,30)
+        put(ally+0xbc,0,-1)
+    for a,b in zip(chain,chain[1:]+[0]): put(a+0x226,b)
+    for a,b in zip(chain[1:],chain): put(a+0x222,b)
+    for addr in (0x3656c,0x82cc,0x1f3df,0x411c0):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    # Every refresh (0x32) and scan (0x13) draw succeeds, nothing else does.
+    draw=iter(lambda:0 if cpu.reg_read(x.UC_X86_REG_EAX) in (0x32,0x13) else 1,None)
+    put(raider+4,base)
+    turn=None
+    for tick in range(1,4 if patient else 900):
+        if tick==100:
+            place(base,60,50,0)
+            place(base,60,56)
+        run(0xae58,0x2219,limit=20000000,eax=world)
+        if tick==100: turn=(get(raider+0x2c),get(raider+0x30))
+        if not get(raider+4): break
+        run(0xcb8f,0xceed,esi=raider,edi=world,limit=200000)
+        put(raider+0x7c,10)
+    cell=(get(raider+0x2c),get(raider+0x30))
+    if patient: return get(raider)==get(raider+4)==ally,(get(raider+0x3c),get(raider+0x40))
+    return turn,cell,tick
+
+for kind in (13,1,12,23,34): assert raid_support(kind)==((39,50),(58,56),436),kind
+assert raid_support(16)==((35,50),(58,56),772)
+assert raid_support(23,True)==raid_support(1,True)==(True,(38,53))
+print("CD raid without a gun: refresh, give up at the hull and repair detour OK")
+
 def raid_departure(rng,limit):
     """One idle group 3 raider, a flagship beyond its scan and real odds."""
     global draw

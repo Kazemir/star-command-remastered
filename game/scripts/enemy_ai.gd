@@ -182,9 +182,10 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 		target=buildings.get(school)
 	if not target and u.campaign_tag in [2,3]:
 		target=nearest_objective(sim,u)
-	# 0x1AAF9 accepts a raid mid-step. Other orders keep the reserved cell
-	# and retry on arrival instead of losing the 1/300 refresh.
-	var raid:=target and sim.battle.can_pursue(u) and sim.battle.hostile(u,target)
+	# 0x1AAF9 names the target for any ship, armed or not,
+	# even mid-step. Other orders keep the reserved cell and retry on
+	# arrival instead of losing the 1/300 refresh.
+	var raid:=target!=null and target.owner!=u.owner
 	u.refresh_order=u.moving and not raid
 	if u.refresh_order: return
 	u.computer_pilot=true
