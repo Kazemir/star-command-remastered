@@ -83,22 +83,25 @@ func test_close_attack():
 	for tick in 80:
 		sim.movement.move_ship(scout)
 		sim.battle.follow(scout)
-	check(enemy.pos-scout.pos==Vector2(48,0) and scout.course.is_empty(),"two 46 px hulls stop on adjacent footprints")
+	check(enemy.pos-scout.pos==Vector2(48,0) and not scout.moving,"two 46 px hulls stop on adjacent footprints")
+	# 0xB6D5 makes the ship's own tile the goal after 100 blocked ticks, so
+	# even one cell of displacement leaves the target two cells away.
+	for tick in 100:
+		sim.movement.move_ship(scout)
+		if not scout.under_way: break
+	check(not scout.under_way and sim.battle.pursuit.get(scout)==enemy,"close attack gives up the step and keeps the target")
 	enemy.pos.x+=24
-	for tick in 120: sim.battle.follow(scout)
-	check(scout.course.is_empty(),"one-cell displacement keeps close attack at rest")
-	enemy.pos.x+=24
-	for tick in 600:
-		sim.battle.follow(scout)
-		if not scout.course.is_empty(): break
-	check(not scout.course.is_empty(),"two-cell displacement refreshes close attack inside firing range")
+	for tick in 900:
+		sim.battle.guide_pursuit(scout)
+		sim.movement.move_ship(scout)
+	check(enemy.pos-scout.pos==Vector2(48,0),"close attack follows a displaced target")
 	check(sim.commands.order(enemy.pos) and scout.course.is_empty() and not scout.close_attack,"plain attack cancels closing")
 	sim.commands.order(enemy.pos,true)
 	sim.commands.halt()
 	check(not scout.close_attack and not sim.battle.pursuit.has(scout),"halt cancels close attack")
 	for y in Mission.GRID.y: sim.terrain_solid[Vector2i(sim.cell_at(scout.pos).x+2,y)]=true
 	sim.movement.rebuild_paths()
-	check(sim.commands.order(enemy.pos,true) and scout.course.is_empty() and sim.battle.acquire(scout)==enemy,"blocked approach retains firing target")
+	check(sim.commands.order(enemy.pos,true) and not scout.moving and sim.battle.acquire(scout)==enemy,"blocked approach retains firing target")
 	sim.terrain_solid.clear()
 	sim.movement.rebuild_paths()
 	sim.commands.order(enemy.pos,true)
@@ -2076,6 +2079,7 @@ func test_terran_fleet():
 	carrier.pos=Vector2(286,240)
 	droid.pos=Vector2(251.5,323.5)
 	rocket.pos=Vector2(263,384)
+	sim.battle.order_rng.seed=1
 	sim.commands.select_box(Rect2(200,190,170,230),false)
 	check(sim.selected.size()==3 and sim.commands.order(Vector2(527,312)),"order mixed hulls by rectangle")
 	var clear:=true

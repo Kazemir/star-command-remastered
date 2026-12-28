@@ -60,6 +60,8 @@ func test_group_orders():
 	for name in cases:
 		var spec:Dictionary=cases[name]
 		var sim:=field()
+		sim.fog_enabled=false
+		var close:bool=spec.get("close",false)
 		for r in spec.rocks:
 			for x in range(r[0],r[2]+1):
 				for y in range(r[1],r[3]+1): sim.terrain_solid[Vector2i(x,y)]=true
@@ -68,11 +70,15 @@ func test_group_orders():
 		for at in spec.ships+spec.idle:
 			fleet.append(sim.spawn(33,0,Vector2(at[0]*24+23,at[1]*24),"Explorer"))
 		sim.selected.assign(fleet.slice(0,spec.ships.size()))
-		sim.commands.order(Vector2(spec.goal[0],spec.goal[1])*24+Vector2(12,12))
-		for k in spec.ships.size(): fleet[k].attack_delay=1+k%4
+		var tile:=Vector2(spec.goal[0],spec.goal[1])
+		if close:
+			sim.spawn(53,2,tile*24+Vector2(23,0),"Missile Base")
+			sim.movement.rebuild_paths()
+		sim.commands.order(tile*24+Vector2(12,12),close)
+		for k in spec.ships.size(): fleet[k].attack_delay=2+k%15 if close else 1+k%4
 		var steps:=[]
 		var at:=fleet.map(func(u): return spot(u))
-		for tick in range(1,900):
+		for tick in range(1,int(spec.get("until",900))):
 			sim.step_units()
 			for k in fleet.size():
 				if spot(fleet[k])==at[k]: continue
@@ -86,6 +92,30 @@ func test_group_orders():
 
 func spot(u:Sim.Unit) -> Vector2i:
 	return Vector2i(((u.committed_pos-Vector2(23,0))/24).round())
+
+# CD 0x18220 clears the pursuit and leaves the gun target, 0x173BC clears both.
+# The scan alone would pick the last enemy in range.
+func test_firing_retreat():
+	for shift in [false,true]:
+		var sim:=field()
+		sim.fog_enabled=false
+		var fleet:Array[Sim.Unit]=[sim.spawn(14,0,ORIGIN,"Spreadfire"),sim.spawn(14,0,ORIGIN+Vector2(0,48),"Spreadfire")]
+		var chosen:=sim.spawn(33,2,ORIGIN+Vector2(96,0),"Chosen")
+		sim.spawn(33,2,ORIGIN+Vector2(96,48),"Other")
+		sim.selected.assign(fleet)
+		sim.commands.order(chosen.pos)
+		sim.battle.update()
+		check(fleet.all(func(u): return sim.battle.targets.get(u)==chosen),"both ships lock the ordered target")
+		sim.commands.order(ORIGIN+Vector2(-480,0),shift)
+		check(fleet.all(func(u): return sim.battle.targets.get(u)==(chosen if shift else null) and not sim.battle.pursuit.has(u)),"move order shift=%s keeps only the gun target"%shift)
+		if not shift: continue
+		var fired:=false
+		for tick in 40:
+			sim.step_units()
+			sim.battle.update()
+			for shot in sim.battle.shots: fired=fired or (shot.source in fleet and shot.source.moving and shot.target==chosen)
+			if fired: break
+		check(fired and fleet.all(func(u): return u.under_way),"retreating convoy fires at its target")
 
 # CD units are stored by their lower left tile.
 func tile(u:Sim.Unit) -> Vector2i:
@@ -167,7 +197,7 @@ func test_player_timeout():
 	ship.waiting=99
 	ship.course.append(ORIGIN+Vector2(24,0))
 	check(sim.movement.blocked_step(ship)==Sim.Unit.Wait.EXPIRED and ship.course.is_empty(),"player path expires")
-	check(sim.battle.pursuit.get(ship)==target and ship.goal_cell==sim.cell_at(target.pos),"player keeps destination")
+	check(sim.battle.pursuit.get(ship)==target and ship.goal_cell==Sim.NO_CELL,"player keeps the target but not the old goal")
 
 # The route grids hold terrain, buildings and solinite, never ships.
 func test_route_cache():
@@ -344,5 +374,6 @@ func _initialize():
 	test_swap_across_map()
 	test_cd_routes()
 	test_group_orders()
+	test_firing_retreat()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=65 else 0)
+	quit(1 if failures or checks!=76 else 0)

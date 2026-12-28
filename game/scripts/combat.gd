@@ -118,6 +118,11 @@ func forget(u:Sim.Unit):
 	clear_targets(u)
 	u.rescan=false
 
+# CD 0x18220: a Shift move ends the pursuit but keeps the gun on its target.
+func disengage(u:Sim.Unit):
+	u.close_attack=false
+	clear_pursuit(u)
+
 # CD 0x1575D clears both references before the next weapon pass.
 # A stale target would bypass the one-in-ten search gate at 0xCE86.
 func remove_target(v:Sim.Unit):
@@ -247,13 +252,6 @@ func follow(u:Sim.Unit):
 		u.keep_reserved_step()
 		u.goal_cell=Sim.NO_CELL
 		return
-	if not u.close_attack: return
-	var cell:=sim.cell_at(v.pos)
-	if u.goal_cell!=Sim.NO_CELL:
-		var delta:Vector2i=(cell-u.goal_cell).abs()
-		# Keep firing at rest. Refresh only after a two-cell displacement.
-		if u.moving or maxi(delta.x,delta.y)<2 or sim.rng.randi()%30!=0: return
-	if sim.movement.attack_route([u],v,true): u.goal_cell=cell
 
 # CD 0x17785 sets +0x221 to zero for order 10. Only order 1
 # stops on acquiring the preferred target (0xB026).
@@ -270,7 +268,7 @@ func guide_pursuit(u:Sim.Unit):
 	if not v or not hostile(u,v): return
 	if u.owner==0:
 		# 0xAEE3 never refreshes a player's approach to a class 6 station.
-		if not u.close_attack and v.frame.size!=Vector2(46,92) and not (acquired(u,v) and in_range(u,v) and u.kind!=21):
+		if v.frame.size!=Vector2(46,92) and (u.close_attack or not (acquired(u,v) and in_range(u,v) and u.kind!=21)):
 			chase(u,v,Vector2i((v.hull_anchor()/Sim.CELL).floor()))
 		return
 	if not auto_guided(u): return

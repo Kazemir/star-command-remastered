@@ -367,7 +367,7 @@ class LandingPlan:
 			if ship.intersects(area): return false
 		return true
 
-func nearest_free(cell:Vector2i, plan:LandingPlan, region:int, approach_from:=Vector2i(-1,-1)) -> Vector2i:
+func nearest_free(cell:Vector2i, plan:LandingPlan, region:int) -> Vector2i:
 	var best := Vector2i(-1,-1)
 	var score := INF
 	var reach:=5
@@ -376,10 +376,6 @@ func nearest_free(cell:Vector2i, plan:LandingPlan, region:int, approach_from:=Ve
 			var c := Vector2i(x,y)
 			if region<0 or regions.get(c,-1)!=region: continue
 			var d := cell.distance_squared_to(c)
-			# For order 10 approach the near side of the hull on equal rings.
-			if approach_from.x>=0:
-				var delta:=(cell-c).abs()
-				d=maxi(delta.x,delta.y)*Sim.GRID.length_squared()+approach_from.distance_squared_to(c)
 			if d >= score: continue
 			if plan.available(c):
 				best = c
@@ -417,7 +413,9 @@ enum Route { TRAVEL, CLICK, CONVOY, ATTACK }
 # A valid move click cancels combat even if every ship must stay put.
 func move_order(ships:Array,point:Vector2,convoy:bool,destinations:Dictionary) -> bool:
 	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
-	for u in ships: sim.battle.forget(u)
+	for u in ships:
+		if convoy: sim.battle.disengage(u)
+		else: sim.battle.forget(u)
 	if convoy or not destinations.is_empty():
 		route(ships,point,destinations,Route.CONVOY if convoy else Route.CLICK)
 	else:
@@ -429,9 +427,13 @@ func move_order(ships:Array,point:Vector2,convoy:bool,destinations:Dictionary) -
 	sim.pulse.emit(point,Color("65ffe1"))
 	return true
 
-func attack_route(ships:Array,target:Sim.Unit,close_attack:bool,destinations:Dictionary={}) -> bool:
-	if close_attack: return route(ships,target.pos,destinations,Route.TRAVEL,target)
-	return route(ships,target.pos,destinations,Route.ATTACK)
+# CD 0x17785: a Shift attack heads straight for the target's own tile at once.
+# It plans a route only after 15 blocked ticks.
+func close_in(u:Sim.Unit,target:Sim.Unit):
+	head_for(u,anchor_point(u,target))
+	u.uncharted=false
+	u.bends.assign([u.nav_goal])
+	draw_course(u)
 
 # CD 0x1381C checks whether the clicked tile lies anywhere under the
 # reserved hull. Explicit formation slots already describe exact centres.
@@ -485,11 +487,11 @@ func lane_slots(leader:Sim.Unit,path:PackedVector2Array,group:Array) -> Dictiona
 			rear-=axis*Sim.CELL*2
 	return result
 
-func landing_cell(plan:LandingPlan,start:Vector2i,slot:Vector2i,goal:Vector2i,approach:bool) -> Vector2i:
+func landing_cell(plan:LandingPlan,start:Vector2i,slot:Vector2i,goal:Vector2i) -> Vector2i:
 	var region:=region_for(start)
 	if region<0: return Vector2i(-1,-1)
 	if slot!=goal or not plan.overflow.has(region):
-		var cell:=nearest_free(slot,plan,region,start if approach else Vector2i(-1,-1))
+		var cell:=nearest_free(slot,plan,region)
 		if cell.x!=-1: return cell
 	var center:=goal if regions.get(goal,-1)==region else reachable_edge(goal,region)
 	if not plan.overflow.has(region):
@@ -510,13 +512,13 @@ func hull_click(u:Sim.Unit,point:Vector2) -> Vector2:
 				point[axis]=u.committed_pos[axis]
 	return point
 
-func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Route.TRAVEL,close_target:Sim.Unit=null) -> bool:
+func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Route.TRAVEL) -> bool:
 	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
 	var plan:=LandingPlan.new(nav,group_units.size()>=INDEX_THRESHOLD)
 	for u in group_units: plan.members[u]=true
 	for v in sim.units:
 		if v in plan.members: continue
-		var dest:=v.pos if v==close_target or v.course.is_empty() else v.course[-1]
+		var dest:=v.pos if v.course.is_empty() else v.course[-1]
 		plan.reserve(Rect2(dest-v.frame.size*0.5,v.frame.size))
 	var goal:=sim.cell_at(point)
 	if sim.sector_id and sim.mother in group_units:
@@ -549,7 +551,7 @@ func route(group_units:Array,point:Vector2,destinations:Dictionary={},mode:=Rout
 			var slot:=sim.cell_at(destinations[u]) if destinations.has(u) else goal
 			if mode==Route.CONVOY and line.size()>sent*2:
 				slot=sim.cell_at(line[-1-sent*2])
-			var cell:=landing_cell(plan,start,slot,goal,close_target!=null)
+			var cell:=landing_cell(plan,start,slot,goal)
 			if cell.x==-1:
 				u.stop_after_step()
 				plan.reserve(u.reserved)
@@ -845,6 +847,7 @@ func blocked_step(u:Sim.Unit) -> Sim.Unit.Wait:
 	if result==Sim.Unit.Wait.EXPIRED:
 		u.course.clear()
 		u.forget_goal()
+		u.goal_cell=Sim.NO_CELL
 		if u.computer_pilot:
 			u.academy_target=null
 			if sim.battle: sim.battle.clear_pursuit(u)

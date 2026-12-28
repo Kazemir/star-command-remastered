@@ -2559,11 +2559,12 @@ for kind,blocks,redirect,expected in [
     if redirect: assert '15 0 31 48' in trace
 print("CD wall, occupied Academy perimeter, mid-step redirection and post-destruction scans OK")
 
-def group_order(ships,idle,rocks,goal,steps):
-    """Command 0 for a whole group. Everyone gets the same tile."""
+def group_order(ships,idle,rocks,goal,steps,close=False,until=None):
+    """Command 0, or 10 against a Missile Base, for a whole group."""
     global cpu,draw
     cpu=fresh_cpu()
-    units=[ship+0x300*k for k in range(len(ships)+len(idle))]
+    hulls=ships+idle+([goal] if close else [])
+    units=[ship+0x300*k for k in range(len(hulls))]
     put(world,ship)
     put(world+8,nav_view)
     put(world+0x10,0x250000)
@@ -2573,7 +2574,7 @@ def group_order(ships,idle,rocks,goal,steps):
     grid=bytearray(19200)
     for x0,y0,x1,y1 in rocks:
         for i in range(x0,x1+1): grid[i*120+y0:i*120+y1+1]=bytes([1]*(y1-y0+1))
-    for k,(u,(i,j)) in enumerate(zip(units,ships+idle)):
+    for k,(u,(i,j)) in enumerate(zip(units,hulls)):
         for a in (i,i+1): grid[a*120+j-1:a*120+j+1]=bytes([1,1])
         put(u+0x14,33)
         put(u+0x24,i*24,j*24,i,j,i,j,i,j,-1,-1)
@@ -2583,17 +2584,20 @@ def group_order(ships,idle,rocks,goal,steps):
         put(u+0xdc,k+1)
         put(u+0x226,units[k+1] if k+1<len(units) else 0)
     cpu.mem_write(occupancy,bytes(grid))
+    if close:
+        put(units[-1]+0xc,1,4,53)
+        put(units[-1]+0xbc,0)
     for k in range(len(ships)):
-        put(impact,0,k+1,*goal,0)
+        put(impact,*((10,k+1,0,0,len(units)) if close else (0,k+1,*goal,0)))
         put(impact+0x20,0)
         put(stack+0x1c,impact)
         draw=k
         run(0x182ab,0x173ac,limit=50000,ebp=world)
-        assert get(units[k]+0x168)==1+k%4
+        assert get(units[k]+0x168)==(2+k%15 if close else 1+k%4)
     draw=1
-    at=[list(p) for p in ships+idle]
+    at=[list(p) for p in hulls]
     trace=[]
-    for tick in range(1,(steps[-1][0] if steps else 0)+231):
+    for tick in range(1,until or (steps[-1][0] if steps else 0)+231):
         run(0xae58,0x2219,limit=20000000,eax=world)
         for k,u in enumerate(units):
             cell=[get(u+0x2c),get(u+0x30)]
@@ -2601,10 +2605,24 @@ def group_order(ships,idle,rocks,goal,steps):
             at[k]=cell
     return trace
 
+# Ticks after the first expired counter depend on random refreshes.
 groups=json.loads((ROOT/'game/tests/group_orders.json').read_text())
 for name,spec in groups.items():
     assert group_order(**spec)==spec['steps'],name
-print(f"CD group orders: {len(groups)} fleets share one tile, {sum(len(g['steps']) for g in groups.values())} steps OK")
+print(f"CD group orders: {len(groups)} fleets, moves and Shift attacks, {sum(len(g['steps']) for g in groups.values())} steps OK")
+
+# Blocked tick 100 (0xB6D5): the goal becomes the ship's own tile, the target stays.
+group_order(**{**groups['single_close'],'until':groups['single_close']['until']+5})
+base=ship+0x300
+assert [get(ship+0x3c),get(ship+0x40)]==[get(ship+0x2c),get(ship+0x30)] and get(ship+4)==base
+# A move order with Shift (0x18220) drops the pursuit only, without it both links.
+for command,gun in ((9,base),(0,0)):
+    put(ship,base,base)
+    put(impact,command,1,20,20,0)
+    put(stack+0x1c,impact)
+    run(0x182ab,0x173ac,limit=50000,ebp=world)
+    assert (get(ship),get(ship+4))==(gun,0),command
+print("CD blocked close attack and Shift move keep the right links OK")
 
 # Controlled CD movement with explicit waypoints in a two-cell lane.
 def mixed_lane(command=None,open_exit=False,wall=False):

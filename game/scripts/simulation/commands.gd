@@ -194,14 +194,15 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 	for u in group_units:
 		sim.battle.focus(u,enemy,shift)
 		# Explicit formation slots must survive a change of weapon focus.
-		if not shift and u in approach and not destinations.has(u):
-			sim.movement.head_for(u,sim.movement.attack_goal(u,enemy,sim.battle.order_rng),u.attack_delay)
+		if u in approach and not destinations.has(u):
+			if shift: sim.movement.close_in(u,enemy)
+			else: sim.movement.head_for(u,sim.movement.attack_goal(u,enemy,sim.battle.order_rng),u.attack_delay)
 			u.goal_cell=sim.movement.goal_tile(u)
 			approach.erase(u)
 	# Preserve the target even when the closest reachable point is the
 	# current cell. A shot may cross the wall or the target may move.
 	if not approach.is_empty():
-		sim.movement.attack_route(approach,enemy,shift,destinations)
+		sim.movement.route(approach,enemy.pos,destinations,Sim.Movement.Route.ATTACK)
 	sim.pulse.emit(enemy.pos,Color("65ffe1"))
 	return true
 
