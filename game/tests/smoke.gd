@@ -106,6 +106,18 @@ func step(dt:int):
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+# The person at the desk may move the mouse while the test runs. System
+# events reach the window through this callback, push_input does not use it.
+func check_real_input():
+	var before:Vector2=app.controls.pointer
+	var motion:=InputEventMouseMotion.new()
+	motion.window_id=get_window().get_window_id()
+	motion.position=before+Vector2(40,30)
+	motion.global_position=motion.position
+	Input.parse_input_event(motion)
+	await step(0)
+	check(app.controls.pointer==before,"real mouse does not reach the test")
+
 func check_top_bar(m):
 	var bar=app.hud.top_bar
 	var previous:Vector2=app.controls.pointer
@@ -627,6 +639,8 @@ func run(scene):
 	app=scene
 	await get_tree().create_timer(.25).timeout
 	app.set_physics_process(false)
+	DisplayServer.window_set_input_event_callback(func(_event): pass,get_window().get_window_id())
+	await check_real_input()
 	var m=app.sim
 	check(app.audio.muted and not app.audio.score.playing,"silent startup")
 	await check_startup()
