@@ -83,6 +83,9 @@ func reset_preferences():
 	menu.refresh()
 
 func quit_game(code:=0):
+	if OS.has_feature("web"):
+		session.show_menu()
+		return
 	session.paused=true
 	audio.stop_audio()
 	# Let the audio mixer release active playbacks before the tree exits.

@@ -125,7 +125,7 @@ func _draw():
 			if profile.unreadable: name_text="Недоступно"
 			label("%d   ·   %s"%[i+1,subtitle],box.position+Vector2(12,23),15,GOLD if slot==i else MUTED,true)
 			label(name_text,box.position+Vector2(12,48),17,PALE,false,166)
-		label("1–4   Выбор слота      Ctrl или ⌘ + ЛКМ   Удалить",p+Vector2(342,-9),15,MUTED)
+		label("1–4   Выбор слота      Ctrl или Cmd + ЛКМ   Удалить",p+Vector2(342,-9),15,MUTED)
 	action_button("back",$Back.get_rect(),"Назад    Esc")
 	draw_texture_rect(MAP,area,false,Color(.8,.8,.85))
 	draw_rect(area,Color("08112655"))
@@ -173,7 +173,7 @@ func _draw():
 		label("Посещено   %d / 31"%visited.size(),foot+Vector2(446,6),17,PALE)
 	else: label("31 сектор",foot+Vector2(694,6),17,MUTED)
 	details($Details.get_rect(),selected in completed)
-	label("← ↑ ↓ →    Переходы       ЛКМ    Обзор сектора       Enter    Играть",p+Vector2(0,690),18,MUTED)
+	label("Стрелки    Переходы       ЛКМ    Обзор сектора       Enter    Играть",p+Vector2(0,690),18,MUTED)
 	var title:="Начать кампанию" if not saved else "Продолжить"
 	if campaign.unreadable: title="Ошибка чтения"
 	elif campaign.checkpoint.has("victory"): title="Итоги"

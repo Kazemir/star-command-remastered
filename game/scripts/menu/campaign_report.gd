@@ -73,7 +73,7 @@ func _draw():
 	var p:Vector2=$Heading.position.round()
 	var heading:="КАМПАНИЯ"
 	if reward: heading="ЗАДАНИЕ ВЫПОЛНЕНО"
-	elif previous: heading="ГИПЕРПЕРЕХОД     %02d   →   %02d"%[previous,sector_id]
+	elif previous: heading="ГИПЕРПЕРЕХОД     %02d   —   %02d"%[previous,sector_id]
 	label(heading,p+Vector2(0,24),17,GREEN if reward else GOLD,true)
 	label("%02d   /   %s"%[sector_id,title],p+Vector2(0,73),36,PALE,true)
 	draw_panel($Panel.position.round())

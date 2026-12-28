@@ -8,6 +8,10 @@ var muted:=true
 
 func _ready():
 	super()
+	if OS.has_feature("web"):
+		# A page cannot close itself. Quitting would leave a frozen picture.
+		$Actions/Exit.free()
+		keys.erase("exit")
 	current=keys[0]
 	$Audio.item_rect_changed.connect(queue_redraw)
 	resized.connect(layout_actions)
@@ -44,7 +48,7 @@ func _draw():
 		label(title,Vector2(r.position.x+29,c.y+8),24,INK if hot else PALE,true)
 		var arrow:=Vector2(r.end.x-32,c.y)
 		draw_polyline(PackedVector2Array([arrow+Vector2(-6,-7),arrow+Vector2(1,0),arrow+Vector2(-6,7)]),INK if hot else MUTED,2,true)
-	label("↑ ↓   Выбор       Enter   Открыть",Vector2(x,size.y-52),16,MUTED)
+	label("Стрелки   Выбор       Enter   Открыть",Vector2(x,size.y-52),16,MUTED)
 	var audio:="Звук выключен" if muted else "Звук включён"
 	buttons["audio"]=$Audio.get_rect()
 	label("M    "+audio,buttons.audio.position+Vector2(-55,28),16,GOLD if current=="audio" else MUTED,false,250,HORIZONTAL_ALIGNMENT_RIGHT)

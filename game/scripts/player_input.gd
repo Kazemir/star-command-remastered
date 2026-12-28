@@ -136,7 +136,7 @@ func control_group(slot:int,save:bool,add:bool):
 		placing=-1
 		follow=null
 	else:
-		hud.toast("Выбери корабли и нажми Ctrl или ⌘ + %d"%(slot+1))
+		hud.toast("Выбери корабли и нажми Ctrl или Cmd + %d"%(slot+1))
 
 func release_camera():
 	if follow_key:
@@ -184,6 +184,8 @@ func _input(e:InputEvent):
 				return
 	if app.menu.visible:
 		app.menu.handle(e)
+		# The Enter that opens the name dialog must not reach its field as well.
+		if e is InputEventKey: get_viewport().set_input_as_handled()
 		return
 	if app.test_view:
 		app.test_view.handle(e)

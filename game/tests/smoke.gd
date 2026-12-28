@@ -262,6 +262,20 @@ func check_flagships():
 	key(KEY_F10)
 	check(app.prefs.values==prefs,"credits leave speed and audio untouched")
 
+# A browser has no system fonts to fall back on, so every caption must fit the
+# built-in one.
+func check_captions():
+	var missing:={}
+	var folders:=["res://scripts"]
+	while not folders.is_empty():
+		var folder:String=folders.pop_back()
+		for name in DirAccess.get_directories_at(folder): folders.append(folder.path_join(name))
+		for name in DirAccess.get_files_at(folder):
+			if name.get_extension()!="gd": continue
+			for symbol in FileAccess.get_file_as_string(folder.path_join(name)):
+				if symbol.unicode_at(0)>126 and not ThemeDB.fallback_font.has_char(symbol.unicode_at(0)): missing[symbol]=name
+	check(missing.is_empty(),"captions fit the built-in font %s"%missing)
+
 func check_title():
 	var menu=app.menu
 	var m=app.sim
@@ -397,6 +411,14 @@ func check_title():
 	letter.pressed=true
 	get_viewport().push_input(letter,true)
 	check(menu.dialog.name_field.text=="m" and app.audio.muted,"name input bypasses game shortcuts")
+	key(KEY_ESCAPE)
+	await step(0)
+	key(KEY_ENTER)
+	await step(0)
+	letter.keycode=KEY_V
+	letter.unicode=118
+	get_viewport().push_input(letter,true)
+	check(menu.page=="new_campaign" and menu.dialog.name_field.text=="v","type a name right after opening the dialog with Enter")
 	menu.dialog.name_field.text="Вега"
 	await snap("commander")
 	key(KEY_ENTER)
@@ -644,6 +666,7 @@ func run(scene):
 	var m=app.sim
 	check(app.audio.muted and not app.audio.score.playing,"silent startup")
 	await check_startup()
+	check_captions()
 	await check_title()
 	await check_top_bar(m)
 	var prior_pointer:Vector2=app.controls.pointer

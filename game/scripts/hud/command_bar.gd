@@ -42,6 +42,6 @@ func _draw():
 		if hover:
 			var tip:Rect2=$GroupTip.get_rect()
 			panel(tip,Hud.BG)
-			var hint:="ЛКМ — выбрать   ·   Shift — добавить   ·   Ctrl / ⌘ — заменить"
-			if ships.is_empty(): hint="ЛКМ — записать выделение   ·   Ctrl / ⌘ + %d"%(slot+1)
+			var hint:="ЛКМ — выбрать   ·   Shift — добавить   ·   Ctrl / Cmd — заменить"
+			if ships.is_empty(): hint="ЛКМ — записать выделение   ·   Ctrl / Cmd + %d"%(slot+1)
 			center(hint,tip,14,Hud.WHITE)
