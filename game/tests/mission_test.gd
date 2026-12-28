@@ -282,8 +282,7 @@ func test_components():
 	var parts:=[field.commands,field.construction,field.movement,field.mining,field.training]
 	check(parts.all(func(part): return part.sim!=m and part.sim.movement==parts[2]),"each component uses its own mission")
 	field.commands.group(false)
-	field.training.next_training=5.0
-	check(m.commands.reply_count==0 and m.training.next_training==0.25 and field.nav!=m.nav,"orders, training and grids isolated between missions")
+	check(m.commands.reply_count==0 and field.nav!=m.nav,"orders and grids isolated between missions")
 	field=null
 	check(parts.all(func(part): return part.sim==null),"components do not retain discarded mission")
 
@@ -1124,8 +1123,7 @@ func test_faction_progression():
 		check(sim.construction.build(base+8,campus) and sim.last_built in sim.schools and sim.training.can_train(sim.mother),"train at constructed school %d"%race)
 		var successor:Mission.Research=sim.research[58+(race+1)%4]
 		for wave in range(1,51):
-			sim.time=sim.training.next_training
-			sim.training.train()
+			sim.training.teach(sim.owned(58+race))
 			if wave==45:
 				check(branch.slots.size()==16 and sim.training.can_train(sim.mother)==(race!=2),"skip known treaty %d"%race)
 			if wave==49 and race!=2: check(successor.slots.is_empty(),"base still locked %d"%race)
@@ -1136,6 +1134,43 @@ func test_faction_progression():
 		sim.production=15
 		check(sim.construction.build(base,site) and branch.slots.size()==16,"rebuild preserves technology %d"%race)
 
+func await_lesson(sim:Mission,school:Mission.Unit) -> int:
+	for tick in range(1,400):
+		var before:=school.readiness
+		sim.step_mission()
+		if school.readiness<before: return tick
+	return 0
+
+# 0x119F0 teaches from the building's own turn: it recharges for 40 ticks,
+# then waits for a one-in-ten draw (0xCE86) like any idle weapon.
+func test_school_recharge():
+	var sim:=Mission.new()
+	var gaps:Array[int]=[]
+	await_lesson(sim,sim.academy)
+	for i in 120: gaps.append(await_lesson(sim,sim.academy))
+	var mean:float=gaps.reduce(func(a,b): return a+b,0)/float(gaps.size())
+	check(gaps.min()>=40 and gaps.max()>50 and mean>45 and mean<53,"academy teaches every 40 ticks plus a draw, mean %.1f"%mean)
+	sim.academy.stats[8]=-25
+	await_lesson(sim,sim.academy)
+	check(sim.academy.readiness==-24,"each academy has its own recharge, %d"%sim.academy.readiness)
+
+# CD 0x11A4D..0x11C80, run for every cell around an academy: hulls that
+# touch, corners included. The flagship follows the same rule.
+func test_school_contact():
+	var sim:=Mission.new()
+	var school:=sim.academy
+	for u in [sim.mother,sim.explorers.back()]:
+		var offset:Vector2=u.pos-u.hull_anchor()
+		var cells:=[]
+		for y in range(-6,5):
+			for x in range(-5,6):
+				u.pos=school.hull_anchor()+Vector2(x,y)*Mission.CELL+offset
+				if sim.training.eligible(u,school): cells.append(Vector2i(x,y))
+		var expected:=[]
+		for y in range(-4,3):
+			for x in range(-2,3): expected.append(Vector2i(x,y))
+		check(cells==expected,"type %d studies at %d touching cells"%[u.kind,cells.size()])
+
 func test_academy():
 	var sim:=Mission.new()
 	var scout=sim.explorers.back()
@@ -1144,7 +1179,7 @@ func test_academy():
 	check(sim.training.can_train(scout),"adjacent scout trains from spawn")
 	var thresholds:=true
 	for wave in range(1,51):
-		sim.tick(sim.training.next_training-sim.time)
+		await_lesson(sim,sim.academy)
 		thresholds=thresholds and sim.terran.completed()==floori(wave/5.0) and scout.level==mini(4,1+floori(wave/5.0))
 		if wave==1:
 			check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0 and sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==0,"shared pulse")
@@ -1159,14 +1194,14 @@ func test_academy():
 	check(sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and not events.has(Mission.LEARN_SOUND),"silent at cap")
 	var other=Mission.new()
 	other.spawn(58,0,other.mother.pos-Vector2(48,0),"")
-	other.tick(0.25)
+	for school in other.schools: other.training.teach(school)
 	check(other.terran.waves==1 and other.computron.waves==1,"independent university branches")
 	other.mother.pos+=Vector2(0,200)
 	other.tick(2.5)
 	check(other.terran.waves==1 and other.computron.waves==1,"progress retained away from university")
 	var dual=Mission.new()
 	dual.spawn(61,0,dual.explorers.back().pos+Vector2(48,0),"")
-	dual.tick(0.25)
+	for school in dual.schools: dual.training.teach(school)
 	check(dual.explorers.back().xp==2,"two universities double training")
 
 func test_systems():
@@ -1188,7 +1223,7 @@ func test_systems():
 	mother.readiness=10
 	harvest(sim)
 	check(sim.bay_goal==Mission.BAY_LAUNCH and sim.shuttles.is_empty() and mother.readiness==10,"opening preserves flagship charge")
-	sim.tick(0.25)
+	sim.training.teach(sim.academy)
 	check(sim.terran.waves==1,"research still progresses with damaged Tech")
 	sim.contact(enemy,mother,PackedInt32Array([0,0,0,0,4,0,0,0]))
 	check(mother.hp[0]==84,"offline Tech spills damage to shield")
@@ -1347,7 +1382,8 @@ func test_defenders():
 	first.durability=10
 	battle.fx.beams.clear()
 	battle.fx.sparks.clear()
-	first.pos=scout.pos
+	# 0xE722 measures between lower-left corners, 12 px off the round's centre.
+	first.pos=scout.pos+Vector2(-12,12)
 	battle.intercept(laser)
 	check(first.durability==10 and battle.fx.beams.is_empty() and battle.fx.sparks.is_empty(),"laser radius excludes the boundary")
 	first.pos.x-=1
@@ -2034,10 +2070,9 @@ func test_terran_orders():
 		sim.commands.halt()
 	check(sim.explorers.size()==5,"scout shortcut excludes specialists")
 	var trainees:=sim.units.filter(func(u): return u.mobile and u!=sim.mother)
-	for u in trainees: u.pos=sim.academy.pos+Vector2.LEFT*48
+	for u in trainees: u.pos=sim.academy.pos+Vector2.LEFT*(24+u.frame.size.x/2)
 	for i in 5:
-		sim.time+=Mission.PULSE_INTERVAL
-		sim.training.train()
+		sim.training.teach(sim.academy)
 	check(trainees.all(func(u): return u.level==2),"academy trains all Terran ship classes")
 
 	var hq:=sim.owned(65)
@@ -2373,6 +2408,8 @@ func _initialize():
 	test_clock()
 	test_systems()
 	test_academy()
+	test_school_recharge()
+	test_school_contact()
 	test_faction_progression()
 	test_all_panels()
 	test_new_fleet()
@@ -2408,15 +2445,19 @@ func _initialize():
 	check(m.commands.point_unit(m.academy.pos+Vector2(32,12),6)==m.explorers.back(),"adjacent explorer")
 	m.tick(1.0/60)
 	check(m.explorers.back().xp==0,"wait for first wave")
+	var berth:Vector2=m.mother.pos
 	check(m.commands.order(Mission.FINISH),"accept order to the asteroid belt")
 	for i in 4: m.step_units()
 	check(not m.mother.course.is_empty() and m.mother.course[-1].distance_to(Mission.FINISH)<m.mother.pos.distance_to(Mission.FINISH),"flagship approaches the asteroid belt")
 	m.commands.halt()
 	check(not m.commands.order(Vector2.ZERO-Vector2(200,200)),"out-of-bounds click")
+	# A step away the flagship no longer touches the academy.
+	run_for(2)
+	m.mother.pos=berth
 	m.commands.select_box(Rect2(560,300,190,220),false)
 	check(m.selected.size()==4,"box selection")
 	check(m.commands.order(m.academy.pos),"order four explorers to Academy")
-	run_for(125)
+	run_for(160)
 	var clear:=true
 	for scout in m.explorers:
 		for other in m.units:

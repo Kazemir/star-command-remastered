@@ -407,6 +407,233 @@ func test_after_capture():
 			if kind==38:
 				check([victim.owner,victim.hp[3]]==([0,25] if capture_gun else [2,24]),label+" Control follows current owner")
 
+# A CAMP arena without terrain or enemy orders, for rules the whole CD tick
+# confirmed in tools/cd_arena.py.
+func arena() -> Duel.Sim:
+	var sim:=Duel.Sim.new(31)
+	sim.units.clear()
+	sim.terrain_solid.clear()
+	sim.data.enemy_plans=[]
+	return sim
+
+# 0xE935 only marks a destroyed round as arrived. The impact pass then
+# resolves its blast wherever the laser caught it.
+func test_intercepted_blast():
+	var sim:=arena()
+	var battle:=sim.battle
+	var gun:=sim.spawn(33,0,Vector2(960,1200),"")
+	var laser:=sim.spawn(16,2,Vector2(1200,1200),"")
+	var second:=sim.spawn(16,2,Vector2(1200,1272),"")
+	gun.readiness=10
+	battle.launch(gun,laser)
+	var round:Duel.Combat.Shot=battle.shots[0]
+	round.pos=laser.pos-Vector2(12,0)
+	round.durability=2
+	laser.readiness=10
+	second.readiness=10
+	battle.intercept(laser)
+	check(round.arrived and battle.shots==[round],"a destroyed round stays until the impact pass")
+	# 0xE70B..0xE796 never test the durability: both lasers claim the kill.
+	battle.intercept(second)
+	check([laser.xp,second.xp,laser.readiness,second.readiness]==[1,1,-30,-30],"two lasers claim one round in the same pass")
+	battle.fly(); battle.land()
+	check(battle.shots.is_empty() and laser.hp[0]<laser.maximum[0] and gun.xp==1,"a round destroyed over a hull still explodes")
+
+# 0xE722 compares the lower-left corner of the hull with the round's own.
+func test_laser_range():
+	var sim:=arena()
+	var battle:=sim.battle
+	var gun:=sim.spawn(33,0,Vector2(960,1200),"")
+	var laser:=sim.spawn(16,2,Vector2(1200,1200),"")
+	gun.readiness=10
+	battle.launch(gun,laser)
+	var round:Duel.Combat.Shot=battle.shots[0]
+	var reach:=laser.stats[10]
+	var seen:=[]
+	for offset in [Vector2(reach-13,0),Vector2(reach-12,0),Vector2(-reach-11,0),Vector2(-reach-12,0),
+			Vector2(0,reach+11),Vector2(0,reach+12),Vector2(0,13-reach),Vector2(0,12-reach)]:
+		laser.readiness=10
+		round.durability=10
+		round.pos=laser.pos+offset
+		battle.intercept(laser)
+		seen.append(round.durability<10)
+	check(seen==[true,false,true,false,true,false,true,false],"laser range from the lower-left corners %s"%[seen])
+
+# 0xCE86 lets types 6, 13, 16, 35 and 51 search on every tick.
+func test_driver_search():
+	var hits:=0
+	for n in 20:
+		var sim:=arena()
+		sim.rng.seed=n
+		var driver:=sim.spawn(51,2,Vector2(960,1200),"")
+		driver.readiness=10
+		sim.spawn(33,0,Vector2(1100,1200),"")
+		sim.battle.update()
+		hits+=int(sim.battle.targets.has(driver))
+	check(hits==20,"Mass Driver searches every tick, %d of 20"%hits)
+
+# 0xAFBC and 0xAFC1 exempt types 21 and 2 from stopping on a gun target.
+func test_reflex_approach():
+	for kind in [2,14]:
+		var sim:=arena()
+		sim.battle.idle_rng.seed=1
+		var ship:=sim.spawn(kind,2,Vector2(41*24+23,50*24),"")
+		var victim:=sim.spawn(33,0,Vector2(48*24+23,50*24),"")
+		victim.maximum[0]=100
+		victim.hp[0]=100
+		victim.readiness=-10000
+		var start:=ship.pos
+		for tick in 400:
+			sim.step_units()
+			sim.battle.update()
+		check((ship.pos.x>start.x+48)==(kind==2),"computer type %d in range moves %s"%[kind,ship.pos-start])
+
+# 0xAFAE stops a computer ship on a gun lock, not on entering the range.
+# Until the one-in-ten search succeeds it keeps flying.
+func test_stop_on_lock():
+	var sim:=arena()
+	var ship:=sim.spawn(14,2,Vector2(960,1200)+Vector2(23,0),"")
+	var victim:=sim.spawn(33,0,ship.pos+Vector2(240,0),"")
+	ship.readiness=-10000 # no search while the gun recharges (0x1C28C)
+	sim.battle.set_pursuit(ship,victim)
+	for tick in 600:
+		sim.step_units()
+		sim.battle.update()
+	check(sim.battle.scan_distance(ship,victim)<=48,"an unlocked computer ship flies on to the hull, %s away"%sim.battle.scan_distance(ship,victim))
+	ship=sim.spawn(14,2,Vector2(960,1800)+Vector2(23,0),"")
+	var other:=sim.spawn(33,0,ship.pos+Vector2(240,0),"")
+	sim.battle.set_pursuit(ship,other)
+	sim.battle.targets[ship]=other
+	sim.step_units()
+	var held:=ship.pos
+	for tick in 60: sim.step_units()
+	check(ship.pos==held,"a gun lock holds a computer ship in place")
+
+# 0xAFB4: only a foreign gun target stops a computer ship. A repair ship
+# keeps flying to its own patient until the hulls touch.
+func test_repairer_approach():
+	var sim:=arena()
+	var medic:=sim.spawn(12,2,Vector2(960,1200)+Vector2(23,0),"")
+	var patient:=sim.spawn(33,2,medic.pos+Vector2(144,0),"")
+	patient.hp[1]=1
+	medic.readiness=10
+	for tick in 400:
+		sim.step_units()
+		sim.battle.update()
+	check(absf(medic.pos.x-patient.pos.x)==48,"computer repair ship flies up to its patient, %s away"%(patient.pos-medic.pos))
+
+# 0xB0BE: no new step while the gun target is also the pursued one. 0x1C2D4:
+# a computer keeps the lock on a healed patient until the next charge is ready.
+func test_repairer_holds():
+	var sim:=arena()
+	var medic:=sim.spawn(12,2,Vector2(960,1200)+Vector2(23,0),"")
+	var patient:=sim.spawn(33,2,medic.pos+Vector2(120,0),"")
+	var start:=medic.pos
+	patient.hp[1]=1
+	medic.readiness=-1000
+	sim.battle.targets[medic]=patient
+	for tick in 200:
+		sim.step_units()
+		sim.battle.update()
+	check(sim.battle.pursuit.get(medic)==patient and medic.pos==start,"a locked computer repair ship stays in place, moved %s"%(medic.pos-start))
+	patient.hp[1]=patient.maximum[1]
+	for tick in 60:
+		sim.step_units()
+		sim.battle.update()
+	check(sim.battle.targets.get(medic)==patient and medic.pos==start,"the lock outlives the repair while charging")
+	medic.readiness=10
+	for tick in 100:
+		sim.step_units()
+		sim.battle.update()
+	check(not sim.battle.targets.has(medic) and medic.pos.x>start.x,"a full charge drops the lock and the ship moves on")
+
+# 0x1CC68, campaign: only class 0 ships miss type 32 and only turrets miss
+# type 10. Carriers and droids of either side see both.
+func test_campaign_filter():
+	var sim:=arena()
+	for row in [[40,32,true],[42,32,true],[14,32,false],[42,10,true],[14,10,true],[53,10,false]]:
+		for owner in [0,2]:
+			var gun:=sim.spawn(row[0],owner,Vector2(960,1200),"")
+			var prey:=sim.spawn(row[1],2-owner,Vector2(1010,1200),"")
+			check(sim.battle.can_target(gun,prey)==row[2],"owner %d type %d against type %d"%[owner,row[0],row[1]])
+
+# 0xE925 recalls a fighter but leaves it in the list, still a valid target.
+func test_laser_wastes_charge():
+	var sim:=arena()
+	var carrier:=sim.spawn(18,0,Vector2(960,1200),"")
+	var victim:=sim.spawn(33,2,Vector2(1200,1200),"")
+	var laser:=sim.spawn(16,2,Vector2(1100,1200),"")
+	for tick in 165: sim.battle.hangar.sortie(carrier,victim)
+	var craft:=sim.battle.hangar.fighters[0]
+	craft.ammo=0
+	craft.pos=laser.pos
+	craft.durability=0
+	laser.readiness=10
+	sim.battle.intercept(laser)
+	check(laser.readiness==-30 and laser.xp==1,"laser spends a charge on a returning fighter")
+
+# 0x15974 walks one list in launch order, repairs and shells alike.
+func test_impact_order():
+	var sim:=arena()
+	var battle:=sim.battle
+	var gun:=sim.spawn(33,0,Vector2(960,1200),"")
+	var medic:=sim.spawn(1,2,Vector2(1200,1080),"")
+	var ally:=sim.spawn(33,2,Vector2(1200,1200),"")
+	ally.hp[0]=1
+	gun.readiness=10
+	battle.launch(gun,ally)
+	medic.readiness=10
+	battle.targets[medic]=ally
+	medic.head_dir=battle.sector(ally.pos-medic.pos+Vector2(12,-12))
+	battle.auto_repair(medic)
+	check(battle.repairs.size()==1,"repair charge launched after the shell")
+	for s in [battle.shots[0],battle.repairs[0]]:
+		s.pos=ally.pos
+		s.arrived=true
+	battle.land()
+	check(ally.hp[0]>0 and medic.xp==1 and gun.xp==1,"the shell lands before the later repair charge")
+
+# CD 0x15CC5 credits the launcher for every hull under an impact before it
+# looks at the model. A docking fighter lands on its own carrier, and a blast
+# that covers the shooter counts too, though neither does any harm.
+func test_landing_credit():
+	var sim:=arena()
+	var battle:=sim.battle
+	var carrier:=sim.spawn(29,0,Vector2(1200,1200),"")
+	var foe:=sim.spawn(33,2,Vector2(1700,1200),"")
+	carrier.pads[0].ticks=carrier.stats[8]
+	carrier.pads[0].frame=1
+	battle.hangar.sortie(carrier,foe)
+	check(battle.hangar.fighters.size()==1,"one fighter leaves the deck")
+	var craft=battle.hangar.fighters[0]
+	craft.ammo=0
+	craft.pos=carrier.pos+craft.pad.offset+Vector2(3,0)
+	battle.hangar.fly()
+	battle.land()
+	check(battle.hangar.fighters.is_empty() and carrier.xp==1,"a landing earns the carrier one credit, got %d"%carrier.xp)
+	battle.land()
+	check(carrier.xp==1,"a landing counts once")
+	var hp:Array=Array(carrier.hp)
+	battle.resolve_area(carrier.pos,5,carrier,31)
+	check(carrier.xp==2 and Array(carrier.hp)==hp,"own hull under the blast gives a credit without damage")
+
+# 0xDEE7, 0xEAA2, 0xF911 and 0x104E8 store the hull goal but never compare it
+# with the heading. The round leaves along the hull and homes in by itself.
+func test_unaligned_launch():
+	for kind in [9,20,31,42,11]:
+		var sim:=arena()
+		var ship:=sim.spawn(kind,2,Vector2(960,1200)+Vector2(23,0),"")
+		var victim:=sim.spawn(33,0,ship.pos+Vector2(120,0),"")
+		ship.facing=12
+		ship.readiness=10
+		sim.battle.targets[ship]=victim
+		sim.battle.aim_and_fire(ship,victim,false,false)
+		var shots:=sim.battle.shots
+		if kind==11: check(shots.is_empty() and ship.facing!=12,"type 11 turns before it fires")
+		else:
+			check(not shots.is_empty() and shots[0].primary==12 and shots[0].secondary==0,"type %d fires along its hull at once"%kind)
+			check(ship.readiness<10 and ship.facing==13,"type %d starts to turn after the launch, facing %d"%[kind,ship.facing])
+
 # CD 0xE796 skips rounds without a launcher even halfway through a burst.
 func test_laser_after_launch():
 	for death_tick in [0,1,3,-1]: # -1 captures the launcher after two pulses
@@ -558,6 +785,7 @@ func test_long_flight():
 	sim.battle=battle
 	var gun:=sim.spawn(9,0,Vector2(700,200),"")
 	var victim:=sim.spawn(33,2,Vector2(772,188),"")
+	gun.facing=battle.sector(victim.pos-gun.pos) # type 9 fires along its hull
 	battle.guided_volley(gun,victim)
 	var s:=battle.shots[0]
 	sim.resolve_effect(victim,PackedInt32Array([200,0,0,0,0,0,0,0]),-1); sim.settle_units()
@@ -572,6 +800,18 @@ func _initialize():
 	test_long_flight()
 	test_projectile_loss()
 	test_laser_after_launch()
+	test_intercepted_blast()
+	test_laser_range()
+	test_driver_search()
+	test_reflex_approach()
+	test_impact_order()
+	test_landing_credit()
+	test_unaligned_launch()
+	test_stop_on_lock()
+	test_campaign_filter()
+	test_repairer_approach()
+	test_repairer_holds()
+	test_laser_wastes_charge()
 	test_after_death()
 	test_carrier_flight()
 	test_targets()

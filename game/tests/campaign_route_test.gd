@@ -92,7 +92,9 @@ func train_at_hq() -> bool:
 	if not fly(Vector2i(26,79),sim.mother): return false
 	sim.tick(500*Sim.STEP_DT)
 	if not fly(Vector2i(18,98),sim.mother) or not build(56,Vector2i(20,98)): return false
-	sim.tick(2050*Sim.STEP_DT)
+	# A new academy recharges for 60 ticks and waits for its draw, about
+	# 70 ticks a wave. The treaty takes fifty waves.
+	sim.tick(4000*Sim.STEP_DT)
 	return true
 
 func live_start(extended:bool):
@@ -175,6 +177,10 @@ func live_start(extended:bool):
 		if not fly(point,sim.mother): return
 		if point.y!=94: sim.tick(500*Sim.STEP_DT)
 	if not travel(35) or not reload_game(): return
+	print("Live opening reached 35 with shields ",sim.mother.hp[0])
+	# 35 takes up to 60 shields from a lone flagship, on the CD as well.
+	# The rest of the tactical replay is for diagnosis only.
+	if not extended: return
 
 	if not build(48,Vector2i(7,45)) or not fly(Vector2i(15,33),sim.mother): return
 	for cell in [Vector2i(17,38),Vector2i(19,38),Vector2i(16,36)]:
@@ -187,15 +193,13 @@ func live_start(extended:bool):
 	var shield:=sim.mother.hp[0]
 	if not fly(Vector2i(47,21),sim.mother) or not build(0,Vector2i(42,20)): return
 	if not build(8,Vector2i(48,21)): return
-	sim.tick(2060*Sim.STEP_DT)
+	sim.tick(3600*Sim.STEP_DT)
 	if not build(2): return
 	sim.tick(2000*Sim.STEP_DT)
 	if not check(sim.mother.hp[0]>shield,"Shield DOC repaired the flagship"): return
 	print("Sector 36 shields ",shield," -> ",sim.mother.hp[0])
 	if not travel(37) or not reload_game(): return
 	print("Live opening reached 37 with shields ",sim.mother.hp[0])
-	# Keep the former tactical replay available for diagnosis after CAMP-03.
-	if not extended: return
 	# Both enemy flagships guard the same corridor. Controller can hit
 	# both without sending a scout through the batteries.
 	if not cross_front_line(): return
@@ -334,10 +338,10 @@ func western_lock():
 		clear_hostiles()
 	if not fly(Vector2i(32,105),sim.mother): return
 	if not build(0,Vector2i(37,105)) or not build(8,Vector2i(30,105)): return
-	sim.tick(2050*Sim.STEP_DT)
+	sim.tick(4000*Sim.STEP_DT)
 	if not fly(Vector2i(33,92),sim.mother): return
 	if not build(16,Vector2i(38,92)) or not build(24,Vector2i(31,92)): return
-	sim.tick(2050*Sim.STEP_DT)
+	sim.tick(4000*Sim.STEP_DT)
 	if not build(27,Vector2i(34,96)) or not build(29): return
 	if not check(not sim.lock_open and 20 not in sim.gates.values(),"21 locked after production"): return
 	if not fly(Vector2i(2,102),sim.owned(21)): return

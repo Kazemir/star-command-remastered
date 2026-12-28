@@ -17,7 +17,8 @@ func step(sim:Sim):
 		var side:Dictionary=sides[owner]
 		var buildings:Dictionary={}
 		for u in sim.units:
-			if u.owner==owner and u.alive and u.kind>=58:
+			# 0x1BF9F finds the first academy, other sites keep the latest one.
+			if u.owner==owner and u.alive and u.kind>=58 and not (u.kind<62 and buildings.has(u.kind)):
 				buildings[u.kind]=u
 		if side.charge<Sim.CAPACITY:
 			var period:=37
@@ -226,8 +227,9 @@ func advance_to_academy(sim:Sim,u:Sim.Unit):
 	if sim.rng.randi()%30==0 and maxi(delta.x,delta.y)>=2:
 		u.academy_goal=base
 		# 0xAE72 updates the goal even in transit. 0xB07A defers
-		# planning until the reserved step has finished.
-		u.stop_after_step()
+		# planning until the reserved step has finished. The goal is the
+		# ship's own from now on, a search may drop the academy at any time.
+		sim.movement.head_for(u,sim.nav.get_point_position(base))
 	if u.academy_goal.x<0: return
 	var anchor:=sim.cell_at(u.committed_pos)
 	if Rect2i(anchor+Vector2i.UP,Vector2i(2,2)).has_point(u.academy_goal):

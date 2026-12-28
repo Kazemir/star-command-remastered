@@ -4,6 +4,10 @@ extends RefCounted
 const Sim=preload("../mission.gd")
 
 class Shot extends Sim.Guided:
+	# CD keeps every round, repair charge and fighter in one list. The serial
+	# restores its launch order across the separate arrays of the port.
+	static var launched:=0
+	var serial:int
 	# CD +0x80 is fixed at launch for interception. Impact uses +4.
 	var launch_owner:=-1
 	var source:Sim.Unit:
@@ -21,6 +25,12 @@ class Shot extends Sim.Guided:
 	var model:int
 	var ticks:=0
 	var arrived:=false
+
+	func _init():
+		launched+=1
+		serial=launched
+
+	static func earlier(a:Shot,b:Shot) -> bool: return a.serial<b.serial
 
 	# 0x1DE12 increments animated strips before drawing. Model 28 holds
 	# its expanded shape by repeating the final three frames.

@@ -1,15 +1,14 @@
 extends "component.gd"
 
-var next_training := 0.25
-
+# CD 0x1381C: hulls touch, corners included. Ships stop on whole cells.
 func eligible(u:Sim.Unit, school:Sim.Unit) -> bool:
-	if not u.mobile or u.under_way or school.owner!=u.owner or not school.alive: return false
-	if u==sim.mother:
-		if u.pos.distance_to(school.pos)>85: return false
-	elif not school.bounds.grow(Sim.CELL+4).has_point(u.pos): return false
+	if not u.mobile or u.under_way or not touches(u,school): return false
 	if u!=sim.mother: return u.can_study(school.kind)
 	var branch:Sim.Research=sim.research[school.kind]
 	return branch.completed()<branch.total()
+
+func touches(u:Sim.Unit,school:Sim.Unit) -> bool:
+	return school.alive and school.owner==u.owner and school.bounds.grow(Sim.CELL/2).intersects(u.bounds)
 
 func can_train(u:Sim.Unit) -> bool:
 	for school in sim.schools:
@@ -23,32 +22,31 @@ func study(kind:int):
 	sim.notice.emit("Открыто   ·   "+discovered)
 	sim.sound.emit(Sim.TECH_SOUND[kind])
 
-func train():
-	if sim.time+0.000001<next_training: return
-	next_training=sim.time+Sim.PULSE_INTERVAL
+# CD 0x119F0 runs in the building's turn among the guns. The recharge
+# starts over even with nobody to teach.
+func work(school:Sim.Unit):
+	if school.readiness<Sim.State.READY or sim.rng.randi()%10!=0: return
+	teach(school)
+
+func teach(school:Sim.Unit):
+	school.readiness=school.stats[8]
 	var pulse:=false
 	var promoted:=false
-	for school in sim.schools:
-		if eligible(sim.mother,school):
-			sim.mother.start_wave(Sim.Wave.GREEN,sim.time)
-			pulse=true
+	for u in sim.units:
+		if school.owner!=0:
+			# 0x11A4D only waits for the current step to end.
+			if u.moving or not u.can_study(school.kind) or not touches(u,school): continue
+		elif not eligible(u,school): continue
+		if u==sim.mother:
 			study(school.kind)
-		for u in sim.units:
-			if u==sim.mother or not eligible(u,school): continue
+			u.start_wave(Sim.Wave.GREEN,sim.time)
 			pulse=true
-			if u.gain_credit(true):
-				u.start_wave(Sim.Wave.LEVEL,sim.time)
-				promoted=true
-			else:
-				u.start_wave(Sim.Wave.GREEN,sim.time)
-	if sim.sector_id:
-		for school in sim.units:
-			if school.owner<2 or school.kind not in sim.research or not school.alive: continue
-			for u in sim.units:
-				if u.owner!=school.owner or u.campaign_tag<=0 or u.moving: continue
-				if u.can_study(school.kind) and school.bounds.grow(Sim.CELL+4).has_point(u.pos):
-					# CD 0x11FB9 promotes without forcing a new group order.
-					var level_up:=u.gain_credit(true)
-					u.start_wave(Sim.Wave.LEVEL if level_up else Sim.Wave.GREEN,sim.time)
+			continue
+		# 0x11FB9 promotes without forcing a new group order.
+		var level_up:=u.gain_credit(true)
+		u.start_wave(Sim.Wave.LEVEL if level_up else Sim.Wave.GREEN,sim.time)
+		if school.owner==0:
+			pulse=true
+			promoted=promoted or level_up
 	if pulse: sim.sound.emit(Sim.LEARN_SOUND)
 	if promoted: sim.sound.emit(Sim.LEVEL_SOUND)

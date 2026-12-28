@@ -665,7 +665,7 @@ func test_isolated_spreadfire():
 		sim.rng.seed=24 if tick%300==0 else 6580
 		if u.academy_target: sim.enemy_ai.advance_to_academy(sim,u)
 		sim.movement.move_ship(u)
-		if tick%40==5: sim.training.train()
+		if tick%40==5: sim.training.teach(school)
 		if steps.has(tick): anchor=steps[tick]
 		pixel+=(Vector2(anchor)*Sim.CELL-pixel).sign()
 		if sim.cell_at(u.committed_pos)!=anchor or u.pos!=pixel+sim.nav.offset or u.xp!=int(tick==1005):
@@ -691,6 +691,7 @@ func test_nomad_exit():
 			rifle[int(row[i])]=Vector2i(row[i+1],row[i+2])
 		var paths:=[first,rifle]
 		var sim:=Sim.new(31,Vector2i(155,37),31)
+		var school:Sim.Unit=sim.units.filter(func(u): return u.kind==59 and u.owner==2)[0]
 		var wave:Array[Sim.Unit]=[]
 		var cells:Array[Vector2i]=[]
 		var pixels:Array[Vector2]=[]
@@ -719,7 +720,7 @@ func test_nomad_exit():
 				if sim.cell_at(u.committed_pos)!=cells[i] or u.pos!=pixels[i]+sim.nav.offset:
 					check(false,"CAMP31 ship %d diverged at tick %d, refresh %d"%[i,tick,refresh])
 					return
-			if tick%40==5: sim.training.train()
+			if tick%40==5: sim.training.teach(school)
 		check(wave[0].kind==14 and wave[1].kind==15,"both CD trajectories through tick 891, refresh %d"%refresh)
 
 # Keep the five-way target comparison independent of live routing.
@@ -748,6 +749,7 @@ func test_nomad_academy():
 	var buildings:={}
 	for other in sim.units:
 		if other.owner==2 and other.kind>=58: buildings[other.kind]=other
+	var school:Sim.Unit=buildings[59]
 	var wave:Array[Sim.Unit]=[]
 	var side:Dictionary=sim.enemy_ai.sides[2]
 	var orders:Array=sim.data.enemy_plans[0].orders
@@ -765,7 +767,7 @@ func test_nomad_academy():
 			# Draw 1 for the perimeter and retry timer, as on CD.
 			sim.rng.seed=3411
 			sim.movement.move_ship(u)
-		if tick%40==5: sim.training.train()
+		if tick%40==5: sim.training.teach(school)
 		while cursor<events.size() and events[cursor][0]==tick:
 			var row:PackedInt32Array=events[cursor]
 			var anchor:=Vector2i(row[2],row[3])
@@ -780,6 +782,37 @@ func test_nomad_academy():
 				check(false,"CAMP31 academy ship %d tick %d expected %s at %s XP %d, got %s at %s XP %d"%[i,tick,cells[i],pixels[i],credits[i],sim.cell_at(u.committed_pos),u.pos-sim.nav.offset,(u.level-1)*5+u.xp])
 				return
 	check(cursor==events.size() and wave.size()==5,"five ships match CD positions and academy pulses through tick 3287")
+
+# 0x1BF9F takes the first academy in the list, not the last. 0x11A1D
+# teaches every hull of the side, whatever its group.
+func test_first_academy():
+	var sim:=Sim.new(43,Vector2i(3,77),7)
+	var schools:=sim.units.filter(func(u): return u.kind==61 and u.owner==2)
+	check(schools.size()==2,"sector 43 has two academies")
+	var recruit:=sim.spawn(37,2,sim.nav.get_point_position(Vector2i(80,99)),"")
+	recruit.campaign_tag=1
+	recruit.refresh_order=true
+	sim.enemy_ai.step(sim)
+	check(recruit.academy_target==schools[0],"recruits go to the first academy")
+	# 0x1D5EF overwrites the shared pointer after a search without a contact.
+	# The goal set by 0xAE72 stays, so the recruit still arrives.
+	recruit.readiness=Sim.State.READY
+	for tick in 400:
+		if sim.battle.scan_contacts(recruit,null)==null and not recruit.academy_target: break
+	check(not recruit.academy_target,"a search without contacts drops the academy")
+	var pupil:=sim.spawn(37,2,sim.nav.get_point_position(Vector2i(80,95)),"")
+	pupil.campaign_tag=1
+	pupil.academy_target=schools[0]
+	pupil.computer_pilot=true
+	for tick in 400:
+		sim.enemy_ai.advance_to_academy(sim,pupil)
+		if pupil.nav_goal.is_finite(): break
+	pupil.academy_target=null
+	for tick in 200: sim.movement.move_ship(pupil)
+	check(sim.training.touches(pupil,schools[0]),"the course outlives the pointer")
+	var guard:=sim.spawn(37,2,schools[0].pos+Vector2(-48,0),"")
+	sim.training.teach(schools[0])
+	check(guard.campaign_tag<=0 and guard.xp==1,"a guard without a group studies too")
 
 func test_nomad_wave():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
@@ -803,7 +836,9 @@ func test_nomad_wave():
 		if side.pc!=pc and pc<5:
 			wave.append(sim.units.back())
 			launches.append([tick,wave.back().kind])
-			check(sim.cell_at(wave.back().pos)==Vector2i(138,96),"CAMP31 free exit at CD north wall on tick %d"%tick)
+			# 0x12D62 slides along the wall while the first berths are taken.
+			var berth:=sim.cell_at(wave.back().pos)
+			check(berth.y==96 and berth.x in [138,139,140,141],"CAMP31 exit at CD north wall on tick %d"%tick)
 		for i in wave.size():
 			var u:=wave[i]
 			if first_pulses[i]==0 and u.xp>0: first_pulses[i]=tick
@@ -813,13 +848,13 @@ func test_nomad_wave():
 			if u.moving:
 				for other in sim.units:
 					if other!=u and other.kind<44 and u.reserved.intersects(other.reserved): overlap=true
-		if tick in [717,718,741,742]:
-			var column:=138 if tick<718 else (137 if tick<742 else 136)
+		if tick in [697,698,721,722]:
+			var column:=138 if tick<698 else (137 if tick<722 else 136)
 			check(sim.cell_at(wave[1].committed_pos)==Vector2i(column,96),"solo Rifleman exit at %d"%tick)
 		if tick==3287:
-			check(first_pulses==[765,1005,1285,1325,1565],"seed 31 first academy pulses")
-			check(promotions==[2725,2165,2165,2405,0] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(118,84),Vector2i(108,85),Vector2i(125,100),Vector2i(108,83),Vector2i(130,98)],"seed 31 positions before the raid")
+			check(first_pulses==[845,1005,1508,3008,1656],"seed 31 first academy pulses")
+			check(promotions==[1792,1926,2485,0,0] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(108,82),Vector2i(127,102),Vector2i(125,100)],"seed 31 positions before the raid")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.campaign_tag==1 and u.rally==rally),"all five share the rally order")
 		if tick==3288:
@@ -1122,6 +1157,7 @@ func _init():
 	test_nomad_exit()
 	test_nomad_formation()
 	test_nomad_academy()
+	test_first_academy()
 	test_nomad_wave()
 	test_campaign_losses()
 	test_solinite()

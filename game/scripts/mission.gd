@@ -249,7 +249,6 @@ const SCHOOL_CAP := State.SCHOOL_CAP
 var ship_stats:Array
 var step_fraction:=0.0
 var rng:=RandomNumberGenerator.new()
-const PULSE_INTERVAL := (State.READY + 30)*STEP_DT
 # Mixer indices. CD 0x179CC plays FX-060 for units and FX-066 for buildings.
 const UNIT_BUILT_SOUND:=56
 const STATION_BUILT_SOUND:=57
@@ -555,12 +554,17 @@ func best_level() -> int:
 	return high
 
 # Called once for each confirmed contact. Tests may supply a resolved effect.
-func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2.INF):
-	if finished or source not in units or victim not in units: return
-	if (source.is_flagship and not source.armed_flagship) or not source.alive or not victim.alive: return
+func credit(source:Unit):
+	if finished or not source or source not in units or not source.alive: return
+	if source.is_flagship and not source.armed_flagship: return
 	if source.gain_credit():
 		source.start_wave(Wave.LEVEL,time)
 		sound.emit(LEVEL_SOUND)
+
+func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2.INF):
+	if finished or source not in units or victim not in units: return
+	if (source.is_flagship and not source.armed_flagship) or not source.alive or not victim.alive: return
+	credit(source)
 	if effect.is_empty():
 		effect=source.roll_effect(rng)
 		# 0x15E7B: all four scout types add 25 to the rolled shield hit.
@@ -678,6 +682,7 @@ func step_units():
 			if battle and battle.pursuit.has(u):
 				battle.refresh_capture(u)
 				battle.guide_pursuit(u)
+				if battle.holds(u): continue
 			movement.move_ship(u,i)
 	movement.end_step()
 
@@ -713,5 +718,4 @@ func step_mission():
 			if finale_pending: check_gates()
 			return
 	construction.charge()
-	training.train()
 	if sector_id: check_gates()

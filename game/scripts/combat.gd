@@ -14,6 +14,9 @@ const LASER:=16
 const FIXED:={2:42,3:43,4:44,5:27,10:29,14:3,15:18,21:21,24:51,25:52,26:53,27:54,
 	32:23,36:32,38:34,43:38,DRIVER:17,52:24,66:46}
 const GUIDED:={0:63,9:28,11:47,20:20,22:49,31:22,EXPLORER:11,37:33,42:37,50:45,BASE:12}
+# Homing rounds that leave along the hull without waiting for it to turn
+# (0xDEE7, 0xEAA2, 0xF911, 0x104E8).
+const UNALIGNED:=[9,20,31,42]
 const INTERCEPT_SOUND:=19
 const ALIEN_GUN_SOUND:=52 # fx-026, CD 0xF1C2
 # 0x16833 maps missile IDs to MISC.HRM effects, independently of the shooter.
@@ -80,8 +83,8 @@ func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if u.kind in Sim.REPAIRS or (u.kind==35 and not armed_switcher(u)): return v.alive and v!=u and u.owner==v.owner
 	if v.kind==57 and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
 	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
-	if sim.sector_id and u.owner>1:
-		# CD 0x1D213 compares ship classes in campaign mode.
+	if sim.sector_id:
+		# CD 0x1CC68 and 0x1D213 compare ship classes in campaign mode.
 		var droid:=u.kind<44 and u.kind%11 in [9,10]
 		if v.kind==32 and u.kind<44 and not droid and u.kind not in Sim.PADS: return false
 		if v.kind==10 and u.kind in [50,51,52,53]: return false
@@ -207,6 +210,8 @@ func scan_contacts(u:Sim.Unit,preferred:Sim.Unit) -> Sim.Unit:
 				chase=v
 	if best: targets[u]=best
 	if may_chase:
+		# CD keeps the academy in the same pointer, the search overwrites it.
+		if sim.sector_id: u.academy_target=null
 		var next:=best if best else chase
 		if next!=preferred:
 			if next: set_pursuit(u,next)
@@ -234,6 +239,11 @@ func refresh_capture(u:Sim.Unit):
 	if maxi(delta.x,delta.y)>=2 and order_rng.randi()%30==0:
 		u.goal_cell=cell
 		sim.movement.head_for(u,sim.movement.anchor_point(u,v),u.attack_delay)
+
+# 0xB0BE: a ship starts no new step while its gun target is the one it follows.
+# Armed ships already stop on the lock, so only repair ships need the check.
+func holds(u:Sim.Unit) -> bool:
+	return u.kind in Sim.REPAIRS and not u.moving and targets.has(u) and pursuit.get(u)==targets[u]
 
 func follow(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
@@ -281,7 +291,9 @@ func guide_pursuit(u:Sim.Unit):
 			chase(u,v,Vector2i((v.hull_anchor()/Sim.CELL).floor()))
 		return
 	if not auto_guided(u): return
-	if in_range(u,v) and u.kind!=21:
+	# 0xAFAE stops on a gun lock, not on range: a ship flies on until its
+	# search succeeds. Bomb Droid and type 2 close in regardless (0xAFBC).
+	if targets.has(u) and u.kind not in [2,21]:
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.keep_reserved_step()
 		u.goal_cell=Sim.NO_CELL
@@ -409,27 +421,35 @@ static func interceptable(model:int) -> bool:
 		or model in [24,25,27,28,30,31,34,35,36,37] \
 		or (model>=43 and model<=58) or (model>=114 and model<=117)
 
-# CD 0xE6E8. Each tick affects only the first eligible object.
+# CD 0xE6E8. Each tick affects only the first eligible object in launch
+# order. A round that has just been destroyed or a fighter on its way back
+# still draws fire, and each hit costs a full charge.
 func intercept(u:Sim.Unit):
 	if u.readiness<Sim.State.READY: return
+	var first:Shot
 	for pool in [shots,hangar.fighters,repairs]:
 		for s:Shot in pool:
-			if not s.source or not s.source.alive or (u.owner==0)==(s.launch_owner==0) or s.durability<=0: continue
+			if first and first.serial<s.serial: continue
+			if not s.source or not s.source.alive or (u.owner==0)==(s.launch_owner==0): continue
 			if s is Fighter:
-				if s.source.kind==Sim.OMNI or s.ammo==0: continue
+				if s.source.kind==Sim.OMNI: continue
 			elif not interceptable(s.model): continue
-			var d:=(s.pos-u.pos).abs()
-			if maxf(d.x,d.y)>=u.stats[10]: continue
-			fx.laser(u.pos,s)
-			if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND)
-			s.durability-=2+int(u.level>=4)+int(u.level>=7)
-			if s.durability<=0:
-				if s is Fighter: s.ammo=0
-				u.spend_charge()
-				if u.gain_credit():
-					u.start_wave(Sim.Wave.LEVEL,sim.time)
-					sim.sound.emit(Sim.LEVEL_SOUND)
-			return
+			# 0xE722 measures between the lower-left corners of both sprites.
+			var corner:=11.5 if s is Fighter else 12.0
+			var d:=(s.pos-u.pos+Vector2(corner,-corner)).abs()
+			if maxf(d.x,d.y)<u.stats[10]: first=s
+	if not first: return
+	fx.laser(u.pos,first)
+	if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND)
+	first.durability-=2+int(u.level>=4)+int(u.level>=7)
+	if first.durability>0: return
+	# 0xE935: the round explodes on this tick's impact pass.
+	if first is Fighter: first.ammo=0
+	else: first.arrived=true
+	u.spend_charge()
+	if u.gain_credit():
+		u.start_wave(Sim.Wave.LEVEL,sim.time)
+		sim.sound.emit(Sim.LEVEL_SOUND)
 
 # CD 0xDD48: no hull alignment required. Both projectiles leave the
 # flagship with model 37 and the same +/- quarter-turn as a Missile Base.
@@ -457,7 +477,7 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 		if u.stats[11] in [24,27,30,34,37]: s.endpoint=v.pos
 		s.speed=3 if u.kind==0 else u.stats[6]
 		s.model=u.stats[11]
-		s.primary=sector(v.pos-u.pos)
+		s.primary=u.facing if u.kind in UNALIGNED else sector(v.pos-u.pos)
 		var offset:=4
 		# CD 0x1020E: ROC4 gains missiles at levels IV, VI and VII.
 		if u.kind==37:
@@ -477,6 +497,8 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 
 # 0x15982 and 0x15C27: resolve the whole impact area on arrival.
 # A straight shot can miss its intended target and hit another hull.
+# A docking craft goes through the impact pass without a harmful model.
+const DOCKING:=-2
 func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	var victims:=sim.units.duplicate()
 	if model in IMPACT: fx.flashes.append(Effects.Flash.new(IMPACT[model],origin))
@@ -485,10 +507,13 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	if model==15: center+=Vector2(12,-12)
 	elif model==114: center+=Vector2(23,-23)
 	for v:Sim.Unit in victims:
-		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
+		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0): continue
 		var distance:=(center-v.pos).abs()
 		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
-		apply_area_hit(v,source,origin,model)
+		# 0x15CC5 credits the shooter for any hull in reach, its own included.
+		# Only then does the model decide whether the impact does anything.
+		if model==DOCKING or (v==source and v.kind!=55): sim.credit(source)
+		else: apply_area_hit(v,source,origin,model)
 
 func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
 	var previous:=v.owner
@@ -556,6 +581,10 @@ func auto_repair(u:Sim.Unit):
 	var system:int=Sim.REPAIRS[u.kind]
 	var ally:Sim.Unit=targets.get(u)
 	if not ally or not in_range(u,ally) or ally.hp[system]>=ally.maximum[system]:
+		# 0x1C2D4: a charging computer skips the search and keeps the old lock.
+		if u.owner!=0 and u.readiness!=Sim.State.READY:
+			if not ally: idle_turn(u)
+			return
 		targets.erase(u)
 		if u.readiness==Sim.State.READY:
 			for v in sim.units:
@@ -565,7 +594,10 @@ func auto_repair(u:Sim.Unit):
 		if not targets.has(u): idle_turn(u)
 		return
 	# 0x1C28C: a computer ship follows its patient until the next order.
-	if u.owner!=0 and u.step_size>0 and pursuit.get(u)!=ally: set_pursuit(u,ally,u.goal_cell)
+	if u.owner!=0 and u.step_size>0:
+		# Ships outside the attack groups get no other order to start moving.
+		u.computer_pilot=true
+		if pursuit.get(u)!=ally: set_pursuit(u,ally,u.goal_cell)
 	# 0xFC5B..0xFD10 aims from the lower-left hull anchor, waits for
 	# alignment and sets speed 3 independently of the SHIPSTAT speed.
 	var goal:=sector(ally.pos-u.pos+Vector2(12,-12))
@@ -606,11 +638,11 @@ func launch_station_charge(station:Sim.Unit,point:Vector2):
 
 func fly_repairs():
 	for s:Shot in repairs.duplicate():
-		if s.durability<=0 or (s.target and s.target not in sim.units):
+		if s.target and s.target not in sim.units:
 			repairs.erase(s)
 			continue
 		s.ticks+=1
-		s.arrived=guide(s)
+		s.arrived=guide(s) or s.arrived
 
 # CD 0x14551 dispatches by class, even when loot is suppressed.
 func loss_feedback(v:Sim.Unit):
@@ -663,6 +695,9 @@ func update():
 				continue
 			auto_repair(u)
 			continue
+		if u.kind in sim.research:
+			sim.training.work(u)
+			continue
 		if u.kind==LASER:
 			idle_turn(u)
 			intercept(u)
@@ -700,7 +735,8 @@ func update_weapon(u:Sim.Unit,alien_gun:bool):
 	var delayed_aim:=u.kind==BASE or (u.kind==EXPLORER and not explicit_target)
 	var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and not explicit_target and u.kind in [14,15])
 	var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
-	var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
+	# 0xCED1: a Mass Driver searches on every tick.
+	var scan:=alien_gun or u.kind==DRIVER or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 	var v:Sim.Unit=acquire(u) if scan else null
 	follow(u)
 	# 0xFB64 and 0x10FAE set the heading after movement. On the first
@@ -734,8 +770,9 @@ func aim_and_fire(u:Sim.Unit,v:Sim.Unit,first_aim:bool,alien_gun:bool):
 			turn_head(u,goal)
 			if u.head_dir!=goal: return
 	else:
+		if u.kind in UNALIGNED: launch(u,v)
 		if u.course.is_empty() and not first_aim: u.turn_to(goal)
-		if u.facing!=goal: return
+		if u.facing!=goal or u.kind in UNALIGNED: return
 	if alien_gun or u.kind in FIXED: fire_driver(u,v)
 	else: launch(u,v)
 
@@ -784,7 +821,6 @@ func fly():
 	for s in shots:
 		s.ticks+=1
 		if not s.fixed and s.target and s.target not in sim.units: continue
-		if s.durability<=0: continue
 		if s.fixed:
 			if s.remaining>0:
 				s.remaining-=1
@@ -798,7 +834,7 @@ func fly():
 				s.arrived=true
 				active.append(s)
 			continue
-		s.arrived=guide(s)
+		s.arrived=guide(s) or s.arrived
 		# 0x1E061: ROC4 and Missile Base leave a directional puff.
 		if not s.arrived and s.model in [19,37] and s.ticks>1 and s.ticks%3==1:
 			fx.flashes.append(Effects.Flash.new(43+s.primary,s.pos))
@@ -808,11 +844,17 @@ func fly():
 # 0x15982 lands only what the flight pass has finished. Hulls lost on the
 # previous tick are gone by now, those lost here stay until the next one.
 func land():
-	for pool:Array[Shot] in [repairs,shots]:
-		for s:Shot in pool.duplicate():
-			if not s.arrived: continue
-			resolve_area(s.pos,s.extra_radius,s.source,s.model)
-			pool.erase(s)
+	var landing:=(shots+repairs).filter(func(s): return s.arrived)
+	for f in hangar.landed:
+		f.model=DOCKING
+		f.pos+=Vector2(-11.5,11.5) # The pass measures from the sprite corner.
+		landing.append(f)
+	hangar.landed.clear()
+	landing.sort_custom(Shot.earlier)
+	for s:Shot in landing:
+		resolve_area(s.pos,s.extra_radius,s.source,s.model)
+		shots.erase(s)
+		repairs.erase(s)
 
 func draw_effects(canvas:CanvasItem,texture:Texture2D,origin:Vector2,scale_factor:float):
 	fx.draw(canvas,texture,origin,scale_factor,[shots,hangar.visible_fighters,repairs])

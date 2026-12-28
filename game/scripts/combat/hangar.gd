@@ -19,6 +19,8 @@ func _init(owner:Combat):
 	battle_ref=weakref(owner)
 
 var fighters:Array[Shots.Fighter]=[]
+# Craft that docked this tick, kept for the impact pass.
+var landed:Array[Shots.Fighter]=[]
 # Craft at their drawn position, including the one that lands this tick.
 var visible_fighters:Array[Shots.Fighter]=[]
 
@@ -95,6 +97,7 @@ func fly():
 		var distance:=maxf(delta.x,delta.y)
 		# 0x1E199: track the moving pad and brake inside 30 pixels.
 		if returning and distance>0 and distance<6:
+			landed.append(f)
 			f.pad.away=false
 			f.pad.ticks=0
 			f.pad.frame=0
