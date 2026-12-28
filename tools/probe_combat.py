@@ -3331,3 +3331,41 @@ def retarget_after_hit():
 
 retarget_after_hit()
 print("CD Explorer: impact 17, removal 18, new lock 20, next launch 61 OK")
+
+# CAMP-03. Initialise the host without a guest, then feed the actual
+# CAMP records to the CD reader. Capture constructor arguments before
+# allocation so that the comparison does not depend on rendering.
+cpu=fresh_cpu()
+def solo_loader(machine,addr,size,_):
+    if addr==0x3c121:  # skip copying the default player name
+        sp=machine.reg_read(x.UC_X86_REG_ESP)
+        machine.reg_write(x.UC_X86_REG_EIP,get(sp))
+        machine.reg_write(x.UC_X86_REG_ESP,sp+4)
+    else:
+        created.append((machine.reg_read(x.UC_X86_REG_EDX),
+                        machine.reg_read(x.UC_X86_REG_EBX),
+                        machine.reg_read(x.UC_X86_REG_ECX),get(stack-8)))
+        machine.reg_write(x.UC_X86_REG_ESP,stack)
+        machine.reg_write(x.UC_X86_REG_EIP,0x28a3d)
+
+for addr in (0x3c121,0x28d0d):
+    cpu.hook_add(UC_HOOK_CODE,solo_loader,begin=addr,end=addr)
+run(0x269c8,0x26a0b,ecx=0xd00c0)
+put(0xce8b8,0)
+put(0x58846,-1)
+run(0x2b3fa,0x2b44e)
+assert [cpu.mem_read(0xd0d46+29*i,1)[0] for i in range(4)]==[2,0,1,1]
+data=ROOT/'game/assets/data'
+charts=json.loads((data/'galaxy.json').read_text())
+assert len(charts)==31
+for number in charts:
+    source=json.loads((ROOT/f'original/fields/CAMP{number}.json').read_text())
+    records=[o for o in source['initial'] if o]
+    numbers=iter([n for o in records for n in o]+[-100000])
+    created=[]
+    run(0x28a3d,0x28f24,limit=100000,esi=0xd4554)
+    imported=json.loads((data/f'camp{number}.json').read_text())['objects']
+    assert created==[(o['owner'],o['type'],o['x'],o['y']) for o in imported],number
+    assert sum(owner==0 and kind==6 for owner,kind,_,_ in created)==1
+    assert not any(o[0]==1 and o[38]<-1 for o in records)
+print(f"CD solo loader: {len(charts)} campaign rosters, owners and positions OK")

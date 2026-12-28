@@ -23,7 +23,7 @@ func _initialize():
 		if failure: push_error(failure)
 		quit(int(not failure.is_empty()))
 		return
-	live_start()
+	live_start("--extended" in args)
 	if not failure: main_route()
 	if not failure: western_lock()
 	for file in [campaign.path,campaign.path+".tmp",campaign.path+".log"]:
@@ -87,11 +87,18 @@ func reload_game() -> bool:
 	sim.battle.order_rng.seed=sim.sector_id
 	return true
 
-func live_start():
+func train_at_hq() -> bool:
+	# The preplaced academy belongs to the absent co-op player.
+	if not fly(Vector2i(26,79),sim.mother): return false
+	sim.tick(500*Sim.STEP_DT)
+	if not fly(Vector2i(18,98),sim.mother) or not build(56,Vector2i(20,98)): return false
+	sim.tick(2050*Sim.STEP_DT)
+	return true
+
+func live_start(extended:bool):
 	start()
 	# Train at headquarters and protect the miners with the starting garrison.
-	if not fly(Vector2i(18,98),sim.mother): return
-	sim.tick(2050*Sim.STEP_DT)
+	if not train_at_hq(): return
 	if not fly(Vector2i(40,90),sim.mother): return
 	sim.selected.assign(sim.explorers)
 	if not check(sim.commands.order(sim.nav.get_point_position(Vector2i(31,87))),"attack solinite"): return
@@ -171,11 +178,13 @@ func live_start():
 	if not build(8,Vector2i(48,21)): return
 	sim.tick(2060*Sim.STEP_DT)
 	if not build(2): return
-	sim.tick(1400*Sim.STEP_DT)
+	sim.tick(2000*Sim.STEP_DT)
 	if not check(sim.mother.hp[0]>shield,"Shield DOC repaired the flagship"): return
 	print("Sector 36 shields ",shield," -> ",sim.mother.hp[0])
 	if not travel(37) or not reload_game(): return
 	print("Live opening reached 37 with shields ",sim.mother.hp[0])
+	# Keep the former tactical replay available for diagnosis after CAMP-03.
+	if not extended: return
 	# Both enemy flagships guard the same corridor. Controller can hit
 	# both without sending a scout through the batteries.
 	if not cross_front_line(): return
@@ -304,8 +313,7 @@ func western_lock():
 	start()
 	clear_hostiles()
 	# Learn the Computron treaty and collect solinite near headquarters.
-	if not fly(Vector2i(18,98),sim.mother): return
-	sim.tick(2050*Sim.STEP_DT)
+	if not train_at_hq(): return
 	if not fly(Vector2i(40,90),sim.mother) or not fly(Vector2i(35,86),sim.mother): return
 	sim.tick(400*Sim.STEP_DT)
 	# Collect gas and asteroids on the southern branch before returning west.

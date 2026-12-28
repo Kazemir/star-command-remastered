@@ -50,10 +50,10 @@ def prepare_galaxy(cd, output, copy, allowed, offsets):
         field = json.loads((cd / f'fields/CAMP{number}.json').read_text())
         rows = field['terrain']
         copy(f"tiles/MAP{field['banks'][2]}.png")
-        # Slot 1 is the co-op lieutenant. Give the solo player the allied
-        # contingent, excluding the second flagship.
-        objects = [dict(owner=0 if o[0] == 1 else o[0], type=o[1], x=o[2], y=o[3], raw=o)
-                   for o in field['initial'] if o and o[:2] != [1, 6]]
+        # CD 0x28BB3 skips every record of an inactive player, including
+        # the co-op flagship, before calling the unit constructor.
+        objects = [dict(owner=o[0], type=o[1], x=o[2], y=o[3], raw=o)
+                   for o in field['initial'] if o and o[0] != 1]
         level = dict(banks=field['banks'], terrain=rows, objects=objects, initial=initial,
                      blocked=[[x,y] for y,row in enumerate(rows) for x,v in enumerate(row) if v not in allowed],
                      resources=[[x,y,v] for y,row in enumerate(field['layer']) for x,v in enumerate(row)

@@ -785,14 +785,13 @@ func test_nomad_wave():
 			if u.moving:
 				for other in sim.units:
 					if other!=u and other.kind<44 and u.reserved.intersects(other.reserved): overlap=true
-		if tick==696:
-			check(sim.cell_at(wave[1].committed_pos)==Vector2i(137,96),"seed 31 Rifleman begins clearing the exit at 696")
-		if tick==720:
-			check(sim.cell_at(wave[1].committed_pos)==Vector2i(136,96),"seed 31 central exit free from tick 720")
+		if tick in [717,718,741,742]:
+			var column:=138 if tick<718 else (137 if tick<742 else 136)
+			check(sim.cell_at(wave[1].committed_pos)==Vector2i(column,96),"solo Rifleman exit at %d"%tick)
 		if tick==3287:
-			check(first_pulses==[765,965,1285,1365,1605],"seed 31 first academy pulses")
-			check(promotions==[1765,2285,2405,2565,3205] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(108,86),Vector2i(127,88),Vector2i(129,100)],"seed 31 positions before the raid")
+			check(first_pulses==[765,965,1325,1565,1605],"seed 31 first academy pulses")
+			check(promotions==[1645,2365,3245,2285,3205] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(128,102),Vector2i(121,84),Vector2i(125,100)],"seed 31 positions before the raid")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.campaign_tag==1 and u.rally==rally),"all five share the rally order")
 		if tick==3288:
@@ -1072,6 +1071,19 @@ func _init():
 	var programs:=0
 	for id in charts:
 		var field:=Sim.new(int(id))
+		# CD solo loader omits the second player's entire contingent.
+		var ships:=0
+		var stations:=0
+		var objectives:=0
+		for u in field.units:
+			if u.owner==0:
+				if u.kind<50: ships+=1
+				else: stations+=1
+			if u.objective: objectives+=1
+		check(not field.units.any(func(u): return u.owner==1) and field.units.filter(func(u): return u.owner==0 and u.kind==6).size()==1,"solo flagship "+id)
+		var rosters:={31:[4,3,2],32:[22,4,2],42:[1,5,1]}
+		if int(id) in rosters:
+			check([ships,stations,objectives]==rosters[int(id)] and not field.goal_reached(),"solo ships, stations and hostile objectives "+id)
 		programs+=field.enemy_ai.sides.size()
 		test_sector_art(field)
 		field.tick(1.0)
