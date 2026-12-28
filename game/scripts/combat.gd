@@ -194,6 +194,9 @@ func armed_switcher(u:Sim.Unit) -> bool:
 func can_pursue(u:Sim.Unit) -> bool:
 	return u.kind in PURSUERS or armed_switcher(u)
 
+func can_auto_pursue(u:Sim.Unit) -> bool:
+	return u.owner!=0 and can_pursue(u) and u.step_size>0
+
 func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
 	if u.kind in Sim.REPAIRS and sim.sector_id and u.owner>1:
@@ -287,11 +290,17 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 	var current:Sim.Unit=targets.get(u)
 	if hostile(u,current) and in_range(u,current):
 		# 0x1C28C restores pursuit of a valid gun target even during reload.
-		if u.owner!=0 and can_pursue(u) and u.step_size>0 and preferred!=current:
+		if can_auto_pursue(u) and preferred!=current:
 			set_pursuit(u,current)
 		return current
 	targets.erase(u)
 	if u.owner!=0 and u.readiness<Sim.State.READY: return null
+	return scan_contacts(u,preferred)
+
+# One pass in registration order. A contact outside weapon range may
+# become a movement target, but only an in-range target reaches the gun.
+func scan_contacts(u:Sim.Unit,preferred:Sim.Unit) -> Sim.Unit:
+	var may_chase:=can_auto_pursue(u)
 	var best:Sim.Unit
 	var chase:Sim.Unit
 	var distance:=INF
@@ -307,14 +316,14 @@ func acquire(u:Sim.Unit) -> Sim.Unit:
 		if d<u.stats[10]+radius(v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
-		elif u.owner!=0 and can_pursue(u) and u.step_size>0:
+		elif may_chase:
 			# 0x1D2D9 skips pursuit, but the shorter scan at 0x1D572 still fires.
 			if sim.sector_id and v.kind==10 and u.kind%11 in [9,10]: continue
 			if d<u.stats[10]+radius(v)+400 and d<distance:
 				distance=d
 				chase=v
 	if best: targets[u]=best
-	if u.owner!=0 and can_pursue(u) and u.step_size>0:
+	if may_chase:
 		var next:=best if best else chase
 		if next!=preferred:
 			if next: set_pursuit(u,next)
@@ -709,31 +718,35 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0) or (v==source and v.kind!=55): continue
 		var distance:=(center-v.pos).abs()
 		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
-		var previous:=v.owner
-		var locked:=targets.has(v)
-		if not source:
-			# CD 0x15EF5 falls back to the projectile model without a shooter.
-			var stats:=PackedInt32Array(missile_stats[model])
-			sim.resolve_effect(v,Sim.State.roll_pairs(stats,0,sim.rng),-1,origin)
-		elif source.kind==55:
-			sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
-		else:
-			sim.contact(source,v,PackedInt32Array(),origin)
-			if model in [1,7,11,17,116]: continue
-		if v.alive:
-			if v.owner!=previous:
-				# CD 0x16134 runs before 0x16289. The original AI owner
-				# cancels a locked approach but keeps the new captor link.
-				if previous>1 and can_pursue(v) and v.step_size>0:
-					# CD 0x16172 leaves one search pending across the transfer.
-					rescan[v]=true
-					v.repath_delay=10
-					if locked:
-						v.stop_after_step()
-						goal_cells[v]=sim.cell_at(v.committed_pos)
-			elif source or v.kind==6: respond(v)
-			sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
-		contacts+=1
+		apply_area_hit(v,source,origin,model)
+
+func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
+	var previous:=v.owner
+	var locked:=targets.has(v)
+	if not source:
+		# CD 0x15EF5 falls back to the projectile model without a shooter.
+		var stats:=PackedInt32Array(missile_stats[model])
+		sim.resolve_effect(v,Sim.State.roll_pairs(stats,0,sim.rng),-1,origin)
+	elif source.kind==55:
+		sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
+	else:
+		sim.contact(source,v,PackedInt32Array(),origin)
+		if model in [1,7,11,17,116]: return
+	if v.alive:
+		if v.owner!=previous: respond_after_capture(v,previous,locked)
+		elif source or v.kind==6: respond(v)
+		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
+	contacts+=1
+
+# CD 0x16134 runs before 0x16289. The original AI owner cancels a
+# locked approach but keeps the new captor link and one pending scan.
+func respond_after_capture(v:Sim.Unit,previous:int,locked:bool):
+	if previous<=1 or not can_pursue(v) or v.step_size<=0: return
+	rescan[v]=true
+	v.repath_delay=10
+	if locked:
+		v.stop_after_step()
+		goal_cells[v]=sim.cell_at(v.committed_pos)
 
 func droid_blast(point:Vector2):
 	# 0x14458: effect 115 has no living source and uses MISSSTAT.
@@ -899,60 +912,68 @@ func update():
 		if not alien_gun and u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
 			idle_turn(u)
 			continue
-		if cooling.has(u):
-			heat[u]-=1
-			if heat[u]<=0: cooling.erase(u)
-		if u.owner!=0 and can_pursue(u) and u.step_size>0:
-			u.computer_pilot=true
-			if u.repath_delay>0: u.repath_delay-=1
-		var forced:=rescan.erase(u)
-		var preferred:Sim.Unit=pursuit.get(u)
-		var explicit_target:=u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred)
-		# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
-		# Explorer 0xFB24 also returns after a fresh scan (0xF903).
-		# Campaign Spreadfire and Rifleman also return via 0xF903 on a miss.
-		var delayed_aim:=u.kind==BASE or (u.kind==EXPLORER and not explicit_target)
-		var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and not explicit_target and u.kind in [14,15])
-		var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
-		var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
-		var v:Sim.Unit=acquire(u) if scan else null
-		follow(u)
-		# 0xFB64 and 0x10FAE set the heading after movement. On the first
-		# aiming tick only an already aligned weapon can fire.
-		var first_aim:=u.pending_aim
-		u.pending_aim=acquiring and v!=null and delayed_aim
-		if acquiring and v: continue
-		if not u.pads.is_empty():
-			sortie(u,v)
-			continue
-		if not v:
-			idle_turn(u)
-			continue
-		u.idle_goal=-1
-		if u.kind in [DRIVER,66]:
-			if u.kind==66: turn_head(u,sector(v.pos-u.pos))
-			fire_driver(u,v)
-			continue
-		var goal:=sector(v.pos-u.pos)
-		# Explorer 0xFB24 aims from its lower-left anchor to the target's
-		# category-specific offset (0x1220C/0x12254).
-		if u.kind==EXPLORER:
-			goal=sector(v.aim_anchor()-u.hull_anchor())
-		if u.has_head:
-			if u.kind in [14,15]:
-				turn_head(u,u.head_goal)
-			else:
-				turn_head(u,goal)
-				if u.head_dir!=goal: continue
-		else:
-			if u.course.is_empty() and not first_aim: u.turn_to(goal)
-			if posmod(roundi(u.heading*8/PI),16)!=goal: continue
-		if alien_gun or u.kind in FIXED: fire_driver(u,v)
-		else: launch(u,v)
+		update_weapon(u,alien_gun)
 	fly_fighters()
 	fly()
 	# Both effects must meet the craft or projectile at its rendered position.
 	for beam in beams: scatter_sparks(beam.endpoint())
+
+# Keep search and fire adjacent for each unit. A scan can update
+# pursuit even on a tick where this weapon cannot fire.
+func update_weapon(u:Sim.Unit,alien_gun:bool):
+	if cooling.has(u):
+		heat[u]-=1
+		if heat[u]<=0: cooling.erase(u)
+	if can_auto_pursue(u):
+		u.computer_pilot=true
+		if u.repath_delay>0: u.repath_delay-=1
+	var forced:=rescan.erase(u)
+	var preferred:Sim.Unit=pursuit.get(u)
+	var explicit_target:=u.owner==0 and hostile(u,preferred) and preferred_in_range(u,preferred)
+	# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
+	# Explorer 0xFB24 also returns after a fresh scan (0xF903).
+	# Campaign Spreadfire and Rifleman also return via 0xF903 on a miss.
+	var delayed_aim:=u.kind==BASE or (u.kind==EXPLORER and not explicit_target)
+	var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and not explicit_target and u.kind in [14,15])
+	var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
+	var scan:=alien_gun or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
+	var v:Sim.Unit=acquire(u) if scan else null
+	follow(u)
+	# 0xFB64 and 0x10FAE set the heading after movement. On the first
+	# aiming tick only an already aligned weapon can fire.
+	var first_aim:=u.pending_aim
+	u.pending_aim=acquiring and v!=null and delayed_aim
+	if acquiring and v: return
+	if not u.pads.is_empty():
+		sortie(u,v)
+		return
+	if not v:
+		idle_turn(u)
+		return
+	aim_and_fire(u,v,first_aim,alien_gun)
+
+func aim_and_fire(u:Sim.Unit,v:Sim.Unit,first_aim:bool,alien_gun:bool):
+	u.idle_goal=-1
+	if u.kind in [DRIVER,66]:
+		if u.kind==66: turn_head(u,sector(v.pos-u.pos))
+		fire_driver(u,v)
+		return
+	var goal:=sector(v.pos-u.pos)
+	# Explorer 0xFB24 aims from its lower-left anchor to the target's
+	# category-specific offset (0x1220C/0x12254).
+	if u.kind==EXPLORER:
+		goal=sector(v.aim_anchor()-u.hull_anchor())
+	if u.has_head:
+		if u.kind in [14,15]:
+			turn_head(u,u.head_goal)
+		else:
+			turn_head(u,goal)
+			if u.head_dir!=goal: return
+	else:
+		if u.course.is_empty() and not first_aim: u.turn_to(goal)
+		if posmod(roundi(u.heading*8/PI),16)!=goal: return
+	if alien_gun or u.kind in FIXED: fire_driver(u,v)
+	else: launch(u,v)
 
 # CD 0x1EC45 and 0x1EBA4. The diagonal steps deliberately aren't normalized.
 static func sector(delta:Vector2) -> int:
