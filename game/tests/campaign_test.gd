@@ -1012,6 +1012,9 @@ func test_return_during_combat():
 	for tick in 160:
 		sim.mining.mine()
 		if not sim.shuttles.is_empty() and sim.shuttles[0].cargo: break
+	# Move the loaded shuttle across a cell boundary before leaving.
+	var craft:=sim.shuttles[0]
+	craft.pos=Vector2(22*24+14,31*24-9)-craft.cargo_offset
 	var stock:=sim.stock.duplicate()
 	gun.readiness=10
 	sim.battle.fire_driver(gun,sim.mother)
@@ -1019,19 +1022,49 @@ func test_return_during_combat():
 	sim.jump_to=32
 	hq=game.jump(sim)
 	check(hq.stock==stock and hq.shuttles.is_empty(),"no early credit or shuttle transfer")
+	check(game.checkpoint.fields[31].resources==[[22,31,103]],"CD cargo marker at shuttle, not mine")
 	var disk:=Campaign.new(0,path)
 	disk.read()
 	hq=disk.restore()
 	hq.jump_to=31
 	var back:=disk.jump(hq)
-	check(back.enemy_ai.sides==enemy_state and back.units.back().pos==gun.pos and back.units.back().readiness==gun.readiness,"disk round trip keeps AI program, position and weapon readiness")
+	var raider:Sim.Unit=back.units.back()
+	check(back.enemy_ai.sides==enemy_state and raider.pos==gun.pos,"disk round trip keeps AI program and position")
+	check(raider.readiness==0 and gun.readiness==6 and raider.stats[8]==gun.stats[8] and back.mother.readiness==0,"CD resets charge and keeps cooldown stat")
 	check(back.battle.shots.is_empty() and back.shuttles.is_empty() and back.stock==stock,"return clears transient projectiles and shuttles")
-	check(back.resources.size()==1 and back.resources.has(point) and back.resources[point].quantity==3,"cargo returned once to original deposit")
-	back.mother.pos=sim.mother.pos
-	back.mother.readiness=10
+	var sample:Vector2=back.resources.keys()[0]
+	var item:=back.resources[sample]
+	check(back.resources.size()==1 and Rect2(22*24+5,31*24+7,12,12).has_point(sample) and item.code==103 and item.quantity in [1,2,3],"cargo rolls a crystal size in the saved cell")
+	var replay:=disk.restore()
+	check(replay.resources.has(sample) and replay.resources[sample].quantity==item.quantity,"same checkpoint gives same pickup")
+	back.mother.pos=Vector2(25*24+23,32*24)
+	for tick in 14: back.mining.mine()
+	check(back.shuttles.is_empty() and back.mother.bay_frame==8,"return bay before launch")
+	back.mining.mine()
+	check(back.shuttles.size()==1 and back.shuttles[0].sample==sample,"return shuttle launches on tick 15")
 	for tick in 320: back.mining.mine()
-	stock[103]+=3
+	stock[103]+=item.quantity
 	check(back.stock==stock and Campaign.field_state(back).resources.is_empty(),"recovered cargo credited exactly once")
+
+	# Isolate the restored Spreadfire and the same stationary enemy as on CD.
+	raider.pos=back.nav.get_point_position(Vector2i(35,50))
+	var foe:=back.spawn(53,0,back.nav.get_point_position(Vector2i(35,45)),"")
+	foe.readiness=-100
+	back.units.assign([raider,foe])
+	back.battle=preload("res://scripts/combat.gd").new(back)
+	for tick in range(1,12):
+		back.step_units()
+		back.rng.seed=24 if tick==10 else 1
+		back.battle.update()
+		check(back.battle.targets.get(raider)==(foe if tick>=10 else null) and back.battle.shots.size()==int(tick==11),"return Spreadfire scan 10, fire 11, tick %d"%tick)
+	disk.checkpoint.fields[31].resources=[[point,103,3,0]]
+	var legacy:=disk.restore()
+	check(legacy.resources.size()==1 and legacy.resources[point].quantity==3,"legacy four-field pickup")
+	legacy.resources.clear()
+	legacy.mining.add_deposit(Vector2(24,24),102,1,0)
+	legacy.mining.add_deposit(Vector2(25,25),106,2,0)
+	legacy.mining.add_deposit(Vector2(120,120),106,3,0)
+	check(legacy.mining.sector_markers()==[[0,1,101],[4,5,106]],"one marker per cell and distinct solinite sizes")
 	disk.erase()
 
 func _init():
@@ -1208,7 +1241,7 @@ func test_upgrades():
 	check(target.hp[0]<target.maximum[0] and u.xp==0,"flagship missiles damage target without earning XP")
 	game.checkpoint.player=Campaign.player_state(sim)
 	var again:=game.restore()
-	check(again.mother.armed_flagship and again.mother.stats==u.stats and again.mother.readiness==u.readiness,"upgrades survive restore without stacking")
+	check(again.mother.armed_flagship and again.mother.stats==u.stats and again.mother.readiness==0,"upgrades survive restore without stacking")
 	for pair in [[21,33],[38,36]]:
 		game.checkpoint.sector=pair[0]
 		var gate:=game.restore()

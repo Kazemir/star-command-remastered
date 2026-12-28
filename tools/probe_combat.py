@@ -3369,3 +3369,101 @@ for number in charts:
     assert sum(owner==0 and kind==6 for owner,kind,_,_ in created)==1
     assert not any(o[0]==1 and o[38]<-1 for o in records)
 print(f"CD solo loader: {len(charts)} campaign rosters, owners and positions OK")
+
+# SAVE-01. Use the actual sector writer and reader, replacing DOS text
+# output with an integer stream. Allocate one hull in a fixed slot.
+def resume_hull(kind,owner):
+    global cpu,numbers,draw
+    cpu=fresh_cpu()
+    draw=1
+    stream=[]
+    def save_int(machine,addr,size,_):
+        stream.append(struct.unpack('<i',struct.pack('<I',machine.reg_read(x.UC_X86_REG_EDX)))[0])
+        skip_creation_service(machine,addr,size,_)
+    cpu.hook_add(UC_HOOK_CODE,save_int,begin=0x43404,end=0x43404)
+    for addr in (0x3bd20,0x3be38,0x6bc3,0xc4a4):
+        cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=addr,end=addr)
+    row=rows[kind*7]
+    put(ship+0xc,owner,0,kind)
+    put(ship+0x2c,35,50)
+    for i in range(4): put(ship+0x4c+12*i,row[i],row[i])
+    put(ship+0x17c,row[6],row[4],row[5])
+    put(ship+0x190,row[7],row[8],row[10])
+    put(ship+0xbc,row[9])
+    put(ship+0x1e4,row[11])
+    put(ship+0x1a4,*row[12:28])
+    for ready in (-49,6,9):
+        put(ship+0x7c,ready)
+        stream.clear()
+        run(0x29f7e,0x2a1d1,ecx=ship,esi=0xd4554)
+        if ready==-49: first=stream.copy()
+        assert stream==first and len(stream)==43
+    numbers=iter(stream)
+    put(0x13d98,target,nav_view,0x240000)
+    put(0x13d94+0x7f56+52*owner,0)
+    put(0x13d94+0x1c,0xd00c0)
+    put(0x58896,1)
+    put(0x58846,25,32)
+    cpu.mem_write(0xd0d46+owner*29,bytes([2 if not owner else 1]))
+    put(target+0x7c,9)
+    run(0x28a3d,0x28f24,esi=0xd4554,limit=50000)
+    if kind==6:
+        run(0x3701c,0x37052)
+        assert (get(target+0x2c),get(target+0x30))==(25,32)
+    assert (get(target+0x7c),get(target+0x194))==(0,row[8])
+    assert (get(target+0xac),get(target+0xb4))==(0,15 if kind==6 else 0)
+    return bytes(cpu.mem_read(target,0x222))
+
+spread=resume_hull(14,2)
+resume_hull(6,0)
+# The cargo effect follows the shuttle, retaining its original offset.
+put(0x79e64,impact,impact)
+put(impact+8,105,1)
+put(impact+0x10,135+20*24,25+30*24)
+put(world+0x10,0x240000)
+put(0x240004,ship)
+put(second+0x28,135+20*24-3,25+30*24+2)
+run(0x15a27,0x15a4f,edi=world,ebp=second,esi=impact)
+put(ship+0x28,135+22*24,25+31*24+4)
+run(0x1f548,0x1f587,eax=0x79e64,edx=1)
+assert (get(impact+0x10),get(impact+0x14))==(135+22*24+3,25+31*24+2)
+run(0x29d61,0x29e52,ebx=impact,edi=grid)
+marker=get(grid+4*(22*120+31))
+assert marker==3 and get(grid+4*(20*120+30))==0
+for variant in range(3):
+    put(stack+0xd0,marker)
+    put(stack+0x110,22,31)
+    draw=iter([6,6,variant])
+    run(0x286a5,0x28789)
+    assert cpu.reg_read(x.UC_X86_REG_EBX)==135+22*24
+    assert cpu.reg_read(x.UC_X86_REG_ECX)==25+32*24
+    assert cpu.reg_read(x.UC_X86_REG_EDX)==103+variant
+    put(impact+8,103+variant)
+    put(world,target)
+    put(world+0x800a,0)
+    run(0x15c10,0x15a84,edi=world,ebp=world,eax=impact)
+    assert get(world+0x800a)==variant+1
+put(world+0xc,0x79e64)
+put(impact,0)
+put(impact+0x10,135+22*24,25+32*24)
+assert (get(target+0x24),get(target+0x28))==(135+25*24,25+32*24+23)
+draw=1
+for tick in range(1,16):
+    run(0x89bf,0x8a05,esi=target)
+    end=0xceed if tick<=10 else (0xdd48 if tick<15 else 0xdd3a)
+    run(0xdbf0,end,esi=target,edi=world)
+    if get(target+0x7c)<10: run(0x158fd,0x15964,ebp=target)
+assert get(stack-32)==135+22*24 and get(stack-28)==25+32*24
+print("CD return: moving cargo, cell 22/31, three crystal sizes and launch on tick 15 OK")
+
+u,gun,foe,shots,_=setup_capture(2,False,True,14)
+cpu.mem_write(u,spread)
+put(u+0x24,35*24,50*24)
+for tick in range(1,12):
+    draw=1
+    run(0xae58,0x2219,limit=5000000,eax=world)
+    if get(u+0x7c)<10: run(0x158fd,0x15964,ebp=u)
+    draw=0 if tick==10 else 1
+    run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
+    assert (get(u),len(shots))==(foe if tick>=10 else 0,int(tick==11)),(tick,get(u),len(shots))
+print("CD return: Spreadfire reset, scan 10, shot 11 OK")

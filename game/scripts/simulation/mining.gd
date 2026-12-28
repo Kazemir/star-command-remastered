@@ -4,20 +4,47 @@ func seed_deposits():
 	# BASIC marker 107 spawns a destructible type 44 object (CD 0x2899A).
 	sim.data.sprites[str(Sim.PACK)]=[0,46,46]
 	for r in sim.data.resources:
-		var pos:=Vector2(r[0],r[1])*Sim.CELL
-		if int(r[2])==107:
-			sim.spawn(Sim.PACK,-1,pos+sim.nav.offset,"Скопление солинита")
-		else:
-			# CD 0x286A5..0x28784, jitter within the cell and pick a size.
-			var jitter:=Vector2(sim.mineral_rng.randi_range(-6,5),sim.mineral_rng.randi_range(-6,5))
-			var point:=pos+Vector2(11,13)+jitter
-			var code:=int(r[2])
-			# CAMP 101 spawns CD effect 112 (0x286E9), worth two solinite on delivery.
-			if code==101:
-				add_deposit(point,106,2,sim.mineral_rng.randi_range(0,15))
-				continue
-			var quantity:=3 if code==106 else sim.mineral_rng.randi_range(1,3)
-			add_deposit(point,code,quantity,sim.mineral_rng.randi_range(0,7))
+		seed_marker(r)
+
+func seed_marker(r:Array):
+	var pos:=Vector2(r[0],r[1])*Sim.CELL
+	var code:=int(r[2])
+	if code==107:
+		sim.spawn(Sim.PACK,-1,pos+sim.nav.offset,"Скопление солинита")
+		return
+	# Both CAMP and saved fields use 0x286A5. Recreate the offset and size.
+	var jitter:=Vector2(sim.mineral_rng.randi_range(-6,5),sim.mineral_rng.randi_range(-6,5))
+	var point:=pos+Vector2(11,13)+jitter
+	if code==101:
+		add_deposit(point,106,2,sim.mineral_rng.randi_range(0,15))
+		return
+	var quantity:=3 if code==106 else sim.mineral_rng.randi_range(1,3)
+	add_deposit(point,code,quantity,sim.mineral_rng.randi_range(0,7))
+
+# CD 0x29DF9 divides the lower-left effect anchor by 24, truncating
+# toward zero. A later effect replaces the marker in the same cell.
+func save_marker(cells:Dictionary,point:Vector2,item:Sim.Deposit):
+	var cell:=Vector2i((point+Vector2(-11,11))/Sim.CELL)
+	if not Rect2i(Vector2i.ZERO,Sim.GRID).has_point(cell): return
+	cells[cell]=101 if item.code==106 and not item.fragment else item.code
+
+func sector_markers() -> Array:
+	var cells:={}
+	for point in sim.resources:
+		save_marker(cells,point,sim.resources[point])
+	for u in sim.units:
+		for craft in u.shuttles:
+			if craft.cargo:
+				# 0x1F569 follows the shuttle, including the pickup offset.
+				save_marker(cells,craft.pos+craft.cargo_offset,craft.cargo)
+	# Intact packs overwrite loose deposits on CD and are saved as units here.
+	for u in sim.units:
+		if u.kind==Sim.PACK: cells.erase(sim.cell_at(u.pos))
+	var keys:=cells.keys()
+	keys.sort_custom(func(a,b): return a.y<b.y or (a.y==b.y and a.x<b.x))
+	var markers:=[]
+	for cell in keys: markers.append([cell.x,cell.y,cells[cell]])
+	return markers
 
 func pickup_in_flight(point:Vector2) -> bool:
 	for u in sim.units:

@@ -64,7 +64,7 @@ static func hull(u:Sim.Unit) -> Dictionary:
 		"home":u.home,"towers_built":u.towers_built,"retreat_issued":u.retreat_issued,
 		"home_pending":u.home_pending or (u.owner>1 and not u.course.is_empty() and u.course[-1]==u.home),
 		"maximum":u.maximum.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
-		"heading":u.heading,"readiness":u.readiness,"payload":hull(u.payload) if u.payload else {}}
+		"heading":u.heading,"payload":hull(u.payload) if u.payload else {}}
 
 static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 	u.objective=state.objective
@@ -88,7 +88,9 @@ static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 	u.level=state.level
 	u.xp=state.xp
 	u.heading=state.heading
-	u.readiness=state.readiness
+	# 0x77E3 clears charge. The sector record only carries the reset stat.
+	u.readiness=0
+	if u.kind==6: u.bay_goal=Sim.BAY_FULL
 	if state.payload:
 		u.payload=restore_unit(sim,state.payload)
 		sim.units.erase(u.payload)
@@ -123,14 +125,7 @@ static func field_state(sim:Sim) -> Dictionary:
 		for u in ships:
 			if indices.has(u): members.append(indices[u])
 		groups.append(members)
-	var deposits:=[]
-	for p in sim.resources:
-		var item:=sim.resources[p]
-		deposits.append([p,item.code,item.quantity,sim.mining.resource_frame(item)])
-	for u in sim.units:
-		for craft in u.shuttles:
-			if craft.cargo: deposits.append([craft.sample,craft.cargo.code,craft.cargo.quantity,0])
-	return {"enemy":sim.enemy_ai.sides.duplicate(true),"units":units,"groups":groups,"resources":deposits,"fog":sim.discoveries.duplicate()}
+	return {"enemy":sim.enemy_ai.sides.duplicate(true),"units":units,"groups":groups,"resources":sim.mining.sector_markers(),"fog":sim.discoveries.duplicate()}
 
 # CD 0x36FC2, 0x37493, 0x37976 and 0x37E18 retain the perpendicular
 # coordinate, including on borders with two distinct gates.
@@ -196,7 +191,11 @@ func restore() -> Sim:
 				if index>=0 and index<sim.units.size() and sim.units[index].mobile:
 					sim.control_groups[slot].append(sim.units[index])
 		sim.resources.clear()
-		for item in field.resources: sim.mining.add_deposit(item[0],item[1],item[2],item[3])
+		for item in field.resources:
+			if item.size()==4: # Legacy [point, code, quantity, frame].
+				sim.mining.add_deposit(item[0],item[1],item[2],item[3])
+			else:
+				sim.mining.seed_marker(item)
 		sim.discoveries=field.fog.duplicate()
 		sim.explored.fill(0)
 		for index in sim.discoveries: sim.explored[index]=1
