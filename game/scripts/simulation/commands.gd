@@ -192,6 +192,9 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 			u.keep_reserved_step()
 		else: approach.append(u)
 	for u in group_units:
+		# CD 0x17769, like the move orders at 0x1744D and 0x1828B: a new order
+		# lets the ship step straight back. A pursuit refresh does not.
+		u.previous_cell=Vector2.INF
 		sim.battle.focus(u,enemy,shift)
 		# Explicit formation slots must survive a change of weapon focus.
 		if u in approach and not destinations.has(u):

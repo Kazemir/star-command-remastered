@@ -141,6 +141,27 @@ func test_support_raid():
 		check(turn==row[1] and spot(ship)==Vector2i(58,56) and quit_tick==row[2],"kind %d raid: %s at tick 100, %s after %d"%[row[0],turn,spot(ship),quit_tick])
 
 # 0x1C28C: a repair ship that still has its patient in range follows it.
+# A ship never steps straight back while it tries to pass an obstacle. All four
+# player orders (0, 1, 9 and 10) forget that cell, or a dead end would hold it.
+func test_turn_back():
+	for attack in [false,true]:
+		for shift in [false,true]:
+			var sim:=field()
+			sim.fog_enabled=false
+			for x in range(35,54):
+				for y in ([48,51] if x<53 else [48,49,50,51]): sim.terrain_solid[Vector2i(x,y)]=true
+			var ship:=sim.spawn(33,0,Vector2(45*24+23,50*24),"Explorer")
+			var base:=sim.spawn(70,2,Vector2(20*24+72,50*24-49),"Base")
+			sim.movement.rebuild_paths()
+			sim.selected.assign([ship])
+			sim.commands.order(Vector2(51*24+12,50*24+12))
+			for i in 200: sim.tick(Sim.STEP_DT)
+			check(sim.cell_at(ship.pos).x>=50 and not ship.under_way,"dead end reached")
+			var end:=ship.pos.x
+			sim.commands.order(base.pos if attack else Vector2(38*24+12,50*24+12),shift)
+			for i in 60: sim.tick(Sim.STEP_DT)
+			check(ship.pos.x<end-24,"ship turns back, attack %s, Shift %s"%[attack,shift])
+
 func test_repair_detour():
 	var sim:=field()
 	var medic:=sim.spawn(1,2,Vector2(30*24+23,50*24),"Shield DOC")
@@ -419,5 +440,6 @@ func _initialize():
 	test_firing_retreat()
 	test_support_raid()
 	test_repair_detour()
+	test_turn_back()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=90 else 0)
+	quit(1 if failures or checks!=98 else 0)

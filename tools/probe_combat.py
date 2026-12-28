@@ -2624,6 +2624,32 @@ for command,gun in ((9,base),(0,0)):
     assert (get(ship),get(ship+4))==(gun,0),command
 print("CD blocked close attack and Shift move keep the right links OK")
 
+# All four orders forget the previous tile (+0x44), so a ship can leave a dead end.
+group_order([[45,50]],[],[[35,48,53,48],[35,51,53,51],[53,49,53,50]],[51,50],[],until=300)
+assert get(ship+0x2c)>=50
+for command in (1,10,9,0):
+    put(ship+0x300+0x24,20*24,50*24,20,50)
+    put(ship+0x300+0xc,1,0,33)
+    put(ship+0x300+0xdc,2)
+    put(ship+0x226,ship+0x300)
+    put(ship+0x44,49,50)
+    put(impact,command,1,*((0,0,2) if command in (1,10) else (38,50,0)))
+    put(impact+0x20,0)
+    put(stack+0x1c,impact)
+    run(0x182ab,0x173ac,limit=50000,ebp=world)
+    assert get(ship+0x44)==get(ship+0x48)==-1,command
+put(ship+0x226,0)
+def leaves_dead_end(previous):
+    state=[get(ship+4*k) for k in range(0x226//4)]
+    put(ship+0x44,*previous)
+    x0=get(ship+0x2c)
+    for _ in range(60): run(0xae58,0x2219,limit=20000000,eax=world)
+    moved=get(ship+0x2c)<x0
+    put(ship,*state)
+    return moved
+assert not leaves_dead_end((get(ship+0x2c)-1,50)) and leaves_dead_end((-1,-1))
+print("CD orders 0, 1, 9 and 10 let a ship turn back in a dead end OK")
+
 # Controlled CD movement with explicit waypoints in a two-cell lane.
 def mixed_lane(command=None,open_exit=False,wall=False):
     global cpu,draw

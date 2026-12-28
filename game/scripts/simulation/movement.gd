@@ -414,6 +414,7 @@ enum Route { TRAVEL, CLICK, CONVOY, ATTACK }
 func move_order(ships:Array,point:Vector2,convoy:bool,destinations:Dictionary) -> bool:
 	if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
 	for u in ships:
+		u.previous_cell=Vector2.INF
 		if convoy: sim.battle.disengage(u)
 		else: sim.battle.forget(u)
 	if convoy or not destinations.is_empty():
