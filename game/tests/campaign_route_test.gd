@@ -115,7 +115,12 @@ func live_start():
 	# Collect the crystals at the north gate before leaving for 43.
 	if not fly(Vector2i(91,9),sim.mother): return
 	sim.tick(3000*Sim.STEP_DT)
+	for point in [Vector2i(111,54),Vector2i(116,42),Vector2i(135,31)]:
+		if not fly(point,sim.mother): return
+		sim.tick(800*Sim.STEP_DT)
 	if not travel(43): return
+	if not fly(Vector2i(18,81),sim.mother): return
+	sim.tick(850*Sim.STEP_DT)
 
 	# Hold the western approach and draw the two ComDroid groups into range.
 	if not fly(Vector2i(30,65),sim.mother) or not build(48,Vector2i(25,65)): return
@@ -161,23 +166,13 @@ func live_start():
 	# both without sending a scout through the batteries.
 	if not cross_front_line(): return
 	if not cross_buffer_zone(): return
-	print("Live opening reached 48 with shields ",sim.mother.hp[0]," and solinite ",sim.stock[106])
-
-func cross_buffer_zone() -> bool:
-	# Start at the western gate. The carriers can destroy the Nomad base
-	# before the full treaty, so build after the first four projects.
-	if not build(16,Vector2i(7,72)) or not build(24,Vector2i(5,66)): return false
-	sim.tick(820*Sim.STEP_DT)
-	if not build(27,Vector2i(8,64)): return false
-	for i in 6:
-		if not build(28): return false
-	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind==20))
-	if not check(sim.selected.size()==6 and sim.commands.order(sim.nav.get_point_position(Vector2i(90,71))),"Battlemech escort"): return false
-	sim.tick(215*Sim.STEP_DT)
-	if not check(not sim.lock_open and 48 not in sim.gates.values(),"south gate initially locked"): return false
-	if not fly(Sim.FLAGSHIP_LOCK,sim.mother): return false
-	if not check(sim.lock_open and 38 in sim.completed,"flagship opened the south gate"): return false
-	return travel(48) and reload_game()
+	if not cross_honor_guard(): return
+	# Approach the gap between the two flagships from the northeast.
+	for point in [Vector2i(31,25),Vector2i(19,49)]:
+		if not fly(point,sim.mother): return
+	if not travel(57) or not reload_game(): return
+	if not check(not sim.campaign_won and sim.units.filter(func(u): return u.objective).size()==5,"five Narvek modules still active"): return
+	print("Live opening reached 57 with shields ",sim.mother.hp[0]," and solinite ",sim.stock[106])
 
 func cross_front_line() -> bool:
 	if not fly(Vector2i(23,71),sim.mother) or not build(48,Vector2i(18,70)): return false
@@ -196,7 +191,39 @@ func cross_front_line() -> bool:
 	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind==42))
 	if not check(sim.selected.size()==8 and sim.commands.order(sim.nav.get_point_position(Vector2i(104,75))),"M-160 escort"): return false
 	sim.tick(175*Sim.STEP_DT)
+	# Pass south of the eastern batteries to preserve engine speed in 48.
+	if not fly(Vector2i(99,80),sim.mother) or not fly(Vector2i(124,78),sim.mother): return false
 	return travel(38) and reload_game()
+
+func cross_buffer_zone() -> bool:
+	# Start at the western gate. The carriers can destroy the Nomad base
+	# before the full treaty, so build after the first four projects.
+	if not build(16,Vector2i(7,72)) or not build(24,Vector2i(5,66)): return false
+	sim.tick(820*Sim.STEP_DT)
+	if not build(27,Vector2i(8,64)): return false
+	for i in 6:
+		if not build(28): return false
+	sim.selected.assign(sim.units.filter(func(u): return u.owner==0 and u.kind==20))
+	if not check(sim.selected.size()==6 and sim.commands.order(sim.nav.get_point_position(Vector2i(90,71))),"Battlemech escort"): return false
+	sim.tick(215*Sim.STEP_DT)
+	if not check(not sim.lock_open and 48 not in sim.gates.values(),"south gate initially locked"): return false
+	if not fly(Sim.FLAGSHIP_LOCK,sim.mother): return false
+	if not check(sim.lock_open and 38 in sim.completed,"flagship opened the south gate"): return false
+	return travel(48) and reload_game()
+
+func cross_honor_guard() -> bool:
+	if not fly(Vector2i(126,17),sim.mother) or not build(48,Vector2i(126,11)): return false
+	if not build(62,Vector2i(122,17)): return false
+	# Strike the western group first, then clear the northern passage.
+	for i in 8:
+		if not build(63,Vector2i(49,73)): return false
+	for i in 9:
+		if not build(63,Vector2i(75,41)): return false
+	sim.tick(900*Sim.STEP_DT)
+	if not fly(Vector2i(64,35),sim.mother) or not fly(Vector2i(35,54),sim.mother): return false
+	# The Nomad base draws fire while the flagship turns south.
+	if not build(16,Vector2i(41,58)) or not fly(Vector2i(30,79),sim.mother): return false
+	return travel(58) and reload_game()
 
 func main_route():
 	start()
