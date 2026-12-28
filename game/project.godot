@@ -11,13 +11,12 @@ config_version=5
 [application]
 
 config/name="Star Command • Remastered"
-; Keep existing macOS saves and preferences across the rename.
-config/use_custom_user_dir.macos=true
-config/custom_user_dir_name.macos="Godot/app_userdata/Star Command • Basic Training"
 config/version="0.1.0"
 run/main_scene="res://training.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://assets/textures/icon.png"
+config/use_custom_user_dir.macos=true
+config/custom_user_dir_name.macos="Godot/app_userdata/Star Command • Basic Training"
 
 [display]
 
