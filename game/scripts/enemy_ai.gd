@@ -61,7 +61,8 @@ func defend(sim:Sim):
 	for index in sim.units.size():
 		var flagship:=sim.units[index]
 		if flagship.kind!=6 or flagship.owner<2 or not flagship.alive: continue
-		if not flagship.moving and flagship.course.is_empty():
+		# 0xD958 compares the navigation goal with the ship's own cell.
+		if not flagship.moving and flagship.destination==flagship.pos:
 			seek_resource(sim,flagship,sim.rng.randi())
 		if flagship.readiness<Sim.State.READY or flagship.towers_built>=6: continue
 		var origin:=anchor(flagship)
@@ -194,7 +195,6 @@ func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	if u.academy_target!=academy:
 		u.academy_target=academy
 		u.academy_goal=Vector2i(-1,-1)
-		u.academy_delay=0
 		u.waiting=0
 	var point:=Vector2(u.rally)*Sim.CELL+Vector2(u.frame.size.x/2,23-u.frame.size.y/2)
 	# 0x1AB58 cancels both targets on rally. An attack changes only
@@ -229,21 +229,11 @@ func advance_to_academy(sim:Sim,u:Sim.Unit):
 		u.academy_goal=base
 		# 0xAE72 updates the goal even in transit. 0xB07A defers
 		# planning until the reserved step has finished.
-		u.academy_delay=2 if u.moving else 1
 		u.stop_after_step()
-		u.waiting=0 if u.moving else 1
-		return
 	if u.academy_goal.x<0: return
 	var anchor:=sim.cell_at(u.committed_pos)
 	if Rect2i(anchor+Vector2i.UP,Vector2i(2,2)).has_point(u.academy_goal):
 		u.academy_goal=anchor
 		u.stop_after_step()
 		return
-	if not u.course.is_empty(): return
-	if u.academy_delay>0:
-		u.academy_delay-=1
-		if u.academy_delay==0: sim.movement.academy_path(u)
-		return
-	match u.record_wait():
-		Sim.Unit.Wait.RETRY: sim.movement.retry_academy(u,base)
-		Sim.Unit.Wait.EXPIRED: u.academy_target=null
+	if not u.moving and not u.nav_goal.is_finite(): sim.movement.pursue(u,sim.nav.get_point_position(u.academy_goal))

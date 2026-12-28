@@ -1,5 +1,7 @@
 extends "component.gd"
 
+const Planner:=preload("planner.gd")
+
 var regions := {}
 var approach_cache:Dictionary[int,Vector2i]={}
 var approach_goal:=Vector2i(-1,-1)
@@ -33,8 +35,11 @@ func rebuild_paths():
 	pursuit_grids.clear()
 
 # Alternate hulls occupy 1x1, 2x2 or 4x2 cells. Grid IDs are top left cells.
-func pursuit_grid(size:Vector2) -> AStarGrid2D:
-	if pursuit_grids.has(size): return pursuit_grids[size]
+# CD 0xB1B4 lifts everything the player owns, stations included, while a
+# computer ship plans. raid selects that view.
+func pursuit_grid(size:Vector2,raid:=false) -> AStarGrid2D:
+	var key:=[size,raid]
+	if pursuit_grids.has(key): return pursuit_grids[key]
 	var span:=Vector2i(size/23)
 	var grid:=AStarGrid2D.new()
 	grid.region=Rect2i(Vector2i.ZERO,Sim.GRID-span+Vector2i.ONE)
@@ -46,8 +51,9 @@ func pursuit_grid(size:Vector2) -> AStarGrid2D:
 	for c:Vector2i in sim.terrain_solid:
 		grid.fill_solid_region(Rect2i(c-span+Vector2i.ONE,span).intersection(grid.region))
 	for u in sim.units:
+		if raid and u.owner==0 and u.kind!=Sim.PACK: continue
 		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(grid,size,u.bounds)
-	pursuit_grids[size]=grid
+	pursuit_grids[key]=grid
 	return grid
 
 # Enumerate only overlapping cells. Flush edges are legal, including
@@ -68,12 +74,12 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 
 # Mark parked ships for one search. Always hand the result to unmask.
 # ignore holds hulls that will move away, passes filters out further ships.
-func mask_parked(grid:AStarGrid2D,u:Sim.Unit,ignore:Dictionary={},passes:=Callable()) -> Array[Vector2i]:
+func mask_parked(grid:AStarGrid2D,u:Sim.Unit,ignore:Dictionary={},passes:=Callable(),size:=u.frame.size) -> Array[Vector2i]:
 	var marked:Array[Vector2i]=[]
 	for other in sim.units:
 		if other==u or other.kind>=44 or other.moving or other in ignore: continue
 		if passes.is_valid() and passes.call(other): continue
-		mask_hull(grid,u.frame.size,other.bounds,marked)
+		mask_hull(grid,size,other.bounds,marked)
 	return marked
 
 static func unmask(grid:AStarGrid2D,marked:Array[Vector2i]):
@@ -150,6 +156,10 @@ static func attack_path(grid:AStarGrid2D,cells:Array[Vector2i],align_finish:=fal
 
 func pursue(u:Sim.Unit,point:Vector2,captor:Sim.Unit=null):
 	if u.moving and not captor: return
+	if u.owner!=0:
+		u.nav_goal=point
+		u.uncharted=true
+		return
 	var origin:=u.committed_pos
 	var grid:=pursuit_grid(u.frame.size)
 	var start:=Vector2i(((origin-grid.offset)/Sim.CELL).round())
@@ -174,6 +184,97 @@ func pursue(u:Sim.Unit,point:Vector2,captor:Sim.Unit=null):
 					u.course.resize(i+1)
 					break
 	unmask(grid,marked)
+
+# Hull centre when the lower-left tile of u stands on the anchor of v.
+static func anchor_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
+	return v.committed_pos+Vector2(u.frame.size.x-v.frame.size.x,v.frame.size.y-u.frame.size.y)/2
+
+# CD +0x3C: the lower left tile of the hull at its destination.
+func goal_tile(u:Sim.Unit) -> Vector2i:
+	var point:=u.committed_pos if u.course.is_empty() and not u.nav_goal.is_finite() else u.destination
+	return Vector2i(((point+Vector2(-u.frame.size.x,u.frame.size.y)/2)/Sim.CELL).floor())
+
+# 0x211EC empties the goal footprint for one search. Only hull positions
+# that overlap it can change. tiles is the same map for a single cell.
+func open_at_goal(grid:AStarGrid2D,tiles:AStarGrid2D,span:Vector2i,goal:Vector2i) -> Array[Vector2i]:
+	var opened:Array[Vector2i]=[]
+	var area:=Rect2i(goal,span)
+	for x in range(goal.x-span.x+1,goal.x+span.x):
+		for y in range(goal.y-span.y+1,goal.y+span.y):
+			var cell:=Vector2i(x,y)
+			if not grid.is_in_boundsv(cell) or not grid.is_point_solid(cell): continue
+			var clear:=true
+			for i in span.x*span.y:
+				var tile:=cell+Vector2i(i%span.x,floori(i/float(span.x)))
+				if not area.has_point(tile) and tiles.is_point_solid(tile):
+					clear=false
+					break
+			if clear: opened.append(cell)
+	return opened
+
+# 0xB0F4..0xB241 for a computer ship. The route may stop at a wall or lead
+# into a station. pilot tests every step against the real map.
+func chart(u:Sim.Unit):
+	var raid:=u.owner>1
+	var grid:=pursuit_grid(u.frame.size,raid)
+	var tiles:=pursuit_grid(Vector2(23,23),raid)
+	var passes:=func(other:Sim.Unit): return other.owner==0
+	var marked:=mask_parked(grid,u,{},passes if raid else Callable())
+	var marked_tiles:=mask_parked(tiles,u,{},passes if raid else Callable(),Vector2(23,23))
+	var span:=Vector2i(u.frame.size/23)
+	var start:=grid_cell(grid,u.committed_pos)
+	var goal:=grid_cell(grid,u.nav_goal)
+	var planner:=Planner.new(grid,span,open_at_goal(grid,tiles,span,goal))
+	u.uncharted=false
+	u.bends.assign(planner.bends(start,goal).map(func(cell): return grid.get_point_position(cell)))
+	unmask(tiles,marked_tiles)
+	unmask(grid,marked)
+	draw_course(u)
+
+# Keep the whole intended path for reservations, saves and the interface.
+func draw_course(u:Sim.Unit):
+	var origin:=u.committed_pos
+	u.course=PackedVector2Array([origin] if u.moving else [])
+	for bend in u.bends:
+		while not origin.is_equal_approx(bend):
+			origin+=(bend-origin).sign()*Sim.CELL
+			u.course.append(origin)
+
+# 0xB115..0xB6B1: take the next bend, then try ahead, clockwise and
+# counterclockwise. An immediate return to the previous cell is illegal.
+# A route around an obstacle starts with the ship's own cell, so the tick
+# that plans it does not move the ship. A straight route starts at once.
+func pilot(u:Sim.Unit) -> bool:
+	var grid:=pursuit_grid(u.frame.size)
+	var span:=Vector2i(u.frame.size/23)
+	var start:=grid_cell(grid,u.pos)
+	var goal:=grid_cell(grid,u.nav_goal)
+	# The goal tile is the lower-left one of the target hull.
+	if Rect2i(start,span).has_point(goal+Vector2i(0,span.y-1)):
+		u.stop_after_step()
+		return false
+	if u.uncharted: chart(u)
+	elif u.bends.size()>1 and u.pos.is_equal_approx(u.bends[0]): u.bends.remove_at(0)
+	var dir:=-1
+	if not u.bends.is_empty(): dir=DIRECTIONS.find(Vector2i((u.bends[0]-u.pos).sign()))
+	if dir>=0:
+		# 0xB332: a droid next to the bend only tries that tile.
+		var close:=u.frame.size.x==23 and u.pos.distance_squared_to(u.bends[0])<=2*Sim.CELL*Sim.CELL
+		for turn in [0] if close else [0,1,-1]:
+			var next:=start+Vector2i(DIRECTIONS[posmod(dir+turn,8)])
+			if not grid.is_in_boundsv(next) or grid.is_point_solid(next): continue
+			var point:=grid.get_point_position(next)
+			if point==u.previous_cell or step_blocker(u,point): continue
+			if u.course.is_empty() or not u.course[0].is_equal_approx(point):
+				u.course=PackedVector2Array([point])
+				u.moving=true
+				draw_course(u)
+			return true
+	if blocked_step(u)==Sim.Unit.Wait.RETRY:
+		if u.academy_target: retry_academy(u,Vector2i((u.academy_target.hull_anchor()/Sim.CELL).floor()))
+		# 0xBABD plans within the blocked tick, so the next one moves on.
+		chart(u)
+	return false
 
 const DIRECTIONS:=[Vector2i.UP,Vector2i(1,-1),Vector2i.RIGHT,Vector2i(1,1),
 	Vector2i.DOWN,Vector2i(-1,1),Vector2i.LEFT,Vector2i(-1,-1)]
@@ -693,15 +794,8 @@ func building_approach(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator) -> 
 	return route_to_building(u,goal,target.frame.size.y>=92,false)
 
 func retry_academy(u:Sim.Unit,base:Vector2i):
-	u.course.clear()
 	u.academy_goal=perimeter_goal(base,sim.rng.randi()%PERIMETER.size(),[u])
-	u.academy_delay=maxi(1,sim.rng.randi()%maxi(1,u.stats[7]))
-
-func academy_path(u:Sim.Unit):
-	# A stationary garrison also blocks the bends between base and school.
-	var marked:=mask_parked(nav,u,{},func(other:Sim.Unit): return other.owner==0)
-	route_to_building(u,u.academy_goal,true,true)
-	unmask(nav,marked)
+	u.nav_goal=nav.get_point_position(u.academy_goal)
 
 func route_to_building(u:Sim.Unit,goal:Vector2i,allow_bends:bool,training:bool) -> bool:
 	if not nav.is_in_boundsv(goal): return false
@@ -789,7 +883,7 @@ func move_ship(u:Sim.Unit,slot:=-1):
 		u.attack_delay-=1
 		if u.attack_delay==0 and not u.moving: departure_path(u)
 		if not u.moving: return
-	if u.course.is_empty(): return
+	if u.course.is_empty() and (u.moving or not u.nav_goal.is_finite()): return
 	var moving:=u.moving
 	var previous:=u.bounds
 	advance_ship(u)
@@ -805,11 +899,19 @@ func blocked_step(u:Sim.Unit) -> Sim.Unit.Wait:
 	var result:=u.record_wait()
 	if result==Sim.Unit.Wait.EXPIRED:
 		u.course.clear()
-		if u.computer_pilot and sim.battle: sim.battle.clear_pursuit(u)
+		u.forget_goal()
+		if u.computer_pilot:
+			u.academy_target=null
+			if sim.battle: sim.battle.clear_pursuit(u)
 	return result
 
 func advance_ship(u:Sim.Unit):
-	if not u.moving:
+	if not u.moving and u.nav_goal.is_finite():
+		if not pilot(u): return
+		u.previous_cell=u.pos
+		u.moving=true
+		u.waiting=0
+	elif not u.moving:
 		var other:=step_blocker(u,u.course[0])
 		# CD 0xBEF9 also rejects an immediate return to the last cell.
 		var reversing:=u.academy_target!=null and u.course[0]==u.previous_cell
@@ -840,7 +942,8 @@ func advance_ship(u:Sim.Unit):
 func update_routes(station:Sim.Unit):
 	rebuild_paths()
 	for u in sim.units:
-		if not u.navigating or u.course.is_empty(): continue
+		# A computer ship meets the new station and plans again when blocked.
+		if not u.navigating or u.course.is_empty() or u.nav_goal.is_finite(): continue
 		for pt in u.course:
 			var next:=Rect2(pt-u.frame.size/2,u.frame.size)
 			if next.intersects(station.bounds):

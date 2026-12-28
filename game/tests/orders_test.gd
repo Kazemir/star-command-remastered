@@ -39,10 +39,10 @@ func test_blocked_raid(ticks:int):
 	refresh(sim,ship,NO_REFRESH)
 	check(ship.course.is_empty(),"other draws keep waiting")
 	refresh(sim,ship,REFRESH)
-	check(not ship.course.is_empty() and ship.goal_cell==sim.cell_at(flagship.pos),"refresh plans the raid")
+	check(ship.nav_goal.is_finite() and ship.goal_cell==tile(flagship),"refresh plans the raid")
 	for i in ticks: sim.movement.move_ship(ship)
 	var course:=ship.course.duplicate()
-	var base:=sim.spawn(70,0,Vector2(503,1103),"Base")
+	var base:=sim.spawn(70,0,Vector2(504,1103),"Base")
 	sim.enemy_ai.direct(sim,ship,{})
 	refresh(sim,ship,NO_REFRESH)
 	check(sim.battle.pursuit.get(ship)==base and ship.waiting==ticks and ship.course==course,"new target keeps the counter after %d blocks"%ticks)
@@ -51,7 +51,11 @@ func test_blocked_raid(ticks:int):
 		check(ship.waiting==0 and ship.course.is_empty() and not sim.battle.pursuit.has(ship),"block 100 cancels the new target")
 	else:
 		refresh(sim,ship,REFRESH)
-		check(ship.waiting==0 and ship.course.size()==26 and ship.goal_cell==sim.cell_at(base.pos),"refresh restarts the counter")
+		check(ship.waiting==0 and ship.goal_cell==tile(base) and ship.nav_goal==sim.movement.anchor_point(ship,base),"refresh restarts the counter")
+
+# CD units are stored by their lower left tile.
+func tile(u:Sim.Unit) -> Vector2i:
+	return Vector2i((u.hull_anchor()/Sim.CELL).floor())
 
 func refresh(sim:Sim,ship:Sim.Unit,draw:int):
 	sim.battle.order_rng.seed=draw
@@ -67,16 +71,16 @@ func test_raid_between_cells():
 	refresh(sim,ship,REFRESH)
 	sim.movement.move_ship(ship)
 	var cell:=ship.committed_pos
-	var base:=sim.spawn(70,0,Vector2(503,1103),"Base")
+	var base:=sim.spawn(70,0,Vector2(504,1103),"Base")
 	sim.enemy_ai.direct(sim,ship,{})
 	check(ship.moving and sim.battle.pursuit.get(ship)==base,"raid order is accepted between cells")
 	refresh(sim,ship,REFRESH)
-	check(ship.goal_cell==sim.cell_at(base.pos) and ship.course==PackedVector2Array([cell]),"refresh keeps the reserved cell only")
+	check(ship.goal_cell==tile(base) and ship.course==PackedVector2Array([cell]),"refresh keeps the reserved cell only")
 	for i in 40:
 		if not ship.moving: break
 		sim.movement.move_ship(ship)
 		refresh(sim,ship,NO_REFRESH)
-	check(ship.pos==cell and ship.course.size()>1,"route is planned on arrival without another draw")
+	check(ship.pos==cell and ship.nav_goal.is_finite(),"route is planned on arrival without another draw")
 
 # A player academy is neither a raid objective nor a school for the enemy.
 func test_foreign_academy():
@@ -96,10 +100,15 @@ func test_school_wait():
 		var ship:=sim.spawn(14,2,ORIGIN,"Spreadfire")
 		var school:=sim.spawn(59,2,Vector2(503,1103),"Academy")
 		ship.academy_target=school
-		ship.academy_goal=Vector2i((school.hull_anchor()/Sim.CELL).floor())
-		ship.waiting=attempt-1
+		ship.computer_pilot=true
+		var base:=Vector2i((school.hull_anchor()/Sim.CELL).floor())
+		ship.academy_goal=base
+		for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+			sim.spawn(14,2,ORIGIN+dir*48,"Blocker")
 		sim.enemy_ai.advance_to_academy(sim,ship)
-		check((ship.academy_delay>0)==(attempt in [15,80]),"school replan %d"%attempt)
+		ship.waiting=attempt-1
+		sim.movement.move_ship(ship)
+		check((ship.academy_goal!=base)==(attempt in [15,80]),"school replan %d"%attempt)
 		check(ship.waiting==attempt%100 and (ship.academy_target==school)==(attempt<100),"school timeout %d"%attempt)
 
 func test_scan_and_fire():
@@ -233,6 +242,7 @@ func test_swap_across_map():
 func test_cd_routes():
 	var sims:={}
 	var routes:=0
+	var flights:=0
 	for line in FileAccess.get_file_as_string("res://tests/cd_routes.txt").strip_edges().split("\n"):
 		var row:=line.split_floats(" ")
 		var id:=int(row[0])
@@ -244,7 +254,24 @@ func test_cd_routes():
 		var planner:=Planner.new(sims[id].nav,Vector2i(2,2))
 		if planner.route(cells[0],Vector2i(row[3],row[4]))==cells: routes+=1
 		else: check(false,"CD route "+line.left(60))
+		if flown(sims[id],cells,Vector2i(row[3],row[4])): flights+=1
+		else: check(false,"computer flight "+line.left(60))
 	check(routes==61,"%d CD routes match"%routes)
+	check(flights==61,"%d computer flights match"%flights)
+
+# A computer ship reserves the same cells one by one. It waits at a wall
+# where the CD route ends instead of finding another way.
+func flown(sim:Sim,cells:Array[Vector2i],goal:Vector2i) -> bool:
+	sim.units.assign(sim.units.filter(func(u): return u.kind>=44))
+	var ship:=sim.spawn(14,2,sim.nav.get_point_position(cells[0]),"Spreadfire")
+	sim.movement.pursue(ship,sim.nav.get_point_position(goal))
+	var visited:Array[Vector2i]=[cells[0]]
+	for tick in cells.size()*24+20:
+		sim.movement.move_ship(ship)
+		var cell:=sim.cell_at(ship.committed_pos)
+		if cell!=visited[-1]: visited.append(cell)
+		if visited.size()==cells.size() and not ship.moving: break
+	return visited==cells
 
 func _initialize():
 	test_blocked_raid(0)
@@ -262,4 +289,4 @@ func _initialize():
 	test_swap_across_map()
 	test_cd_routes()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=55 else 0)
+	quit(1 if failures or checks!=56 else 0)

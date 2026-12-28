@@ -533,9 +533,9 @@ func test_campaign_orders():
 	sim.battle.targets[raider]=escort
 	escort.pos=Vector2(2000,480)
 	raider.readiness=Sim.State.READY
-	var course:=raider.course.duplicate()
+	var course:=raider.nav_goal
 	sim.battle.acquire(raider)
-	check(not sim.battle.pursuit.has(raider) and not course.is_empty() and raider.course==course,"lost contact preserves last course")
+	check(not sim.battle.pursuit.has(raider) and course.is_finite() and raider.nav_goal==course,"lost contact preserves last course")
 	ai.direct(sim,raider,{})
 	check(sim.battle.pursuit.get(raider)==base and not sim.battle.targets.has(raider),"raid resumes after lost contact on order refresh")
 	raider.campaign_tag=1
@@ -544,10 +544,10 @@ func test_campaign_orders():
 	sim.battle.pursuit[raider]=escort
 	raider.moving=true
 	ai.direct(sim,raider,{})
-	check(raider.refresh_order and raider.course==course,"regroup waits for reserved step")
+	check(raider.refresh_order and raider.nav_goal==course,"regroup waits for reserved step")
 	raider.moving=false
 	ai.direct(sim,raider,{})
-	check(not sim.battle.targets.has(raider) and not sim.battle.pursuit.has(raider) and raider.course[-1]==Vector2(311,480),"regroup clears pursuit and restores rally")
+	check(not sim.battle.targets.has(raider) and not sim.battle.pursuit.has(raider) and raider.nav_goal==Vector2(311,480),"regroup clears pursuit and restores rally")
 
 func test_station_aim():
 	var sim:=Sim.new(21)
@@ -682,10 +682,9 @@ func test_nomad_exit():
 		for tick in range(1,892):
 			sim.time=tick*Sim.STEP_DT
 			# Select the same events as the CD draws. Seed 1324 refreshes
-			# Spreadfire, 733 chooses the perimeter retry and 4 sends Rifleman.
+			# Spreadfire, 3411 chooses the perimeter retry and 4 sends Rifleman.
 			sim.rng.seed=1
 			if tick==600: sim.rng.seed=1324
-			if tick==831: sim.rng.seed=733
 			if tick==refresh: sim.rng.seed=4
 			sim.enemy_ai.step(sim)
 			if tick in [495,693]:
@@ -698,6 +697,7 @@ func test_nomad_exit():
 					"CD third exit %s before movement, Rifleman refresh %d"%[exit_cell,refresh])
 			for i in wave.size():
 				var u:=wave[i]
+				if tick==831 and i==0: sim.rng.seed=3411
 				sim.movement.move_ship(u)
 				cells[i]=paths[i].get(tick,cells[i])
 				pixels[i]+=(Vector2(cells[i])*Sim.CELL-pixels[i]).sign()
@@ -736,7 +736,7 @@ func test_nomad_academy():
 	var wave:Array[Sim.Unit]=[]
 	var side:Dictionary=sim.enemy_ai.sides[2]
 	var orders:Array=sim.data.enemy_plans[0].orders
-	for tick in range(1,1636):
+	for tick in range(1,3288):
 		sim.time=tick*Sim.STEP_DT
 		for u in wave:
 			if tick%300==0 or u.refresh_order: sim.enemy_ai.direct(sim,u,buildings)
@@ -760,11 +760,11 @@ func test_nomad_academy():
 			cursor+=1
 		for i in wave.size():
 			var u:=wave[i]
-			pixels[i]+=(Vector2(cells[i])*Sim.CELL-pixels[i]).sign()
+			pixels[i]+=(Vector2(cells[i])*Sim.CELL-pixels[i]).sign()*u.step_size
 			if sim.cell_at(u.committed_pos)!=cells[i] or u.pos!=pixels[i]+sim.nav.offset or (u.level-1)*5+u.xp!=credits[i]:
 				check(false,"CAMP31 academy ship %d tick %d expected %s at %s XP %d, got %s at %s XP %d"%[i,tick,cells[i],pixels[i],credits[i],sim.cell_at(u.committed_pos),u.pos-sim.nav.offset,(u.level-1)*5+u.xp])
 				return
-	check(cursor==events.size() and wave.size()==5,"five ships match CD positions and academy pulses through tick 1635")
+	check(cursor==events.size() and wave.size()==5,"five ships match CD positions and academy pulses through tick 3287")
 
 func test_nomad_wave():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
@@ -802,9 +802,9 @@ func test_nomad_wave():
 			var column:=138 if tick<718 else (137 if tick<742 else 136)
 			check(sim.cell_at(wave[1].committed_pos)==Vector2i(column,96),"solo Rifleman exit at %d"%tick)
 		if tick==3287:
-			check(first_pulses==[765,965,1325,1565,1605],"seed 31 first academy pulses")
-			check(promotions==[1645,2365,3245,2285,3205] and not forced_rally,"promotion waits for the next AI order refresh")
-			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(108,84),Vector2i(110,84),Vector2i(128,102),Vector2i(121,84),Vector2i(125,100)],"seed 31 positions before the raid")
+			check(first_pulses==[765,1005,1285,1325,1565],"seed 31 first academy pulses")
+			check(promotions==[2725,2165,2165,2405,0] and not forced_rally,"promotion waits for the next AI order refresh")
+			check(wave.map(func(u): return sim.cell_at(u.pos))==[Vector2i(118,84),Vector2i(108,85),Vector2i(125,100),Vector2i(108,83),Vector2i(130,98)],"seed 31 positions before the raid")
 			check(launches==[[495,14],[693,15],[891,15],[1089,14],[1287,16]],"CAMP31 full wave follows CD production ticks")
 			check(side.pc==6 and wave.size()==5 and wave.all(func(u): return u.campaign_tag==1 and u.rally==rally),"all five share the rally order")
 		if tick==3288:
@@ -851,7 +851,7 @@ func test_enemy_ai():
 	var raiders:=restored.units.filter(func(u): return u.campaign_tag==3)
 	check(raiders.size()==5 and raiders[0].rally==Vector2i(108,84),"only the new group receives attack order")
 	restored.enemy_ai.step(restored)
-	check(not raiders[0].course.is_empty() and raiders[0].course[-1].distance_to(restored.mother.pos)<raiders[0].pos.distance_to(restored.mother.pos),"group moves toward player")
+	check(raiders[0].nav_goal.is_finite() and raiders[0].nav_goal.distance_to(restored.mother.pos)<raiders[0].pos.distance_to(restored.mother.pos),"group moves toward player")
 	check(restored.units.back().kind==21 and restored.units.back().campaign_tag==1,"next group starts at the Droid Builder")
 	var split:=Sim.new(21)
 	split.units=split.units.filter(func(u): return u.kind!=71)
@@ -895,7 +895,7 @@ func test_defence():
 	var home:=flagship.pos
 	flagship.pos.x+=120
 	sim.battle.respond(flagship)
-	check(not flagship.course.is_empty() and flagship.course[-1]==home,"hit flagship returns home")
+	check(flagship.nav_goal==home,"hit flagship returns home")
 	var state:=Campaign.hull(flagship)
 	sim.units.erase(flagship)
 	flagship=Campaign.restore_unit(sim,state)
@@ -909,7 +909,7 @@ func test_defence():
 	check(guard.course.is_empty(),"rank III holds position")
 	guard.level=4
 	sim.battle.check_retreat(guard)
-	check(not guard.course.is_empty() and guard.course[-1]==guard.home,"rank IV retreats on recharge")
+	check(guard.nav_goal==guard.home,"rank IV retreats on recharge")
 	for tick in 100: sim.step_units()
 	check(guard.pos==guard.home,"guard reaches home")
 	guard.pos.x+=120
@@ -938,12 +938,12 @@ func test_enemy_harvest():
 		if u.kind==6 and u.owner==3: flagship=u
 	sim.time=5000.0/Sim.STEP_HZ
 	sim.enemy_ai.seek_resource(sim,flagship,0)
-	check(flagship.course.is_empty(),"no long flight at tick 5000")
+	check(not flagship.nav_goal.is_finite(),"no long flight at tick 5000")
 	sim.time=5001.0/Sim.STEP_HZ
 	sim.enemy_ai.seek_resource(sim,flagship,1)
-	check(flagship.course.is_empty(),"idle flagship waits for the random draw")
+	check(not flagship.nav_goal.is_finite(),"idle flagship waits for the random draw")
 	sim.enemy_ai.seek_resource(sim,flagship,200)
-	check(not flagship.course.is_empty(),"CAMP48 computer sets course for a deposit")
+	check(flagship.nav_goal.is_finite(),"CAMP48 computer sets course for a deposit")
 	var count:=sim.resources.size()
 	var before:=sim.stock.duplicate()
 	for tick in 1800:
@@ -980,7 +980,7 @@ func test_enemy_harvest():
 	sim.mining.add_deposit(Vector2(394,254),106,2,0)
 	sim.mining.add_deposit(Vector2(154,204),106,3,0)
 	sim.enemy_ai.seek_resource(sim,flagship,0)
-	check(not flagship.course.is_empty() and flagship.course[-1]==Vector2(143,192),"equal home distances favour the last pickup")
+	check(flagship.nav_goal==Vector2(143,192),"equal home distances favour the last pickup")
 
 	# Both bays can dispatch, but the first craft to arrive takes the item.
 	sim.resources.clear()

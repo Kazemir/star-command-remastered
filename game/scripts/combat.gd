@@ -236,7 +236,7 @@ func refresh_capture(u:Sim.Unit):
 		u.waiting=0
 		sim.movement.pursue(u,anchor,v)
 		if u.owner==0: u.attack_delay=u.repath_delay
-	elif u.course.is_empty() and goal!=sim.cell_at(u.pos):
+	elif u.owner==0 and u.course.is_empty() and goal!=sim.cell_at(u.pos):
 		# A partial route stops at the hull. CD still counts blocked
 		# steps toward the occupied destination (e.g. StatCon).
 		if sim.movement.blocked_step(u)==Sim.Unit.Wait.EXPIRED: u.goal_cell=Sim.NO_CELL
@@ -284,14 +284,14 @@ func guide_pursuit(u:Sim.Unit):
 		u.keep_reserved_step()
 		u.goal_cell=Sim.NO_CELL
 		return
-	chase(u,v,sim.cell_at(v.pos))
+	chase(u,v,Vector2i((v.hull_anchor()/Sim.CELL).floor()))
 
 # CD 0xAE6D runs on every tick, between cells too. One draw in thirty takes
 # the target's cell as the new goal and restarts the blocked step counter.
 # 0xB07A leaves planning until the reserved step has finished.
 func chase(u:Sim.Unit,v:Sim.Unit,cell:Vector2i):
 	var goal:=u.goal_cell
-	if goal==Sim.NO_CELL: goal=sim.cell_at(u.committed_pos if u.course.is_empty() else u.course[-1])
+	if goal==Sim.NO_CELL: goal=sim.movement.goal_tile(u)
 	var delta:=(cell-goal).abs()
 	if order_rng.randi()%30==0 and maxi(delta.x,delta.y)>=2:
 		u.goal_cell=cell
@@ -299,7 +299,7 @@ func chase(u:Sim.Unit,v:Sim.Unit,cell:Vector2i):
 		u.replan=true
 	if u.replan and not u.moving and u.repath_delay<=0:
 		u.replan=false
-		sim.movement.pursue(u,v.pos)
+		sim.movement.pursue(u,sim.movement.anchor_point(u,v))
 
 func send_home(u:Sim.Unit):
 	clear_targets(u)
@@ -308,7 +308,7 @@ func send_home(u:Sim.Unit):
 	if u.moving:
 		u.keep_reserved_step()
 		return
-	u.course.clear()
+	u.stop_after_step()
 	if not u.pos.is_equal_approx(u.home): sim.movement.pursue(u,u.home)
 
 # CD 0xCDB2: one return order per recharge from rank IV onward.

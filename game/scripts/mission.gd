@@ -63,6 +63,12 @@ class Unit extends "res://scripts/ship_state.gd":
 	var cooling:=false
 	var rescan:=false
 	var goal_cell:=NO_CELL
+	# A computer ship follows the bends of the CD route one at a time.
+	# INF means no navigation goal.
+	var nav_goal:=Vector2.INF
+	var bends:Array[Vector2]=[]
+	# Movement.pilot plans the route on the ship's own turn.
+	var uncharted:=false
 	var moving := false
 	# CD 0xBBDF..0xBC9D commits the destination before 0xACB3
 	# interpolates the sprite. A new order starts at that same cell.
@@ -70,6 +76,12 @@ class Unit extends "res://scripts/ship_state.gd":
 		get: return course[0] if moving and not course.is_empty() else pos
 	var reserved: Rect2:
 		get: return Rect2(committed_pos-frame.size/2,frame.size)
+
+	# Where the ship is heading, even if the planned route stops short.
+	var destination:Vector2:
+		get:
+			if nav_goal.is_finite(): return nav_goal
+			return pos if course.is_empty() else course[-1]
 
 	func hull_anchor() -> Vector2:
 		return pos+Vector2(-frame.size.x,frame.size.y)/2
@@ -89,7 +101,13 @@ class Unit extends "res://scripts/ship_state.gd":
 		return Wait.RETRY if waiting in [15,80] else Wait.BLOCKED
 
 	# A combat pause preserves the wait counter. Cancellation resets it.
+	func forget_goal():
+		nav_goal=Vector2.INF
+		uncharted=false
+		bends.clear()
+
 	func keep_reserved_step():
+		forget_goal()
 		course.resize(1 if moving and not course.is_empty() else 0)
 
 	func stop_after_step():
@@ -153,7 +171,6 @@ class Unit extends "res://scripts/ship_state.gd":
 	var replan:=false # CD +0x164: a new goal waits for the end of the step
 	var academy_target:Unit
 	var academy_goal:=Vector2i(-1,-1)
-	var academy_delay:=0
 	var computer_pilot:=false
 	var repath_delay:=0
 	var navigating: bool:
@@ -583,6 +600,7 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	# 0x162EE changes allegiance in place. The pending step and the old
 	# destination survive until a hit response or a new order replaces them.
 	if not victim.alive:
+		victim.forget_goal()
 		victim.course.clear()
 		victim.moving=false
 	elif not source:
@@ -615,8 +633,9 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 		# CD 0x1639B assigns the capturing ship or station as the movement target.
 		if source and victim.kind<44 and victim.step_size>0:
 			victim.computer_pilot=victim.owner!=0
-			var destination:=victim.course[-1] if not victim.course.is_empty() else victim.pos
-			battle.set_pursuit(victim,source,cell_at(destination))
+			battle.set_pursuit(victim,source,cell_at(victim.destination))
+			# A player ship keeps the drawn route and moves by the player's rules.
+			if victim.owner==0: victim.forget_goal()
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
 	if not victim.alive and victim.kind>=PACK: movement.rebuild_paths()
 	if not victim.alive and victim.kind==21 and victim.hp[State.System.TECH]>0:

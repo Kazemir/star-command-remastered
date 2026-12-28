@@ -48,10 +48,11 @@ def fresh_cpu():
     return machine
 
 def check_nomad_position(u,cell,pixel,tick):
-    # Both hulls travel one pixel per axis per tick. The CD constructor
+    # Both hulls travel one pixel per axis per tick, two once promoted. The CD constructor
     # includes viewport origin (135,25) and 23 px to the bottom of the cell.
     for axis,c in enumerate(cell):
-        pixel[axis]+=max(-1,min(1,24*c-pixel[axis]))
+        speed=get(u+0xbc)
+        pixel[axis]+=max(-speed,min(speed,24*c-pixel[axis]))
     assert (get(u+0x2c),get(u+0x30))==cell,tick
     assert [get(u+0x24)-135,get(u+0x28)-48]==pixel,tick
 
@@ -188,13 +189,15 @@ def camp31_wave(isolated=False,rifleman=None):
         if rifleman and tick>=693:
             rifle_cell=rifle_steps.get(tick,rifle_cell)
             check_nomad_position(fleet[1],rifle_cell,rifle_pixel,tick)
-        if not isolated and not rifleman and tick<=1635:
+        if not isolated and not rifleman and tick<=3287:
             for n,u in enumerate(fleet):
                 if (tick,n) in events: states[n]=events[tick,n]
                 cell,xp=states[n]
                 if n not in pixels: pixels[n]=[24*c for c in cell]
                 check_nomad_position(u,cell,pixels[n],tick)
                 assert 5*get(u+0x18c)+get(u+0x188)==xp,(tick,n,xp)
+                # 0x158E8 applies a promoted ship's speed between steps.
+                run(0x158e8,0x158fd,ebp=u)
         if 1565<=tick<1800:
             assert get(ship+0x18c)==3 and get(ship+4)==school
             assert cpu.mem_read(ship+0x20c,1)==bytes([0])
@@ -203,7 +206,7 @@ def camp31_wave(isolated=False,rifleman=None):
         if tick==3287:
             assert get(pc)==6
             assert [(get(u+0x2c),get(u+0x30)) for u in fleet]==[
-                (108,84),(127,88),(129,102),(125,100),(118,84)]
+                (108,84),(117,84),(127,96),(125,100),(110,84)]
         if tick==3288: assert get(pc)==7 and all(get(u+0xe8)==3 for u in fleet)
     if rifleman:
         assert builds==[(495,14,138,96),(693,15,138,96),(891,15,exit_x,96)]
