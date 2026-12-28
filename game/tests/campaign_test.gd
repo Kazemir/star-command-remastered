@@ -1248,7 +1248,41 @@ func test_rewards():
 			check(sim.battle.shots.size()==count,"campaign salvo %d owner %d"%[kind,owner])
 			if kind==51: check(shooter.readiness==(9 if owner==0 else 0),"Mass Driver recharge %d"%owner)
 
+func test_narvek_countdown():
+	var lethal:=PackedInt32Array([10000,0,0,0,0,0,0,0])
+	var sim:=Sim.new(57)
+	for u in sim.units.duplicate():
+		if u.objective: sim.resolve_effect(u,lethal,0)
+	sim.mother.pos=sim.nav.get_point_position(sim.gates.find_key(58))
+	sim.check_gates()
+	check(sim.jump_to==58 and sim.victory_ticks==1 and not sim.campaign_won,"Narvek east gate during countdown")
+	var game:=Campaign.new()
+	game.path=OS.get_temp_dir().path_join("scr-narvek-%d.save"%OS.get_process_id())
+	game.begin()
+	game.checkpoint.sector=57
+	var east:=game.jump(sim)
+	east.check_gates()
+	check(east.sector_id==58 and east.victory_ticks==1 and not east.campaign_won,"Narvek countdown pauses outside 57")
+	east.jump_to=57
+	sim=game.jump(east)
+	sim.check_gates()
+	check(sim.goal_reached() and sim.victory_ticks==2,"Narvek countdown resumes on return")
+	game.erase()
+
+	# Compare the two possible outcomes at the start, middle and end.
+	for elapsed in [0,1,50,51,100,101]:
+		sim=Sim.new(57)
+		for u in sim.units.duplicate():
+			if u.objective: sim.resolve_effect(u,lethal,0)
+		for i in elapsed: sim.check_gates()
+		sim.resolve_effect(sim.mother,lethal,2)
+		sim.tick((floori((103-elapsed)/2.0)-1)*Sim.STEP_DT)
+		check(sim.finale_pending and not sim.campaign_won,"Narvek loss pending %d"%elapsed)
+		sim.tick(Sim.STEP_DT)
+		check(not sim.finale_pending and sim.finished and sim.campaign_won==(elapsed%2==0),"Narvek loss outcome %d"%elapsed)
+
 func test_campaign_losses():
+	test_narvek_countdown()
 	var switcher:=Sim.new(31).spawn(35,2,Vector2.ZERO,"Switcher")
 	var normal_title:=switcher.title
 	for tag in [-1,-2,-3,-4]:

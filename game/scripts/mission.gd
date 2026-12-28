@@ -263,7 +263,10 @@ var lock_open:=false
 var jump_to:=0
 var completed:Array=[]
 var reward_at:=-1.0
+const END_CHECKS:=102
 var victory_ticks:=0
+var finale_pending:bool:
+	get: return sector_id==57 and victory_ticks<END_CHECKS and (57 in completed or goal_reached())
 var campaign_won:=false
 # INTCAMP4: hostile flagships, ships, stations destroyed, then ships and stations built.
 var campaign_stats:=PackedInt32Array([0,0,0,0,0])
@@ -386,12 +389,15 @@ func check_gates():
 		if sector_id!=57:
 			reward_at=time+battle.destruction.remaining_ticks()*STEP_DT
 
-	# CD 0x16FC9: sector flag 2 suffices even with both enemy armies alive.
-	# In solo mode the check fires when the previous counter exceeds 100.
+	# CD 0x16ED1 precedes 0x16FC9. Loss and victory share 0xFA4C.
+	# Whichever check reaches 102 first ends the solo campaign.
 	if sector_id==57 and 57 in completed:
+		if not mother.alive:
+			victory_ticks+=1
+			if victory_ticks>=END_CHECKS: return
 		victory_ticks+=1
-		campaign_won=victory_ticks>101
-		return
+		campaign_won=victory_ticks>=END_CHECKS
+		if campaign_won or not mother.alive: return
 
 	var dest:=gate_at(cell)
 	if dest: jump_to=dest
@@ -613,14 +619,17 @@ func step_units():
 	movement.end_step()
 
 func tick(dt:float):
-	if campaign_won or (finished and not battle.destruction.active()): return
+	if campaign_won or (finished and not finale_pending and not battle.destruction.active()): return
 	step_fraction+=dt*STEP_HZ
 	var steps:=floori(step_fraction+0.000001)
 	step_fraction-=steps
 	for i in steps:
 		if finished:
-			if not battle.destruction.active(): break
+			if not battle.destruction.active() and not finale_pending: break
 			battle.advance_effects()
+			if finale_pending:
+				check_gates()
+				if campaign_won: break
 		else:
 			step_mission()
 			if jump_to or campaign_won: break
@@ -636,7 +645,9 @@ func step_mission():
 	update_exploration()
 	if battle:
 		battle.update()
-		if finished: return
+		if finished:
+			if finale_pending: check_gates()
+			return
 	mining.mine()
 	training.train()
 	if sector_id: check_gates()

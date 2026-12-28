@@ -158,6 +158,8 @@ func jump(sim:Sim) -> Sim:
 	checkpoint.seed=randi()
 	if current not in checkpoint.visited: checkpoint.visited.append(current)
 	var next:=restore()
+	# The CD counter pauses outside sector 57 during the same session.
+	next.victory_ticks=sim.victory_ticks
 	save()
 	return next
 

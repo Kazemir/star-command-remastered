@@ -1969,6 +1969,51 @@ cpu.mem_write(players+0x609,bytes([1]))
 put(0xd8271,0)
 put(0xfa4c,0)
 put(0x588ab,0)
+# CAMP-04. Run both solo checks in their actual order. Keep the guards
+# linked, with player 0 human, slot 1 inactive and no ending played yet.
+combat_cpu=cpu
+cpu=fresh_cpu()
+cpu.mem_write(0,bytes(combat_cpu.mem_read(0,0x400000)))
+put(0x58896,1)
+put(arena+0x1c,0xd00c0)
+cpu.mem_write(0xd00c0+0x609,bytes([1]))
+cpu.mem_write(0xd0d46,bytes([2]))
+cpu.mem_write(0xd0d63,bytes([0]))
+put(0x1bcea,0)
+for elapsed in range(102):
+    put(0xfa4c,elapsed)
+    put(0x422c,1)
+    put(0x588ab,0)
+    for ticks in range(1,53):
+        run(0x16c35,0x170a2,edi=arena)
+        if not get(0x422c): break
+    assert ticks==(103-elapsed)//2 and get(0x422c)==0
+    assert get(0x588ab)==int(elapsed%2==0)
+    run(0x318a5,0x318c1 if elapsed%2==0 else 0x31fc5)
+
+# The main loop calls the east gate check at 0x31670 before testing
+# 0x422c at 0x2c955. Skip the transition graphics and file I/O.
+put(0x1bcea,ship)
+put(ship+0xb8,0)
+for elapsed in (0,1,100):
+    put(0xfa4c,elapsed)
+    put(0x422c,1)
+    put(0x588ab,0)
+    run(0x16c35,0x170a2,edi=arena)
+    assert get(0xfa4c)==elapsed+1 and get(0x422c)==1
+    put(ship+0x2c,157,57)
+    run(0x36e05,0x372e1,eax=0)
+    put(ship+0x2c,158,57)
+    run(0x36e05,0x36e3b,eax=0)
+    run(0x36e50,0x36e57)
+    assert cpu.reg_read(x.UC_X86_REG_EAX)==1 and cpu.reg_read(x.UC_X86_REG_EDX)==0
+    run(0x36fb2,0x36fb8)
+    assert get(0xd8268)==8 and get(flag)==2
+    run(0x16c35,0x170a2,edi=arena)
+    assert get(0x588ab)==0 and get(0xfa4c)==elapsed+1
+    put(0xd8268,7)
+cpu=combat_cpu
+print("CD Narvek: 102 flagship loss timings and east exit during countdown OK")
 put(flag,1)
 run(0x16fc9,0x170a2,edi=arena)
 assert get(arena+0x44b0e)>0 and get(arena+0x44b12)==3 and get(0xfa4c)==0
