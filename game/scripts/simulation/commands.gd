@@ -214,7 +214,12 @@ func destroy(u:Sim.Unit):
 	if not u or u not in sim.units or u.kind<50 or u.owner!=0 or not u.alive: return
 	sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
 
+# CD 0xFD6D accepts classes 0, 1, 4 and 5. All of them are 46x46 hulls, so
+# both ships stay on the grid.
 func switch_places(actor:Sim.Unit,other:Sim.Unit) -> bool:
+	if other.frame.size!=actor.frame.size:
+		sim.notice.emit("Switcher не меняется местами с этим объектом")
+		return false
 	if not sim.battle.in_range(actor,other) or actor.readiness<Sim.State.READY:
 		sim.notice.emit("Switcher должен быть готов и находиться в радиусе цели")
 		return false

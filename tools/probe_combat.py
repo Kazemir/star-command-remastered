@@ -3467,3 +3467,34 @@ for tick in range(1,12):
     run(0xcb8f,0xceed,esi=u,edi=world,limit=50000)
     assert (get(u),len(shots))==(foe if tick>=10 else 0,int(tick==11)),(tick,get(u),len(shots))
 print("CD return: Spreadfire reset, scan 10, shot 11 OK")
+
+# 0xFD52 swaps only classes 0, 1, 4 and 5, the 46x46 hulls. It exchanges the
+# lower-left anchors and drops everyone else's movement target (+4) on either.
+switcher_cpu=fresh_cpu()
+main_cpu,cpu=cpu,switcher_cpu
+def skip_swap_service(machine,addr,size,_):
+    sp=machine.reg_read(x.UC_X86_REG_ESP)
+    machine.reg_write(x.UC_X86_REG_EIP,get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP,sp+4)
+for addr in (0x3656c,0x82cc,0x1f3df):
+    cpu.hook_add(UC_HOOK_CODE,skip_swap_service,begin=addr,end=addr)
+view,watcher=0x240000,0x250000
+for cls in range(9):
+    put(world,watcher)
+    put(world+8,view)
+    put(world+0xc,0)
+    put(watcher+4,target)
+    put(watcher+0x226,0)
+    for u,i,j in ((ship,20,30),(target,40,50)):
+        put(u+0xc,2,cls if u==target else 0)
+        put(u+0x24,24*i,24*j,i,j)
+        put(u+0xb8,0)
+    put(ship,target)
+    accepted=cls in (0,1,4,5)
+    run(0xfd52,0x1000b if accepted else 0xceed,esi=ship,edi=world)
+    where=lambda u:tuple(get(u+n) for n in (0x24,0x28,0x2c,0x30))
+    a,b=(480,720,20,30),(960,1200,40,50)
+    assert (where(ship),where(target))==((b,a) if accepted else (a,b)),cls
+    assert get(watcher+4)==(0 if accepted else target),cls
+cpu=main_cpu
+print("CD Switcher: classes 0, 1, 4 and 5 trade anchors, other hulls are refused OK")

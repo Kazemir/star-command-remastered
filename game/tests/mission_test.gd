@@ -2173,6 +2173,17 @@ func test_terran_roles():
 	sim.commands.select_unit(switcher)
 	var old:=switcher.pos
 	check(sim.commands.order(sim.mother.pos) and sim.mother.pos==old,"Switcher swaps allied ships")
+	# CD 0xFD6D accepts classes 0, 1, 4 and 5 only, all of them 46x46.
+	for kind in [40,42,61,66]:
+		var field:=Mission.new()
+		field.units.clear()
+		field.terrain_solid.clear()
+		field.movement.rebuild_paths()
+		var actor:=field.spawn(35,0,Vector2(503,480),"Switcher")
+		actor.readiness=10
+		var other:=field.spawn(kind,0,Vector2(599,480),"Other")
+		var place:=other.pos
+		check(not field.commands.switch_places(actor,other) and actor.pos==Vector2(503,480) and other.pos==place and actor.readiness==10,"Switcher refuses hull %d"%kind)
 	for kind in [36,37,38,40,42,43]:
 		sim=Mission.new()
 		var attacker:=sim.spawn(kind,0,Vector2(335,240),"attacker")
