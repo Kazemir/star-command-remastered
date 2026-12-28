@@ -110,6 +110,13 @@ func live_start():
 	for point in [Vector2i(24,85),Vector2i(28,92),Vector2i(16,95)]:
 		if not fly(point,sim.mother): return
 		sim.tick(1600*Sim.STEP_DT)
+	# Dismantle the starting outposts and let the shuttle collect the drops.
+	for station in sim.units.duplicate():
+		if station.owner==0 and station.kind>=50 and sim.cell_at(station.pos).x<40:
+			sim.commands.destroy(station)
+	for point in [Vector2i(16,100),Vector2i(29,110)]:
+		if not fly(point,sim.mother): return
+		sim.tick(1900*Sim.STEP_DT)
 	# Gather the western crystals before leaving for the final battle.
 	for point in [Vector2i(19,47),Vector2i(8,36)]:
 		if not fly(point,sim.mother): return
@@ -122,7 +129,7 @@ func live_start():
 	# Collect the crystals at the north gate before leaving for 43.
 	if not fly(Vector2i(91,9),sim.mother): return
 	sim.tick(3000*Sim.STEP_DT)
-	for point in [Vector2i(111,54),Vector2i(116,42),Vector2i(135,31)]:
+	for point in [Vector2i(83,9),Vector2i(99,10),Vector2i(111,54),Vector2i(116,42),Vector2i(135,31)]:
 		if not fly(point,sim.mother): return
 		sim.tick(800*Sim.STEP_DT)
 	if not travel(43): return
@@ -181,6 +188,28 @@ func live_start():
 	if not check(not sim.campaign_won and sim.units.filter(func(u): return u.objective).size()==5,"five Narvek modules still active"): return
 	print("Live opening reached 57 with shields ",sim.mother.hp[0]," and stock ",sim.stock)
 
+	if not hold_eastern_pass(): return
+	print("Narvek assault repelled, stock ",sim.stock)
+
+func hold_eastern_pass() -> bool:
+	var kills:=sim.campaign_stats[1]
+	if not fly(Vector2i(134,47),sim.mother): return false
+	if not build(48,Vector2i(139,44)) or not build(16,Vector2i(139,51)): return false
+	if not build(22): return false
+	var laser:Sim.Unit=sim.last_built
+	if not check(laser!=null and laser.kind==16,"Point Laser ready"): return false
+	# Free the Nomad base after launch and cover both lanes from the west.
+	sim.commands.destroy(sim.owned(71))
+	for y in [48,46,50,44]:
+		for x in [130,132]:
+			if not build(57,Vector2i(x,y)): return false
+	if not fly(Vector2i(142,37),sim.mother) or not fly(Vector2i(134,47),laser): return false
+	sim.tick(7500*Sim.STEP_DT)
+	if not check(not sim.finished and laser.alive and sim.mother.alive,"survive Narvek assault"): return false
+	if not check(sim.campaign_stats[1]>=kills+42,"repel Narvek fleet"): return false
+	var attackers:=sim.units.filter(func(u): return u.owner>1 and u.campaign_tag>0)
+	return check(attackers.is_empty() or (attackers.size()==1 and attackers[0].kind==10),"at most one Scrambler left")
+
 func cross_front_line() -> bool:
 	if not fly(Vector2i(23,71),sim.mother) or not build(48,Vector2i(18,70)): return false
 	if not build(62,Vector2i(26,70)): return false
@@ -228,8 +257,8 @@ func cross_honor_guard() -> bool:
 		if not build(63,Vector2i(75,41)): return false
 	sim.tick(900*Sim.STEP_DT)
 	if not fly(Vector2i(64,35),sim.mother) or not fly(Vector2i(35,54),sim.mother): return false
-	# The Nomad base draws fire while the flagship turns south.
-	if not build(16,Vector2i(41,58)) or not fly(Vector2i(30,79),sim.mother): return false
+	# Use gas for the decoy base and reserve five asteroids for Point Laser.
+	if not build(0,Vector2i(41,58)) or not fly(Vector2i(30,79),sim.mother): return false
 	return travel(58) and reload_game()
 
 func main_route():
