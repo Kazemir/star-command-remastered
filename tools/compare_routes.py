@@ -2,7 +2,7 @@
 
 First dump the port side:
   godot --headless --path game --script res://tests/route_dump.gd -- /tmp/routes.json
-Then: python tools/compare_routes.py /tmp/routes.json
+Then: python tools/compare_routes.py /tmp/routes.json [game/tests/cd_routes.txt]
 """
 import collections
 import json
@@ -82,6 +82,13 @@ def gap(a, b):
     return max(min(max(abs(p[0]-q[0]), abs(p[1]-q[1])) for q in b) for p in a)
 
 
+def arrival(cells, goal):
+    for i, (x, y) in enumerate(cells):
+        if 0 <= goal[0]-x <= 1 and 0 <= y-goal[1] <= 1:
+            return cells[:i+1]
+    return cells
+
+
 def direct(start, goal):
     cells = [start]
     while cells[-1] != goal:
@@ -98,6 +105,24 @@ if __name__ == '__main__':
         part = [r for r in rows if low <= max(abs(a-b) for a, b in zip(r[2], r[3])) < high]
         lost = sum(r[1] != 'arrived' for r in part)
         print(f'  {low}..{high-1} cells: {lost} of {len(part)} fail on CD ({100*lost/len(part):.0f}%)')
+    # The transcription has to agree on failures too. CD stops when the hull
+    # covers the goal tile, so drop the cells after that.
+    wrong = [r for r in rows if arrival(r[4], r[3]) != r[5][2]]
+    print(f'planner.gd: {len(rows)-len(wrong)} of {len(rows)} routes identical to CD')
+    for r in wrong[:5]:
+        print('  differs', r[0], r[2], r[3], r[1], len(r[4]), len(r[5][2]))
+    if len(sys.argv) > 2:
+        # Fixture for orders_test.gd: map, start, goal, then the CD corners.
+        lines = []
+        for number in list(maps)[::4]:
+            part = [r for r in rows if r[0] == number and r[4] != direct(r[2], r[3])]
+            lost = [r for r in part if r[1] != 'arrived']
+            for r in lost[:3]+[r for r in part if r[1] == 'arrived'][:5]:
+                cells = arrival(r[4], r[3])
+                corners = [c for i, c in enumerate(cells) if i in (0, len(cells)-1) or
+                           (c[0]*2, c[1]*2) != (cells[i-1][0]+cells[i+1][0], cells[i-1][1]+cells[i+1][1])]
+                lines.append(' '.join(map(str, [number, *r[2], *r[3], *sum(corners, ())])))
+        pathlib.Path(sys.argv[2]).write_text('\n'.join(lines)+'\n')
     bent = [r for r in rows if r[1] == 'arrived' and r[4] != direct(r[2], r[3])]
     print(f'{len(bent)} completed routes with obstacles')
     for k, name in enumerate(('computer', 'player')):

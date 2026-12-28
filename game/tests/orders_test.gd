@@ -2,6 +2,7 @@ extends SceneTree
 
 # Small independent scenarios at the boundary between orders, movement and fire.
 const Sim=preload("res://scripts/mission.gd")
+const Planner=preload("res://scripts/simulation/planner.gd")
 const ORIGIN:=Vector2(503,480)
 var failures:=0
 var checks:=0
@@ -228,6 +229,23 @@ func test_swap_across_map():
 	var enemy:=sim.spawn(33,2,ORIGIN+Vector2(96,0),"Enemy")
 	check(not sim.commands.switch_places(actor,enemy) and actor.pos==ORIGIN,"enemy hull is refused")
 
+# Exact CD 0x20622 routes, including the ones that stop at a wall.
+func test_cd_routes():
+	var sims:={}
+	var routes:=0
+	for line in FileAccess.get_file_as_string("res://tests/cd_routes.txt").strip_edges().split("\n"):
+		var row:=line.split_floats(" ")
+		var id:=int(row[0])
+		if not sims.has(id): sims[id]=Sim.new(id)
+		var cells:Array[Vector2i]=[Vector2i(row[1],row[2])]
+		for i in range(5,row.size(),2):
+			var corner:=Vector2i(row[i],row[i+1])
+			while cells[-1]!=corner: cells.append(cells[-1]+(corner-cells[-1]).sign())
+		var planner:=Planner.new(sims[id].nav,Vector2i(2,2))
+		if planner.route(cells[0],Vector2i(row[3],row[4]))==cells: routes+=1
+		else: check(false,"CD route "+line.left(60))
+	check(routes==61,"%d CD routes match"%routes)
+
 func _initialize():
 	test_blocked_raid(0)
 	test_blocked_raid(99)
@@ -242,5 +260,6 @@ func _initialize():
 	test_swap_cancel()
 	test_swap_drops_pursuit()
 	test_swap_across_map()
+	test_cd_routes()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=54 else 0)
+	quit(1 if failures or checks!=55 else 0)

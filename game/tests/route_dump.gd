@@ -2,8 +2,11 @@ extends SceneTree
 # Dump static occupancy and routes for random pairs of 2x2 anchors.
 # Input of tools/compare_routes.py: --script res://tests/route_dump.gd -- /tmp/routes.json
 const Sim=preload("res://scripts/mission.gd")
+const Planner=preload("res://scripts/simulation/planner.gd")
 func _initialize():
 	var galaxy:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/galaxy.json"))
+	var args:=OS.get_cmdline_user_args()
+	var shift:=int(args[1]) if args.size()>1 else 0
 	var out:={}
 	for key in galaxy:
 		var id:=int(key)
@@ -22,7 +25,7 @@ func _initialize():
 				for x in range(a.x,a.x+n.x):
 					if x>=0 and y>=0 and x<Sim.GRID.x and y<Sim.GRID.y: solid[y*Sim.GRID.x+x]=1
 		var rng:=RandomNumberGenerator.new()
-		rng.seed=id
+		rng.seed=id+shift
 		var pairs:=[]
 		var tries:=0
 		while pairs.size()<60 and tries<6000:
@@ -39,6 +42,8 @@ func _initialize():
 					cells.append([c.x,c.y])
 				if cells.is_empty(): ok=false
 				row.append(cells)
+			var plan:=Planner.new(nav,Vector2i(2,2))
+			row.append(plan.route(s,g).map(func(c): return [c.x,c.y]))
 			if ok: pairs.append(row)
 		# nav solids, to prove that both sides test the same footprint
 		var hulls:=[]
