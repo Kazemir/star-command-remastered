@@ -469,7 +469,7 @@ func check_title():
 	check(not menu.visible and app.sector.visible and app.sim.time==0,"resume on arrival")
 	var field=app.sector
 	check(field.units.sim==app.sim and field.resources.sim==app.sim and field.effects.sim==app.sim and field.fog.sim==app.sim,"render layers follow jump to sector 31")
-	check(field.get_node("Terrain").get_index()<field.resources.get_index() and field.resources.get_index()<field.units.get_index() and field.units.get_index()<field.effects.get_index() and field.effects.get_index()<field.fog.get_index(),"terrain, resources, units, effects and fog in draw order")
+	check(field.get_node("Terrain").get_index()<field.units.get_index() and field.units.get_index()<field.resources.get_index() and field.resources.get_index()<field.effects.get_index() and field.effects.get_index()<field.fog.get_index(),"terrain, units, resources, effects and fog in draw order")
 	await snap("arrival")
 	var entry:Vector2=app.sim.mother.pos
 	await check_defeat(0,31,true)
