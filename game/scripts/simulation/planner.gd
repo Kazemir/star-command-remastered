@@ -37,13 +37,14 @@ func is_open(cell:Vector2i) -> bool:
 func covers(cell:Vector2i,goal:Vector2i) -> bool:
 	return goal.x>=cell.x and goal.x<cell.x+span.x and goal.y<=cell.y and goal.y>cell.y-span.y
 
-# Every cell from start to where the ship stops.
-func route(start:Vector2i,goal:Vector2i) -> Array[Vector2i]:
+# Every cell from start to where the ship stops. exact goes on until the
+# anchor itself stands on the goal, for explicit landing slots.
+func route(start:Vector2i,goal:Vector2i,exact:=false) -> Array[Vector2i]:
 	var cells:Array[Vector2i]=[start]
 	var cell:=start
 	for bend in bends(start,goal):
 		while cell!=bend:
-			if covers(cell,goal): return cells
+			if not exact and covers(cell,goal): return cells
 			var next:Vector2i=cell+(bend-cell).sign()
 			if not is_open(next): return cells
 			cell=next

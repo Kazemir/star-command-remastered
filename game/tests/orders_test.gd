@@ -243,6 +243,8 @@ func test_cd_routes():
 	var sims:={}
 	var routes:=0
 	var flights:=0
+	var clicks:=0
+	var rescued:=0
 	for line in FileAccess.get_file_as_string("res://tests/cd_routes.txt").strip_edges().split("\n"):
 		var row:=line.split_floats(" ")
 		var id:=int(row[0])
@@ -256,8 +258,25 @@ func test_cd_routes():
 		else: check(false,"CD route "+line.left(60))
 		if flown(sims[id],cells,Vector2i(row[3],row[4])): flights+=1
 		else: check(false,"computer flight "+line.left(60))
+		var goal:=Vector2i(row[3],row[4])
+		var clicked:=click_route(sims[id],cells[0],goal)
+		if covers(cells[-1],goal): clicks+=int(clicked==cells)
+		else: rescued+=int(covers(clicked[-1],goal))
 	check(routes==61,"%d CD routes match"%routes)
 	check(flights==61,"%d computer flights match"%flights)
+	# The player gets an ordinary search only where CD gives up.
+	check(clicks+rescued==61 and rescued>0,"%d player clicks follow CD, %d more arrive anyway"%[clicks,rescued])
+
+func covers(cell:Vector2i,goal:Vector2i) -> bool:
+	return Rect2i(cell+Vector2i.UP,Vector2i(2,2)).has_point(goal)
+
+func click_route(sim:Sim,start:Vector2i,goal:Vector2i) -> Array[Vector2i]:
+	sim.units.assign(sim.units.filter(func(u): return u.kind>=44))
+	var ship:=sim.spawn(14,0,sim.nav.get_point_position(start),"Spreadfire")
+	sim.movement.route([ship],sim.nav.get_point_position(goal),{},Sim.Movement.Route.CLICK)
+	var cells:Array[Vector2i]=[start]
+	for point in ship.course: cells.append(sim.cell_at(point))
+	return cells
 
 # A computer ship reserves the same cells one by one. It waits at a wall
 # where the CD route ends instead of finding another way.
@@ -289,4 +308,4 @@ func _initialize():
 	test_swap_across_map()
 	test_cd_routes()
 	print("Orders: ",checks," checks, ",failures," failures")
-	quit(1 if failures or checks!=56 else 0)
+	quit(1 if failures or checks!=57 else 0)

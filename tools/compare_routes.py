@@ -125,7 +125,7 @@ if __name__ == '__main__':
         pathlib.Path(sys.argv[2]).write_text('\n'.join(lines)+'\n')
     bent = [r for r in rows if r[1] == 'arrived' and r[4] != direct(r[2], r[3])]
     print(f'{len(bent)} completed routes with obstacles')
-    for k, name in enumerate(('computer', 'player')):
+    for k, name in enumerate(('player click', 'player attack')):
         gaps = [max(gap(r[4], r[5][k]), gap(r[5][k], r[4])) for r in bent]
         same = sum(r[4] == r[5][k] for r in bent)
         ratio = sorted((len(r[4])-1)/(len(r[5][k])-1) for r in bent)
