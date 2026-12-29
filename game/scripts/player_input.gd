@@ -55,7 +55,6 @@ func setup(host,ui:CanvasLayer):
 	cursor.centered=false
 	cursor.scale=Vector2(2,2)
 	pointer=get_viewport().get_mouse_position()
-	Input.mouse_mode=Input.MOUSE_MODE_HIDDEN
 	get_window().focus_exited.connect(release_camera)
 	get_window().focus_exited.connect(func(): window_active=false)
 	get_window().focus_entered.connect(func(): window_active=true)
@@ -332,7 +331,12 @@ func update_cursor(dt:float,demolish:bool):
 	cursor.frame_coords=Vector2i(4-absi(4-int(cursor_phase)),row)
 	# DOS draws the bottom row at mouse Y + 23, even for the round pointer.
 	cursor.position=pointer.round()+Vector2.DOWN*cursor.scale.y
-	cursor.visible=not app.session.movie.visible and get_viewport().get_visible_rect().has_point(pointer)
+	var movie:bool=app.session.movie.visible
+	var inside:=pointer_inside and get_viewport().get_visible_rect().has_point(pointer)
+	cursor.visible=inside and not movie
+	# macOS hides the system cursor on the whole screen, not only over the game.
+	var mode:=Input.MOUSE_MODE_HIDDEN if inside or movie else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode!=mode: Input.mouse_mode=mode
 
 func _process(dt):
 	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))

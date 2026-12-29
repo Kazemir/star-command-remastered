@@ -161,6 +161,13 @@ func check_edge_scroll():
 	get_window().mouse_exited.emit()
 	controls._process(.1)
 	check(app.focus==center,"pointer outside the window does not scroll")
+	check(Input.mouse_mode==Input.MOUSE_MODE_VISIBLE and not controls.cursor.visible,"system cursor returns outside the window")
+	move_pointer(right)
+	controls._process(0.0)
+	check(Input.mouse_mode==Input.MOUSE_MODE_HIDDEN and controls.cursor.visible,"game cursor returns inside the window")
+	move_pointer(Vector2(-5,middle.y))
+	controls._process(0.0)
+	check(Input.mouse_mode==Input.MOUSE_MODE_VISIBLE and not controls.cursor.visible,"system cursor during a drag past the edge")
 	travel.call(right,[])
 	get_window().focus_exited.emit()
 	controls._process(.1)
@@ -731,6 +738,8 @@ func run(scene):
 	await get_tree().create_timer(.25).timeout
 	app.set_physics_process(false)
 	DisplayServer.window_set_input_event_callback(func(_event): pass,get_window().get_window_id())
+	# Focus and pointer crossings of the real window would also change the state.
+	DisplayServer.window_set_window_event_callback(func(_event): pass,get_window().get_window_id())
 	await check_real_input()
 	var m=app.sim
 	check(app.audio.muted and not app.audio.score.playing,"silent startup")
