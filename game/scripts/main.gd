@@ -63,6 +63,7 @@ func _physics_process(dt):
 	session.advance(dt)
 
 func set_fullscreen(enabled:bool):
+	controls.free_pointer()
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if enabled else DisplayServer.WINDOW_MODE_WINDOWED)
 
 func set_preference(key:String,value,save:=true):

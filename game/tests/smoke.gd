@@ -123,6 +123,43 @@ func move_pointer(p:Vector2):
 	motion.position=p
 	get_viewport().push_input(motion,true)
 
+# Confinement grabs the real mouse, so it is on only within one frame here.
+func check_confined_pointer():
+	var controls=app.controls
+	var old_pointer:Vector2=controls.pointer
+	var old_focus:Vector2=app.focus
+	var size:=get_viewport().get_visible_rect().size
+	var mode:=func() -> int:
+		controls._process(0.0)
+		return Input.mouse_mode
+	controls.can_confine=true
+	controls.window_active=true
+	get_window().mouse_exited.emit()
+	check(mode.call()==Input.MOUSE_MODE_VISIBLE,"pointer outside is not dragged into the battle")
+	move_pointer(size*.5)
+	check(mode.call()==Input.MOUSE_MODE_CONFINED_HIDDEN and controls.cursor.visible,"battle keeps the pointer in the window")
+	move_pointer(Vector2(size.x+3,size.y*.5))
+	get_window().mouse_exited.emit()
+	check(mode.call()==Input.MOUSE_MODE_CONFINED_HIDDEN and controls.cursor.visible and controls.edge_direction()==Vector2.RIGHT,"edge keeps the pointer and scrolls")
+	app.session.paused=true
+	check(mode.call()==Input.MOUSE_MODE_HIDDEN,"pause frees the pointer")
+	app.session.paused=false
+	check(mode.call()==Input.MOUSE_MODE_CONFINED_HIDDEN,"resume confines again")
+	get_window().focus_exited.emit()
+	check(mode.call()==Input.MOUSE_MODE_VISIBLE and not controls.cursor.visible,"other program gets the pointer")
+	get_window().focus_entered.emit()
+	check(mode.call()==Input.MOUSE_MODE_CONFINED_HIDDEN,"return to the battle")
+	app.menu.visible=true
+	check(mode.call()==Input.MOUSE_MODE_HIDDEN,"menu frees the pointer")
+	app.menu.visible=false
+	controls.free_pointer()
+	check(Input.mouse_mode==Input.MOUSE_MODE_VISIBLE and mode.call()==Input.MOUSE_MODE_HIDDEN,"switching the window mode frees the pointer")
+	controls.can_confine=false
+	controls.free_until=0
+	app.focus=old_focus
+	app.update_camera()
+	move_pointer(old_pointer)
+
 # CD 0x5C53. The first steps take a third of the arrow key speed, then two.
 func check_edge_scroll():
 	var controls=app.controls
@@ -770,6 +807,7 @@ func run(scene):
 	app=scene
 	await get_tree().create_timer(.25).timeout
 	app.set_physics_process(false)
+	app.controls.can_confine=false
 	DisplayServer.window_set_input_event_callback(func(_event): pass,get_window().get_window_id())
 	# Focus and pointer crossings of the real window would also change the state.
 	DisplayServer.window_set_window_event_callback(func(_event): pass,get_window().get_window_id())
@@ -780,6 +818,7 @@ func run(scene):
 	check_captions()
 	await check_title()
 	await check_top_bar(m)
+	check_confined_pointer()
 	await check_edge_scroll()
 	check_distant_sound()
 	var prior_pointer:Vector2=app.controls.pointer

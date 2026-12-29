@@ -16,6 +16,8 @@ const EDGE_STEPS:=3
 var pointer := Vector2.ZERO
 var pointer_inside:=false
 var window_active:=true
+var can_confine:=not OS.has_feature("web")
+var free_until:=0
 var edge_time:=0.0
 var cursor:=Sprite2D.new()
 var cursor_phase:=0.0
@@ -314,33 +316,59 @@ func over_hud() -> bool:
 func axis(a:Key,b:Key) -> int:
 	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
 
+func battle_active() -> bool:
+	return not app.menu.visible and not app.test_view and not app.session.paused and not sim.finished
+
+func fullscreen() -> bool:
+	return get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
+
+# A confined macOS window cannot be resized, and going full screen is animated.
+func free_pointer():
+	free_until=Time.get_ticks_msec()+2000
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+# Keeps the pointer in a windowed battle, so the edges scroll as in DOS.
+# It never pulls in a pointer that is still outside.
+func confines(inside:bool) -> bool:
+	if not can_confine or not window_active or not battle_active(): return false
+	if fullscreen() or Time.get_ticks_msec()<free_until: return false
+	return inside or Input.mouse_mode==Input.MOUSE_MODE_CONFINED_HIDDEN
+
 func edge_direction() -> Vector2:
 	if not pointer_inside or not window_active or holding or panning or hud.minimap.dragging: return Vector2.ZERO
 	var size:=get_viewport().get_visible_rect().size
-	var full:=get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
-	var zone:=EDGE_FULLSCREEN if full else EDGE
+	var zone:=EDGE_FULLSCREEN if fullscreen() else EDGE
 	return Vector2(int(pointer.x>=size.x-zone)-int(pointer.x<zone),int(pointer.y>=size.y-zone)-int(pointer.y<zone))
 
 func update_cursor(dt:float,demolish:bool):
 	# CD 0x3EDC and 0x4B54 share a ping-pong counter across the three rows.
 	cursor_phase=fmod(cursor_phase+dt*Sim.STEP_HZ,8.0)
 	var row:=0
-	if not app.menu.visible and not app.test_view and not app.session.paused and not sim.finished:
+	if battle_active():
 		if placing>=0: row=2
 		elif demolish: row=1
 	cursor.frame_coords=Vector2i(4-absi(4-int(cursor_phase)),row)
+	var movie:bool=app.session.movie.visible
+	var screen:=get_viewport().get_visible_rect()
+	var inside:=pointer_inside and window_active and screen.has_point(pointer)
+	var confined:=confines(inside)
+	if confined:
+		# The border itself may report an exit or a point past the last pixel.
+		inside=true
+		pointer_inside=true
+		pointer=pointer.clamp(Vector2.ZERO,screen.size-Vector2.ONE)
 	# DOS draws the bottom row at mouse Y + 23, even for the round pointer.
 	cursor.position=pointer.round()+Vector2.DOWN*cursor.scale.y
-	var movie:bool=app.session.movie.visible
-	var inside:=pointer_inside and get_viewport().get_visible_rect().has_point(pointer)
 	cursor.visible=inside and not movie
 	# macOS hides the system cursor on the whole screen, not only over the game.
-	var mode:=Input.MOUSE_MODE_HIDDEN if inside or movie else Input.MOUSE_MODE_VISIBLE
+	var mode:=Input.MOUSE_MODE_VISIBLE
+	if confined: mode=Input.MOUSE_MODE_CONFINED_HIDDEN
+	elif inside or movie: mode=Input.MOUSE_MODE_HIDDEN
 	if Input.mouse_mode!=mode: Input.mouse_mode=mode
 
 func _process(dt):
 	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
-	if app.menu.visible or app.test_view or app.session.paused or sim.finished:
+	if not battle_active():
 		edge_time=0.0
 		return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
