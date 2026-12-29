@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://scripts/hud/top_bar.gd" id="1"]
 
 [node name="TopBar" type="Control"]
+custom_minimum_size = Vector2(0, 60)
 offset_right = 1440.0
 offset_bottom = 60.0
 mouse_filter = 2

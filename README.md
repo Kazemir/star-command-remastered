@@ -270,10 +270,13 @@ mkdir -p build
 ```sh
 mkdir -p build/macOS
 "$GODOT" --headless --path game --export-release macOS "../build/macOS/Star Command • Remastered.app"
+python3 tools/check_export.py "build/macOS/Star Command • Remastered.app"
 open "build/macOS/Star Command • Remastered.app"
 ```
 
 Приложению не нужны Godot и папка проекта. Оно работает на Apple Silicon (macOS 13 и новее) и Intel (macOS 11 и новее) и использует те же сохранения и настройки, что и запуск из проекта. Подпись локальная, без нотаризации Apple. На другом Mac первый запуск нужно разрешить в «Системные настройки → Конфиденциальность и безопасность». Внутри лежат графика и звук оригинальной игры, поэтому сборка предназначена для личного использования.
+
+[Проверка экспорта](tools/check_export.py) сравнивает размеры и положение элементов панелей и меню в сборке и в проекте. Тесты запускаются из проекта и таких потерь не видят.
 
 #### Сборка для браузера
 
@@ -282,6 +285,7 @@ open "build/macOS/Star Command • Remastered.app"
 ```sh
 mkdir -p build/web
 "$GODOT" --headless --path game --export-release Web ../build/web/index.html
+python3 tools/check_export.py build/web/index.pck
 python3 -m http.server 8137 --bind 127.0.0.1 --directory build/web
 ```
 
