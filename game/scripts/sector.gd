@@ -30,6 +30,7 @@ func setup(model:Sim):
 
 func refresh():
 	fog.refresh_fog()
+	$Terrain.refresh()
 	$Gates.queue_redraw()
 	units.queue_redraw()
 	resources.queue_redraw()

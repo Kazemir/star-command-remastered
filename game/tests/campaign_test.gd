@@ -44,6 +44,40 @@ func test_solinite():
 
 const SECTOR_ART:={10:12,13:5,20:20,23:2,30:6,31:2,32:2,34:2,35:8,48:38,53:5,57:5,66:24,77:18}
 
+# CD 0x527D draws the gates as still tiles. 0xD8A2 and 0xEBC5 swap the 25
+# tiles of a hyperlock for the open ones.
+func test_gate_art():
+	for id in [32,21,38]:
+		var field:=Sim.new(id,Vector2i(80,60),1)
+		var terrain=preload("res://scenes/world/terrain.tscn").instantiate()
+		terrain.setup(field)
+		var layer:=terrain.get_node_or_null("Gates") as TileMapLayer
+		var expected:={}
+		for y in 120:
+			for x in 160:
+				var tile:=int(field.data.terrain[y][x])
+				if id!=32 and tile>=6175 and tile<6200 or tile>=6225 and tile<6245: expected[Vector2i(x,y)]=tile
+		check(layer!=null and layer.material.get_shader_parameter("original_palette")==true and gate_tiles(layer)==expected,"gates keep the CD colours %d"%id)
+		if id!=32:
+			field.unlock()
+			terrain.refresh()
+			for cell in expected:
+				if expected[cell]<6200: expected[cell]+=25
+			check(layer!=null and gate_tiles(layer)==expected,"open hyperlock turns green %d"%id)
+		terrain.free()
+	var Gates:=preload("res://scripts/world/gates.gd")
+	# Sector 32: north tiles 60..64, south 90..94, west 35..39, east 40..44.
+	for sample in [[Vector2i(61,1),Vector2(1500,44)],[Vector2i(91,119),Vector2(2220,2836)],[Vector2i(0,37),Vector2(44,900)],[Vector2i(158,42),Vector2(3796,1020)]]:
+		check(Gates.label_center(sample[0])==sample[1],"gate number is centred %s"%sample[0])
+
+func gate_tiles(layer:TileMapLayer) -> Dictionary:
+	var tiles:={}
+	if layer:
+		for cell in layer.get_used_cells():
+			var at:=layer.get_cell_atlas_coords(cell)
+			tiles[cell]=6000+at.y*30+at.x
+	return tiles
+
 func test_sector_art(field:Sim):
 	var view:=preload("res://scripts/world/units.gd").new()
 	view.sim=field
@@ -1135,6 +1169,7 @@ func test_return_during_combat():
 	disk.erase()
 
 func _init():
+	test_gate_art()
 	test_slots()
 	test_return_during_combat()
 	test_enemy_harvest()

@@ -1,7 +1,32 @@
 extends Node2D
 const Sim=preload("../mission.gd")
+var model:Sim
+var gates:TileMapLayer
+var lock_shown:=false
+
+func refresh():
+	if gates and model.lock_open and not lock_shown: open_lock()
+
+# CD 0xD8A2 and 0xEBC5: tiles 6200-6224 replace the red lock.
+func open_lock():
+	lock_shown=true
+	for cell in gates.get_used_cells():
+		var at:=gates.get_cell_atlas_coords(cell)
+		var id:=at.y*30+at.x
+		if id>=175 and id<200: gates.set_cell(cell,3,Vector2i((id+25)%30,floori((id+25)/30.0)))
+
+# Same tiles as the asteroids, in the original palette.
+func plain_layer(id:String) -> TileMapLayer:
+	var layer:=TileMapLayer.new()
+	layer.name=id
+	layer.tile_set=$Asteroids.tile_set
+	layer.material=$Asteroids.material.duplicate()
+	layer.material.set_shader_parameter("original_palette",true)
+	add_child(layer)
+	return layer
 
 func setup(sim:Sim):
+	model=sim
 	var rocks:TileMapLayer=$Asteroids
 	rocks.tile_set=TileSet.new()
 	rocks.tile_set.tile_size=Vector2i(24,24)
@@ -26,16 +51,14 @@ func setup(sim:Sim):
 			if id>=6000:
 				if not sim.sector_id: continue
 				var layer:=rocks
+				var module:=id>=6175 and id<6225 or id>=6250 and id<6300
 				# 6225–6244 are gates. Locks in 21/38 reuse 6175–6199 without SHIPSC.
-				if sim.data.has("sector_sprites") and (id>=6175 and id<6225 or id>=6250 and id<6300):
-					if not hull:
-						hull=TileMapLayer.new()
-						hull.name="SectorHull"
-						hull.tile_set=rocks.tile_set
-						hull.material=rocks.material.duplicate()
-						hull.material.set_shader_parameter("original_palette",true)
-						add_child(hull)
+				if module and sim.data.has("sector_sprites"):
+					if not hull: hull=plain_layer("SectorHull")
 					layer=hull
+				elif id>=6225 and id<6245 or id>=6175 and id<6200 and sim.sector_id in [21,38]:
+					if not gates: gates=plain_layer("Gates")
+					layer=gates
 				layer.set_cell(Vector2i(x,y),3,Vector2i((id-6000)%30,floori((id-6000)/30.0)))
 				continue
 			var idx := id%3000
