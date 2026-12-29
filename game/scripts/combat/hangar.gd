@@ -55,7 +55,7 @@ func sortie(u:Sim.Unit,v:Sim.Unit):
 		f.row=sim.data.wings[str(u.kind)][u.owner][2]
 		fighters.append(f)
 		if not omni: u.readiness=-150
-		sim.sound.emit(HANGAR_SOUND)
+		sim.sound.emit(HANGAR_SOUND,u.pos)
 
 # 0x1E10C dispatches by fighter model. The two guided variants fire
 # from the craft but credit the parent ship like the fixed shots.
@@ -78,7 +78,7 @@ func fighter_volley(f:Shots.Fighter):
 		battle.fixed_shot(f.source,f.target,f.pos,12)
 	f.ammo-=1
 	f.cooldown=FIGHTER_INTERVAL[kind]
-	sim.sound.emit(FIGHTER_SOUND[kind])
+	sim.sound.emit(FIGHTER_SOUND[kind],f.pos)
 
 func fly():
 	var active:Array[Shots.Fighter]=[]

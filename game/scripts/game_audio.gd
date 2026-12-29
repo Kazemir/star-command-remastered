@@ -14,6 +14,14 @@ var voices:Dictionary[int,AudioStream]={}
 @onready var score:AudioStreamPlayer=$Score
 var model:Sim
 var last_sound_frame:Dictionary={}
+# CD 0x3656C plays field effects on eight channels and drops the ninth.
+const CHANNELS:=8
+# World pixels from the screen center to the end of the first CD zone.
+const REACH:=500.0
+var channels:Array[AudioStreamPlayer]=[]
+var levels:Array[float]=[]
+# Effects started in this frame, by index: [frame, channel].
+var started:Dictionary={}
 
 func setup(host):
 	app=host
@@ -24,6 +32,11 @@ func setup(host):
 		player.volume_db=-13
 		add_child(player)
 		sounds.append(player)
+	for i in CHANNELS:
+		var player:=AudioStreamPlayer.new()
+		add_child(player)
+		channels.append(player)
+		levels.append(1.0)
 	# UI feedback stays audible while gameplay audio is paused.
 	ui_sound.volume_db=-13
 	# Keep speech intelligible when a second command follows a selection.
@@ -45,12 +58,14 @@ func bind(field:Sim):
 		model.voice.disconnect(play_voice)
 	stop_effects()
 	last_sound_frame.clear()
+	started.clear()
 	model=field
 	model.voice.connect(play_voice)
 	model.sound.connect(play_sound)
 
 func stop_effects():
 	for player in sounds: player.stop()
+	for player in channels: player.stop()
 
 func stop_audio():
 	score.stop()
@@ -65,6 +80,10 @@ func apply_audio():
 		player.volume_db=prefs.volume(channel,-9 if player==radio else -13)
 		if muted or not prefs.values[channel]: player.stop()
 		player.stream_paused=app.session.paused and not app.test_view
+	for i in CHANNELS:
+		channels[i].volume_db=prefs.volume("effects",-13)+linear_to_db(levels[i])
+		if muted or not prefs.values.effects: channels[i].stop()
+		channels[i].stream_paused=app.session.paused and not app.test_view
 	score.volume_db=prefs.volume("music",-19)
 	app.session.movie.volume_db=-80.0 if muted else prefs.volume("effects",-6)
 	var silent:bool=(app.menu.visible and app.menu.page=="movie") or muted or not prefs.values.music or (app.session.paused and not app.menu.visible and not app.test_view)
@@ -86,11 +105,44 @@ func play_voice(fx:int):
 	radio.stream=voices[fx]
 	radio.play()
 
-func play_sound(n:int):
+# Distance 1 ends the first CD zone, 2 the second. The levels are the CD's,
+# where a click has 90. Its first two zones rise with distance, see combat.md.
+static func loudness(distance:float,wave:=false) -> float:
+	if wave: return (40.0 if distance<1 else 30.0 if distance<2 else 10.0)/90
+	if distance<1: return lerpf(88,25,distance)/90
+	return lerpf(25,10,minf(distance-1,1))/90
+
+func level_at(at:Vector2,n:int) -> float:
+	# A zoomed out view shows more than the CD screen, so the zones grow.
+	var view:Vector2=app.world_rect().size
+	var away:Vector2=(at-app.focus).abs()
+	return loudness(maxf(away.x,away.y)/maxf(REACH,maxf(view.x,view.y)*.5),n==Sim.LEARN_SOUND)
+
+func play_at(n:int,at:Vector2):
+	var frame:=Engine.get_process_frames()
+	var level:=level_at(at,n)
+	var latest:Array=started.get(n,[-1,0])
+	var i:int=latest[1]
+	if latest[0]==frame:
+		# A volley is one sample. Copies in step would only add up and clip.
+		if level<=levels[i]: return
+	else:
+		i=channels.find_custom(func(player): return not player.playing)
+		if i<0: return
+		started[n]=[frame,i]
+		channels[i].stream=sounds[n].stream
+		channels[i].play()
+	levels[i]=level
+	channels[i].volume_db=prefs.volume("effects",-13)+linear_to_db(level)
+
+func play_sound(n:int,at:=Vector2.INF):
+	if at!=Vector2.INF:
+		if not muted and prefs.values.effects: play_at(n,at)
+		return
 	var frame:=Engine.get_process_frames()
 	if muted or not prefs.values.effects or last_sound_frame.get(n,-1)==frame: return
 	last_sound_frame[n]=frame
-	if (n in [Sim.LEARN_SOUND,Sim.LEVEL_SOUND] or n>=11) and sounds[n].playing: return
+	if n>=11 and sounds[n].playing: return
 	sounds[n].play()
 
 func flagship_sound():

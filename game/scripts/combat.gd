@@ -371,7 +371,7 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if u.kind in [DRIVER,14]:
 		u.heat+=5
 		if u.heat>50: u.cooling=true
-	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind])
+	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind],u.pos)
 
 func aim_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
 	if u.kind==66: return v.pos
@@ -440,7 +440,7 @@ func intercept(u:Sim.Unit):
 			if maxf(d.x,d.y)<u.stats[10]: first=s
 	if not first: return
 	fx.laser(u.pos,first)
-	if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND)
+	if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND,u.pos)
 	first.durability-=2+int(u.level>=4)+int(u.level>=7)
 	if first.durability>0: return
 	# 0xE935: the round explodes on this tick's impact pass.
@@ -449,7 +449,7 @@ func intercept(u:Sim.Unit):
 	u.spend_charge()
 	if u.gain_credit():
 		u.start_wave(Sim.Wave.LEVEL,sim.time)
-		sim.sound.emit(Sim.LEVEL_SOUND)
+		if u.owner==0: sim.sound.emit(Sim.LEVEL_SOUND,u.pos)
 
 # CD 0xDD48: no hull alignment required. Both projectiles leave the
 # flagship with model 37 and the same +/- quarter-turn as a Missile Base.
@@ -493,7 +493,7 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 		if u.kind in [6,37,50,BASE]: s.pos.y-=8
 		if u.kind!=EXPLORER or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
-	sim.sound.emit(GUIDED[BASE if u.armed_flagship else u.kind])
+	sim.sound.emit(GUIDED[BASE if u.armed_flagship else u.kind],u.pos)
 
 # 0x15982 and 0x15C27: resolve the whole impact area on arrival.
 # A straight shot can miss its intended target and hit another hull.
@@ -530,7 +530,7 @@ func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
 	if v.alive:
 		if v.owner!=previous: respond_after_capture(v,previous,locked)
 		elif source or v.kind==6: respond(v)
-		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2))
+		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2),v.pos)
 	contacts+=1
 
 # CD 0x16134 runs before 0x16289. The original AI owner cancels a
@@ -621,7 +621,7 @@ func auto_repair(u:Sim.Unit):
 	s.secondary=goal
 	s.pos=u.pos+Vector2(0,-8)+step_vector(goal)*s.speed
 	repairs.append(s)
-	sim.sound.emit({1:41,12:48,23:50,34:30}[u.kind])
+	sim.sound.emit({1:41,12:48,23:50,34:30}[u.kind],u.pos)
 
 # Three station orders use the same launch at 0x17FC8. A 46px projectile
 # starts at (+46,-70) relative to the 92px station's lower-left corner.
@@ -649,11 +649,11 @@ func loss_feedback(v:Sim.Unit):
 	# The campaign loss screen plays FX-114 as its first sample.
 	if v.kind==Sim.PACK or (sim.sector_id and v==sim.mother): return
 	if v.is_flagship or v.frame.size.x==23:
-		sim.sound.emit(SMALL_LOSS_SOUND)
+		sim.sound.emit(SMALL_LOSS_SOUND,v.pos)
 	elif v.kind>=66 or v.kind in [7,18,29,40]:
-		sim.sound.emit(LARGE_LOSS_SOUND)
+		sim.sound.emit(LARGE_LOSS_SOUND,v.pos)
 	else:
-		sim.sound.emit(LOSS_SOUND)
+		sim.sound.emit(LOSS_SOUND,v.pos)
 
 # CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
 func idle_turn(u:Sim.Unit):

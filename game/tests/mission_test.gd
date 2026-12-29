@@ -911,7 +911,10 @@ func test_all_panels():
 		branch.slots.assign(range(16))
 		var panel:=16*race
 		var sounds:Array[int]=[]
-		sim.sound.connect(func(index): sounds.append(index))
+		var places:Array[Vector2]=[]
+		sim.sound.connect(func(index,at):
+			sounds.append(index)
+			places.append(at))
 		for slot in [0,8,9,10,11,14,1,2,3,4,5,6,7,12,13,15]:
 			var id:int=panel+slot
 			var kind:=Mission.Research.kind_for(id)
@@ -926,7 +929,7 @@ func test_all_panels():
 			check(sim.construction.build(id,point),"order %d"%id)
 			var expected:=Mission.UNIT_BUILT_SOUND if kind<44 else Mission.STATION_BUILT_SOUND
 			if slot==15: expected=Mission.ABILITY_SOUNDS[race]
-			check(sounds==[expected],"single production sound %d"%id)
+			check(sounds==[expected] and places.back()==Vector2.INF,"single production sound %d"%id)
 			var cost:Array=sim.data.costs[id]
 			for i in Mission.MATERIALS.size(): before[Mission.MATERIALS[i]]-=int(cost[i])
 			check(sim.stock==before and sim.production==maxi(0,15-int(cost[5])),"cost %d"%id)
@@ -956,7 +959,7 @@ func test_radio():
 	var spoken:Array[int]=[]
 	var effects:Array[int]=[]
 	sim.voice.connect(func(fx): spoken.append(fx))
-	sim.sound.connect(func(index): effects.append(index))
+	sim.sound.connect(func(index,_at): effects.append(index))
 	sim.commands.select_unit(sim.owned(73))
 	sim.commands.select_unit(sim.academy)
 	sim.commands.select_unit(sim.find_type(71))
@@ -1171,11 +1174,36 @@ func test_school_contact():
 			for x in range(-2,3): expected.append(Vector2i(x,y))
 		check(cells==expected,"type %d studies at %d touching cells"%[u.kind,cells.size()])
 
+# CD 0x3656C. The original gets louder with distance inside each zone. The
+# port keeps its zones and levels but fades out. 90 is the level of a click.
+func test_loudness():
+	var audio:=preload("res://scripts/game_audio.gd")
+	var level:=func(d:float,wave:=false,reach:=500.0): return roundi(audio.loudness(d/reach,wave)*90)
+	check([0,250,500,750,1000,3000].map(func(d): return level.call(d))==[88,57,25,18,10,10],"effects fade with distance")
+	check([0,499,500,999,1000].map(func(d): return level.call(d,true))==[40,40,30,30,10],"academy wave has three levels")
+	var last:=1.0
+	var falling:=true
+	for d in range(0,1200,10):
+		var now:float=audio.loudness(d/500.0)
+		falling=falling and now<=last
+		last=now
+	check(falling,"distance never makes an effect louder")
+
+func test_level_sound():
+	var sim:=Mission.new()
+	var sounds:Array[int]=[]
+	sim.sound.connect(func(index,_at): sounds.append(index))
+	for owner in [1,0]:
+		var u:=sim.spawn(33,owner,Vector2(500,500),"")
+		sounds.clear()
+		for i in u.threshold: sim.credit(u)
+		check(u.level==2 and sounds==([Mission.LEVEL_SOUND] if owner==0 else []),"promotion sound for owner %d"%owner)
+
 func test_academy():
 	var sim:=Mission.new()
 	var scout=sim.explorers.back()
 	var events:Array[int]=[]
-	sim.sound.connect(func(n): events.append(n))
+	sim.sound.connect(func(n,_at): events.append(n))
 	check(sim.training.can_train(scout),"adjacent scout trains from spawn")
 	var thresholds:=true
 	for wave in range(1,51):
@@ -2142,7 +2170,10 @@ func test_weapon_dispatch():
 	var v:=sim.spawn(33,1,Vector2(644,500),"")
 	var battle=sim.battle
 	var sounds:Array[int]=[]
-	sim.sound.connect(func(index:int): sounds.append(index))
+	var places:Array[Vector2]=[]
+	sim.sound.connect(func(index:int,at:Vector2):
+		sounds.append(index)
+		places.append(at))
 	for kind in [0,33,3,5,11,26,27,37,52,66]:
 		var gun:=sim.spawn(kind,0,Vector2(500,500),"")
 		var reset:int=gun.stats[8]
@@ -2168,7 +2199,7 @@ func test_weapon_dispatch():
 				check(battle.shots.size()==2 and gun.readiness==reset and not gun.follow_up,"second round resets %d"%kind)
 			if kind in [0,33]:
 				var model:=0 if kind==0 else 16
-				check(sounds.back()==(63 if kind==0 else 11) and battle.shots.all(func(s): return s.model==model),"CD scout sound and model %d level %d"%[kind,level])
+				check(places.back()==gun.pos and sounds.back()==(63 if kind==0 else 11) and battle.shots.all(func(s): return s.model==model),"CD scout sound and model %d level %d"%[kind,level])
 			if kind==11 and level==7:
 				check(battle.shots[0].secondary==8 and battle.shots[1].secondary==8,"parallel Scout salvo")
 			if kind==37 and level==7:
@@ -2407,6 +2438,8 @@ func _initialize():
 	test_idle_turrets()
 	test_clock()
 	test_systems()
+	test_loudness()
+	test_level_sound()
 	test_academy()
 	test_school_recharge()
 	test_school_contact()

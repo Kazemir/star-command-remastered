@@ -193,7 +193,8 @@ class Unit extends "res://scripts/ship_state.gd":
 
 signal pulse(pos:Vector2, color:Color)
 signal notice(msg:String)
-signal sound(index:int)
+# A field effect names its place. Interface effects pass Vector2.INF.
+signal sound(index:int,at:Vector2)
 signal voice(fx:int)
 
 var nav:AStarGrid2D:
@@ -559,7 +560,7 @@ func credit(source:Unit):
 	if source.is_flagship and not source.armed_flagship: return
 	if source.gain_credit():
 		source.start_wave(Wave.LEVEL,time)
-		sound.emit(LEVEL_SOUND)
+		if source.owner==0: sound.emit(LEVEL_SOUND,source.pos) # 0x142FF
 
 func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2.INF):
 	if finished or source not in units or victim not in units: return
@@ -652,7 +653,7 @@ func remove_unit(victim:Unit):
 	if victim==mother:
 		shuttles.clear()
 		selected.clear()
-		sound.emit(3)
+		sound.emit(3,victim.pos)
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
 	if victim.kind>=PACK: movement.rebuild_paths()
 	if victim.kind==21 and victim.hp[State.System.TECH]>0: battle.droid_blast(victim)

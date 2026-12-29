@@ -194,6 +194,39 @@ func check_edge_scroll():
 	move_pointer(old_pointer)
 	await step(0)
 
+func check_distant_sound():
+	var audio=app.audio
+	var was_on:bool=app.prefs.values.sound
+	app.prefs.values.sound=true
+	audio.stop_effects()
+	var near:Vector2=app.focus
+	var far:=near+Vector2(2000,0)
+	var active:=func(): return audio.channels.filter(func(c): return c.playing)
+	audio.play_sound(17,near)
+	audio.play_sound(18,far)
+	var on:Array=active.call()
+	check(on.size()==2 and is_equal_approx(on[0].volume_db-on[1].volume_db,linear_to_db(8.8)),"distant shot is quieter")
+	audio.play_sound(18,near)
+	check(active.call().size()==2 and is_equal_approx(on[0].volume_db,on[1].volume_db),"same effect in one frame keeps the nearest source")
+	for n in range(20,30): audio.play_sound(n,near)
+	check(active.call().size()==8,"eight channels for the field")
+	audio.play_sound(1)
+	check(audio.sounds[1].playing,"interface has its own channel")
+	var before:float=on[0].volume_db
+	var effects:int=app.prefs.values.effects
+	app.prefs.values.effects=effects/2
+	audio.apply_audio()
+	check(is_equal_approx(before-on[0].volume_db,linear_to_db(2)),"volume setting keeps the distance level")
+	app.prefs.values.effects=effects
+	var old_zoom:float=app.zoom
+	app.zoom=.6
+	check(audio.level_at(app.focus+Vector2(1100,0),17)>audio.loudness(1.0),"fights inside a zoomed out view stay audible")
+	app.zoom=old_zoom
+	app.prefs.values.sound=was_on
+	audio.stop_effects()
+	audio.apply_audio()
+	check(active.call().is_empty(),"stop field effects")
+
 func check_top_bar(m):
 	var bar=app.hud.top_bar
 	var previous:Vector2=app.controls.pointer
@@ -748,6 +781,7 @@ func run(scene):
 	await check_title()
 	await check_top_bar(m)
 	await check_edge_scroll()
+	check_distant_sound()
 	var prior_pointer:Vector2=app.controls.pointer
 	app.controls.pointer=app.view_center()
 	var notice=app.hud.notification

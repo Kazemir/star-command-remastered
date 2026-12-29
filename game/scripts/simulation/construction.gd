@@ -201,11 +201,11 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 		station.pos=pos
 		sim.movement.update_routes(station)
 		sim.battle.fx.show_fold(departure,station.bounds)
-		sim.sound.emit(Sim.ABILITY_SOUNDS[0])
+		sim.sound.emit(Sim.ABILITY_SOUNDS[0],Vector2.INF)
 		return true
 	if id%16==15:
 		sim.battle.launch_station_charge(sim.owned(Sim.Research.kind_for(id)),point)
-		sim.sound.emit(Sim.ABILITY_SOUNDS[race-58])
+		sim.sound.emit(Sim.ABILITY_SOUNDS[race-58],Vector2.INF)
 		return true
 	sim.last_built=produce(Sim.Research.kind_for(id),0,pos,Sim.Research.PANEL[race][id%16])
 	if sim.last_built.kind in Sim.SCOUTS: sim.explorers.append(sim.last_built)
@@ -214,5 +214,5 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 			for slot in Sim.Research.START:
 				if slot not in sim.research[race].slots: sim.research[race].slots.append(slot)
 		sim.movement.update_routes(sim.last_built)
-	sim.sound.emit(Sim.UNIT_BUILT_SOUND if Sim.is_unit_order(id) else Sim.STATION_BUILT_SOUND)
+	sim.sound.emit(Sim.UNIT_BUILT_SOUND if Sim.is_unit_order(id) else Sim.STATION_BUILT_SOUND,Vector2.INF)
 	return true

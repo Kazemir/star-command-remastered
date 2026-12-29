@@ -42,7 +42,8 @@ func reset(size:int, mobile_enemy:=false, support:=false):
 	selecting=false
 	duel=Duel.new(size,mobile_enemy,support)
 	sim=duel.sim
-	sim.sound.connect(app.audio.play_sound)
+	# The whole arena is on screen, so nothing sounds distant here.
+	sim.sound.connect(func(n,_at): app.audio.play_sound(n))
 	sim.voice.connect(app.audio.play_voice)
 
 func action(key:String):

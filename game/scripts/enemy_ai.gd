@@ -112,7 +112,7 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 				var target:=station_target(sim,station)
 				if target:
 					sim.battle.launch_station_charge(station,aim_point(target))
-					sim.sound.emit(Sim.ABILITY_SOUNDS[race])
+					sim.sound.emit(Sim.ABILITY_SOUNDS[race],Vector2.INF)
 					spend(sim,side,race*16+op)
 		1,2,3,4,5,6,7,12,13:
 			var factory:Sim.Unit=buildings.get((62 if op>=12 else 70)+race)

@@ -20,7 +20,7 @@ func study(kind:int):
 	var discovered:=branch.learn()
 	if discovered.is_empty(): return
 	sim.notice.emit("Открыто   ·   "+discovered)
-	sim.sound.emit(Sim.TECH_SOUND[kind])
+	sim.sound.emit(Sim.TECH_SOUND[kind],Vector2.INF)
 
 # CD 0x119F0 runs in the building's turn among the guns. The recharge
 # starts over even with nobody to teach.
@@ -48,5 +48,5 @@ func teach(school:Sim.Unit):
 		if school.owner==0:
 			pulse=true
 			promoted=promoted or level_up
-	if pulse: sim.sound.emit(Sim.LEARN_SOUND)
-	if promoted: sim.sound.emit(Sim.LEVEL_SOUND)
+	if pulse: sim.sound.emit(Sim.LEARN_SOUND,school.pos)
+	if promoted: sim.sound.emit(Sim.LEVEL_SOUND,school.pos)

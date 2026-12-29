@@ -130,7 +130,7 @@ func fly_shuttles(base:Sim.Unit):
 				# each tick. Delivery never adds production charge.
 				if base==sim.mother:
 					sim.stock[craft.cargo.code]+=craft.cargo.quantity
-					sim.sound.emit(4)
+					sim.sound.emit(4,base.pos)
 				continue
 		elif sim.battle.guide_to(craft,craft.sample,sim.mineral_rng):
 			collect_nearby(craft)
