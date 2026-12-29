@@ -127,10 +127,9 @@ func fly_shuttles(base:Sim.Unit):
 				base.bay_goal=Sim.BAY_FULL
 				# CD 0x15C1F credits the size variant on delivery.
 				# 0x16B26 replaces the computer's five balances with 50
-				# each tick. Delivery never adds production charge.
+				# each tick. Delivery never adds production charge or plays a sound.
 				if base==sim.mother:
 					sim.stock[craft.cargo.code]+=craft.cargo.quantity
-					sim.sound.emit(4,base.pos)
 				continue
 		elif sim.battle.guide_to(craft,craft.sample,sim.mineral_rng):
 			collect_nearby(craft)

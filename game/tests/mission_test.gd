@@ -825,6 +825,9 @@ func test_navigation_cd():
 
 func test_harvest():
 	var sim:=Mission.new()
+	var sounds:Array[int]=[]
+	var academy:=[Mission.LEARN_SOUND,Mission.LEVEL_SOUND]+Mission.TECH_SOUND.values()
+	sim.sound.connect(func(index,_at): if index not in academy: sounds.append(index))
 	sim.mineral_rng.seed=1234
 	for code in range(102,107):
 		var before:int=sim.stock[code]
@@ -843,6 +846,7 @@ func test_harvest():
 	var pack:=sim.find_type(Mission.PACK)
 	sim.mother.pos=pack.pos+Vector2.LEFT*72
 	for i in 240: sim.tick(1.0/60)
+	check(sounds.is_empty(),"the shuttle flies and delivers in silence as on the CD: %s"%[sounds])
 	check(sim.shuttles.is_empty() and pack.alive and sim.resources.is_empty(),"shuttle ignores intact packs")
 
 func test_launch_interval():
