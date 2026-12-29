@@ -271,7 +271,7 @@ func field_click(e:InputEventMouseButton):
 				if dragging or pointer.distance_to(press)>3:
 					sim.commands.select_box(Rect2(app.unproject(box().position),box().size/app.zoom),e.shift_pressed)
 				else:
-					sim.commands.select_unit(sim.commands.player_unit_at(app.unproject(pointer),12/app.zoom),e.shift_pressed)
+					sim.commands.click_unit(sim.commands.player_unit_at(app.unproject(pointer),12/app.zoom),e.shift_pressed)
 			holding=false
 			dragging=false
 			hud.minimap.dragging=false
@@ -302,13 +302,21 @@ func field_click(e:InputEventMouseButton):
 				else: app.audio.button_sound(false)
 			elif e.ctrl_pressed or e.meta_pressed:
 				sim.commands.destroy(sim.commands.player_unit_at(point,0))
-			elif e.double_click and sim.commands.player_unit_at(point,12/app.zoom) in sim.explorers:
-				sim.commands.group(true)
 			else:
+				var u:=sim.commands.player_unit_at(point,12/app.zoom) if e.double_click else null
+				if u and u.owner==0 and u.mobile:
+					sim.commands.select_same(u,field_view(),e.shift_pressed)
+					return
 				press=pointer
 				holding=true
 		MOUSE_BUTTON_RIGHT:
 			sim.commands.order(point,e.shift_pressed)
+
+# The part of the map between the panels.
+func field_view() -> Rect2:
+	var size:=get_viewport().get_visible_rect().size
+	var corner:Vector2=app.unproject(Vector2(0,Hud.TOP))
+	return Rect2(corner,app.unproject(Vector2(size.x,size.y-Hud.BASE))-corner)
 
 func over_hud() -> bool:
 	return pointer.y<Hud.TOP or pointer.y>get_viewport().get_visible_rect().size.y-Hud.BASE or hud.card.has_point(pointer)

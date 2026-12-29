@@ -1339,6 +1339,28 @@ run(0x2e124,0x2e1ce,esi=ship)
 assert not radio
 print("CD radio: selection, moves, targeted orders, base click and 11th reply OK")
 
+# A click on a Bomb queues command 5 only when it is already selected alone.
+orders = []
+def record_order(machine, addr, size, data):
+    orders.append(machine.reg_read(x.UC_X86_REG_EBX))
+    sp = machine.reg_read(x.UC_X86_REG_ESP)
+    machine.reg_write(x.UC_X86_REG_EIP, get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP, sp+16)
+order_hook = cpu.hook_add(UC_HOOK_CODE, record_order, begin=0x1ffc2, end=0x1ffc2)
+saved = {a:get(a) for a in (0x13db4,0x13db8,0xd06bf,ship+0xc,ship+0x14)}
+for kind,owner,chosen,expected in [(55,0,(0,0),[]),(55,0,(target,0),[]),(55,0,(ship,target),[]),
+                                   (55,0,(ship,0),[5]),(55,1,(ship,0),[]),(54,0,(ship,0),[])]:
+    orders.clear()
+    put(0xd06bf,0)
+    put(ship+0xc,owner)
+    put(ship+0x14,kind)
+    put(0x13db4,*chosen)
+    run(0x2e1ce,0x2e23a,esi=ship)
+    assert orders==expected and get(0x13db4)==ship,(kind,owner,chosen,orders)
+for a,v in saved.items(): put(a,v)
+cpu.hook_del(order_hook)
+print("CD Bomb: the first click selects, the second one detonates")
+
 # Credits scan codes. F10 resets both the input count and an invalid choice.
 for keys,model in [('111',1),('323',2),('233',3),('411',4),('441',5),('334',6),
                    ('1111',0),('591',0),('',0)]:

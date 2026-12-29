@@ -231,6 +231,46 @@ func check_edge_scroll():
 	move_pointer(old_pointer)
 	await step(0)
 
+func check_double_click(m):
+	var controls=app.controls
+	var before:Array=m.selected.duplicate()
+	var old_focus:Vector2=app.focus
+	var old_pointer:Vector2=controls.pointer
+	var old_zoom:float=app.zoom
+	var scouts:Array=m.units.filter(func(u): return u.owner==0 and u.kind==33)
+	var lead=scouts[0]
+	var place:Array=scouts.map(func(u): return u.pos)
+	app.zoom=1.0
+	app.focus=lead.pos
+	app.update_camera()
+	# One scout is hidden by the panel, inside the window but not on the map.
+	var size:=get_viewport().get_visible_rect().size
+	scouts[1].pos=app.unproject(Vector2(size.x*.5,size.y-10))
+	for u in scouts.slice(2): u.pos=lead.pos+Vector2(60,0)
+	var twice:=func(p:Vector2):
+		for double in [false,true]:
+			for down in [true,false]:
+				var e:=InputEventMouseButton.new()
+				e.button_index=MOUSE_BUTTON_LEFT
+				e.position=p
+				e.pressed=down
+				e.double_click=double and down
+				get_viewport().push_input(e,true)
+	twice.call(app.project(lead.pos))
+	check(m.selected.size()==scouts.size()-1 and m.selected[0]==lead and scouts[1] not in m.selected,"double click selects the type in view")
+	var bomb=m.spawn(55,0,lead.pos+Vector2(-150,0),"")
+	var shots:int=m.battle.shots.size()
+	twice.call(app.project(bomb.pos))
+	check(m.selected==[bomb] and m.battle.shots.size()==shots+1,"two clicks detonate a Bomb")
+	m.battle.shots.resize(shots)
+	m.units.erase(bomb)
+	for i in scouts.size(): scouts[i].pos=place[i]
+	m.selected.assign(before)
+	app.zoom=old_zoom
+	app.focus=old_focus
+	app.update_camera()
+	controls.pointer=old_pointer
+
 func check_distant_sound():
 	var audio=app.audio
 	var was_on:bool=app.prefs.values.sound
@@ -820,6 +860,7 @@ func run(scene):
 	await check_top_bar(m)
 	check_confined_pointer()
 	await check_edge_scroll()
+	check_double_click(m)
 	check_distant_sound()
 	var prior_pointer:Vector2=app.controls.pointer
 	app.controls.pointer=app.view_center()

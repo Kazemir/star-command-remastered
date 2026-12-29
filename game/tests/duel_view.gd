@@ -80,8 +80,10 @@ func handle(e:InputEvent):
 			else:
 				var u:=sim.commands.point_unit((mouse-origin)/scale_factor,3)
 				if u and u.owner==0 and u.kind in [55,68]:
-					sim.commands.select_unit(u)
-					if u.kind==55: duel.running=true
+					if u.kind==55:
+						sim.battle.detonate(u)
+						duel.running=true
+					else: sim.commands.select_unit(u)
 				elif u and u.mobile: sim.commands.select_unit(u,e.shift_pressed)
 				else: sim.commands.group(true)
 		return

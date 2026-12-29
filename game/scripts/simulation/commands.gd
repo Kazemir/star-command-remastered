@@ -45,15 +45,26 @@ func respond_to_player(action:Reply):
 func select_unit(u:Sim.Unit, add:bool=false):
 	if not add: sim.selected.clear()
 	if not u: return
-	if u.kind==55 and u.owner==0:
-		sim.battle.detonate(u)
-		return
 	if add and u in sim.selected: sim.selected.erase(u)
 	else:
 		if not u.mobile: sim.selected.clear()
 		elif not sim.selected.is_empty() and not sim.selected[0].mobile: sim.selected.clear()
 		sim.selected.append(u)
 	if not add: respond_to_player(Reply.SELECT)
+
+# CD 0x2E1E2 sends command 5 only for a Bomb that is already the whole
+# selection, at any interval. Keys select a Bomb without touching it off.
+func click_unit(u:Sim.Unit,add:=false):
+	var armed:bool=u!=null and not add and u.kind==55 and u.owner==0 and sim.selected.size()==1 and sim.selected[0]==u
+	select_unit(u,add)
+	if armed: sim.battle.detonate(u)
+
+# A port addition: the CD has no double click. The clicked ship leads.
+func select_same(lead:Sim.Unit,view:Rect2,add:=false):
+	if not add: sim.selected.clear()
+	var ships:=sim.units.filter(func(u): return u!=lead and u.owner==lead.owner and u.kind==lead.kind and view.intersects(u.bounds))
+	for u in [lead]+ships:
+		if u not in sim.selected: sim.selected.append(u)
 
 func select_box(box:Rect2, add:bool):
 	if not add or (not sim.selected.is_empty() and not sim.selected[0].mobile): sim.selected.clear()

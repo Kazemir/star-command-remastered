@@ -1821,6 +1821,47 @@ func test_effects():
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
 
+# CD 0x2E1E2..0x2E229: command 5 needs the station alone in the selection.
+func test_bomb_click():
+	var sim:=Mission.new()
+	sim.units.clear()
+	var bomb:=sim.spawn(55,0,Vector2(500,500),"")
+	var scout:=sim.spawn(33,0,Vector2(300,300),"")
+	var commands:=sim.commands
+	commands.click_unit(bomb)
+	check(sim.selected==[bomb] and sim.battle.shots.is_empty(),"first click selects the Bomb")
+	commands.click_unit(scout)
+	commands.click_unit(bomb)
+	check(sim.selected==[bomb] and sim.battle.shots.is_empty(),"click after another choice selects again")
+	commands.click_unit(bomb,true)
+	commands.click_unit(bomb,true)
+	check(sim.battle.shots.is_empty(),"Shift click never detonates")
+	for i in 3: commands.select_unit(bomb)
+	check(sim.battle.shots.is_empty(),"last built key never detonates")
+	commands.click_unit(bomb)
+	check(sim.battle.shots.size()==1,"second click detonates")
+	var foreign:=sim.spawn(55,1,Vector2(700,500),"")
+	sim.battle.shots.clear()
+	for i in 2: commands.click_unit(foreign)
+	check(sim.battle.shots.is_empty(),"enemy Bomb is only inspected")
+
+# A port addition, the CD has no double click.
+func test_select_same_type():
+	var sim:=Mission.new()
+	sim.units.clear()
+	var ships:Array[Mission.Unit]=[]
+	for x in [100,200,300,900]: ships.append(sim.spawn(33,0,Vector2(x,300),""))
+	var other:=sim.spawn(0,0,Vector2(200,400),"")
+	sim.spawn(33,1,Vector2(250,350),"")
+	var view:=Rect2(0,0,600,600)
+	sim.commands.select_same(ships[1],view)
+	check(sim.selected==[ships[1],ships[0],ships[2]],"own ships of one type on screen, the clicked one leads")
+	sim.commands.select_unit(other)
+	sim.commands.select_same(ships[1],view,true)
+	check(sim.selected==[other,ships[1],ships[0],ships[2]],"Shift adds the type without repeats")
+	sim.commands.select_same(ships[1],view,true)
+	check(sim.selected.size()==4,"second Shift double click changes nothing")
+
 func test_support_orders():
 	var sim:=Mission.new()
 	sim.rng.seed=1234
@@ -2444,6 +2485,8 @@ func _initialize():
 	test_systems()
 	test_loudness()
 	test_level_sound()
+	test_bomb_click()
+	test_select_same_type()
 	test_academy()
 	test_school_recharge()
 	test_school_contact()
