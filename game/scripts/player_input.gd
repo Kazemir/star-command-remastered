@@ -6,7 +6,17 @@ const Hud=preload("hud.gd")
 var hud:Hud
 var sim:Sim:
 	get: return app.sim
+# CD 0x5C53 scrolls from the outer two pixels of 480. A window needs more.
+const EDGE:=8.0
+const EDGE_FULLSCREEN:=4.0
+# CD 0x2CCFC adds a cell every four passes. At normal speed the third step
+# equals the arrow keys, which always move three cells.
+const EDGE_STEP:=.2
+const EDGE_STEPS:=3
 var pointer := Vector2.ZERO
+var pointer_inside:=false
+var window_active:=true
+var edge_time:=0.0
 var cursor:=Sprite2D.new()
 var cursor_phase:=0.0
 var press := Vector2.ZERO
@@ -47,6 +57,9 @@ func setup(host,ui:CanvasLayer):
 	pointer=get_viewport().get_mouse_position()
 	Input.mouse_mode=Input.MOUSE_MODE_HIDDEN
 	get_window().focus_exited.connect(release_camera)
+	get_window().focus_exited.connect(func(): window_active=false)
+	get_window().focus_entered.connect(func(): window_active=true)
+	get_window().mouse_exited.connect(func(): pointer_inside=false)
 
 func cancel_drag():
 	holding=false
@@ -153,7 +166,9 @@ func center_selected(held_key:=0):
 
 func _input(e:InputEvent):
 	if not app or not app.is_node_ready(): return
-	if e is InputEventMouse: pointer=e.position
+	if e is InputEventMouse:
+		pointer=e.position
+		pointer_inside=true
 	if app.menu.visible and app.menu.page=="new_campaign" and e is InputEventKey:
 		# Leave text, shortcuts and IME input to the name field.
 		if e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
@@ -300,6 +315,13 @@ func over_hud() -> bool:
 func axis(a:Key,b:Key) -> int:
 	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
 
+func edge_direction() -> Vector2:
+	if not pointer_inside or not window_active or holding or panning or hud.minimap.dragging: return Vector2.ZERO
+	var size:=get_viewport().get_visible_rect().size
+	var full:=get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
+	var zone:=EDGE_FULLSCREEN if full else EDGE
+	return Vector2(int(pointer.x>=size.x-zone)-int(pointer.x<zone),int(pointer.y>=size.y-zone)-int(pointer.y<zone))
+
 func update_cursor(dt:float,demolish:bool):
 	# CD 0x3EDC and 0x4B54 share a ping-pong counter across the three rows.
 	cursor_phase=fmod(cursor_phase+dt*Sim.STEP_HZ,8.0)
@@ -314,11 +336,20 @@ func update_cursor(dt:float,demolish:bool):
 
 func _process(dt):
 	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
-	if app.menu.visible or app.test_view or app.session.paused or sim.finished: return
+	if app.menu.visible or app.test_view or app.session.paused or sim.finished:
+		edge_time=0.0
+		return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
+	dir=dir.normalized()
+	var edge:=edge_direction()
+	if edge.is_zero_approx(): edge_time=0.0
+	else:
+		# The CD moves both axes at full speed in a corner. Arrow keys win here.
+		if dir.is_zero_approx(): dir=edge*minf(1+floorf(edge_time/EDGE_STEP+.001),EDGE_STEPS)/EDGE_STEPS
+		edge_time+=dt
 	if not app.camera.placement.has_area() and not dir.is_zero_approx():
 		follow=null
-		app.focus+=dir.normalized()*dt*650*app.prefs.values.camera/100.0/app.zoom
+		app.focus+=dir*dt*650*app.prefs.values.camera/100.0/app.zoom
 		app.update_camera()
 	elif follow:
 		if follow not in sim.units or not sim.known_unit(follow): follow=null

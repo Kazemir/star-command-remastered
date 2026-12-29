@@ -2405,6 +2405,35 @@ for race in range(4):
     assert get(0xce8b0)==15 and get(0xce8ee)==0 and camera()==(120,51)
 print("CD placement: all six buildings lock camera, four abilities leave it free")
 
+# Pointer at the outer two pixels of 640x480. The main loop grows the step
+# every four scrolling passes up to game speed + 2 (0 fast, 1 normal, 2 slow).
+def edge_pass(px,py):
+    run(0x2ccfc,0x2cd74)
+    before=camera()
+    put(view+0x88,px,py)
+    put(stack,0x320000)
+    run(0x5c53,0x320000,eax=view)
+    return camera()[0]-before[0],camera()[1]-before[1]
+speed_code=bytes(cpu.mem_read(0xfe18,4))
+put(0xce8ee,0)
+for speed in range(3):
+    put(0xfe18,speed)
+    for px,py,dx,dy in [(0,240,-1,0),(1,240,-1,0),(2,240,0,0),(637,240,0,0),(638,240,1,0),
+                        (639,240,1,0),(320,1,0,-1),(320,2,0,0),(320,477,0,0),(320,478,0,1),
+                        (639,479,1,1),(0,0,-1,-1)]:
+        put(view+0x28,70,52)
+        edge_pass(320,240)
+        steps=[edge_pass(px,py) for _ in range(14)]
+        assert steps==[(dx*n,dy*n) for n in (min(1+i//4,speed+2) for i in range(14))],(speed,px,py,steps)
+put(view+0x28,70,52)
+edge_pass(320,240)
+assert edge_pass(639,240)==(1,0)
+put(0xce8ee,1)
+assert edge_pass(639,240)==(0,0)
+put(0xce8ee,0)
+cpu.mem_write(0xfe18,speed_code)
+print("CD edge scroll: two pixels, step grows every four passes to game speed + 2, placement locks it")
+
 # BASIC after removing the three towers. Replay normal attack orders with
 # controlled draws, then use a constant draw for subsequent movement retries.
 def explorer_fleet(order_draws,kind=44,scan_draw=1,obstacles=(),redirect=False):

@@ -118,6 +118,75 @@ func check_real_input():
 	await step(0)
 	check(app.controls.pointer==before,"real mouse does not reach the test")
 
+func move_pointer(p:Vector2):
+	var motion:=InputEventMouseMotion.new()
+	motion.position=p
+	get_viewport().push_input(motion,true)
+
+# CD 0x5C53. The first steps take a third of the arrow key speed, then two.
+func check_edge_scroll():
+	var controls=app.controls
+	var old_focus:Vector2=app.focus
+	var old_pointer:Vector2=controls.pointer
+	var old_zoom:float=app.zoom
+	var size:=get_viewport().get_visible_rect().size
+	var middle:=size*.5
+	var center:Vector2=app.sim.WORLD*.5
+	var top:float=650*app.prefs.values.camera/100.0
+	app.zoom=2.0
+	controls.window_active=true
+	var travel:=func(p:Vector2,times:Array) -> Vector2:
+		move_pointer(middle)
+		controls._process(0.0)
+		app.focus=center
+		app.update_camera()
+		move_pointer(p)
+		for dt in times: controls._process(dt)
+		return (app.focus-center)*app.zoom
+	for side in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN,Vector2(1,1)]:
+		var p:Vector2=(middle+side*middle).clamp(Vector2.ZERO,size-Vector2.ONE)
+		check(travel.call(p,[.1]).is_equal_approx(side*top*.1/3),"edge scroll %s"%side)
+	var right:=Vector2(size.x-1,middle.y)
+	check(travel.call(right,[.2,.2,.1]).is_equal_approx(Vector2.RIGHT*top*(.2/3+.4/3+.1)),"edge scroll speeds up to arrow keys")
+	move_pointer(middle)
+	controls._process(.1)
+	var rest:Vector2=app.focus
+	controls._process(.1)
+	check(app.focus==rest,"no scroll away from the edge")
+	move_pointer(right)
+	controls._process(.1)
+	check(((app.focus-rest)*app.zoom).is_equal_approx(Vector2.RIGHT*top*.1/3),"leaving the edge resets the speed")
+	check(travel.call(Vector2(size.x-controls.EDGE-2,middle.y),[.1]).is_zero_approx(),"edge zone is narrow")
+	travel.call(right,[])
+	get_window().mouse_exited.emit()
+	controls._process(.1)
+	check(app.focus==center,"pointer outside the window does not scroll")
+	travel.call(right,[])
+	get_window().focus_exited.emit()
+	controls._process(.1)
+	check(app.focus==center,"inactive window does not scroll")
+	get_window().focus_entered.emit()
+	for gesture in ["holding","panning"]:
+		travel.call(right,[])
+		controls.set(gesture,true)
+		controls._process(.1)
+		check(app.focus==center,"no edge scroll while "+gesture)
+		controls.set(gesture,false)
+	travel.call(right,[])
+	controls.placing=57
+	var locked:Vector2=app.focus
+	controls._process(.1)
+	check(app.focus==locked,"no edge scroll during placement")
+	controls.placing=-1
+	controls.follow=app.sim.mother
+	travel.call(right,[.1])
+	check(controls.follow==null,"edge scroll stops following")
+	app.zoom=old_zoom
+	app.focus=old_focus
+	app.update_camera()
+	move_pointer(old_pointer)
+	await step(0)
+
 func check_top_bar(m):
 	var bar=app.hud.top_bar
 	var previous:Vector2=app.controls.pointer
@@ -669,6 +738,7 @@ func run(scene):
 	check_captions()
 	await check_title()
 	await check_top_bar(m)
+	await check_edge_scroll()
 	var prior_pointer:Vector2=app.controls.pointer
 	app.controls.pointer=app.view_center()
 	var notice=app.hud.notification
