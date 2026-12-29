@@ -231,6 +231,48 @@ func check_edge_scroll():
 	move_pointer(old_pointer)
 	await step(0)
 
+func check_trackpad():
+	var controls=app.controls
+	var old_focus:Vector2=app.focus
+	var old_pointer:Vector2=controls.pointer
+	var center:Vector2=app.sim.WORLD*.5
+	var speed:float=16*app.prefs.values.camera/100.0/app.zoom
+	var start:=func(at:Vector2,delta:Vector2):
+		move_pointer(app.view_center())
+		controls.cancel_drag()
+		app.focus=at
+		app.update_camera()
+		var e:=InputEventPanGesture.new()
+		e.position=app.view_center()
+		e.delta=delta
+		get_viewport().push_input(e,true)
+	start.call(center,Vector2(3,-2))
+	check(app.focus==center,"a swipe does not jump")
+	controls._process(1.0/60)
+	var first:Vector2=app.focus-center
+	check(first.x>0 and first.y<0 and first.length()<speed*Vector2(3,2).length()*.4,"a swipe starts softly")
+	for i in 60: controls._process(1.0/60)
+	check(((app.focus-center)-Vector2(3,-2)*speed).length()<.5,"a swipe keeps its whole distance")
+	start.call(center,Vector2(3,-2))
+	for i in 122: controls._process(1.0/120)
+	check(((app.focus-center)-Vector2(3,-2)*speed).length()<.5,"same distance at 120 frames")
+	start.call(Vector2(0,center.y),Vector2(-40,0))
+	controls._process(1.0/60)
+	var edge:Vector2=app.focus
+	var back:=InputEventPanGesture.new()
+	back.position=app.view_center()
+	back.delta=Vector2(1,0)
+	get_viewport().push_input(back,true)
+	controls._process(1.0/60)
+	check(app.focus.x>edge.x,"no hidden debt at the map edge")
+	start.call(center,Vector2(5,0))
+	controls.pan_map(center)
+	controls._process(1.0/60)
+	check(app.focus==center,"radar jump stops the swipe")
+	app.focus=old_focus
+	app.update_camera()
+	move_pointer(old_pointer)
+
 func check_double_click(m):
 	var controls=app.controls
 	var before:Array=m.selected.duplicate()
@@ -860,6 +902,7 @@ func run(scene):
 	await check_top_bar(m)
 	check_confined_pointer()
 	await check_edge_scroll()
+	check_trackpad()
 	check_double_click(m)
 	check_distant_sound()
 	var prior_pointer:Vector2=app.controls.pointer

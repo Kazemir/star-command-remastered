@@ -13,12 +13,17 @@ const EDGE_FULLSCREEN:=4.0
 # equals the arrow keys, which always move three cells.
 const EDGE_STEP:=.2
 const EDGE_STEPS:=3
+# Screen pixels per unit of a two finger swipe, and the share of the rest that
+# the map covers per second. A swipe settles in about a tenth of a second.
+const SWIPE:=16.0
+const SWIPE_RATE:=18.0
 var pointer := Vector2.ZERO
 var pointer_inside:=false
 var window_active:=true
 var can_confine:=not OS.has_feature("web")
 var free_until:=0
 var edge_time:=0.0
+var glide:=Vector2.ZERO
 var cursor:=Sprite2D.new()
 var cursor_phase:=0.0
 var press := Vector2.ZERO
@@ -67,6 +72,7 @@ func cancel_drag():
 	dragging=false
 	hud.minimap.dragging=false
 	panning=false
+	glide=Vector2.ZERO
 
 func reset_field():
 	cancel_drag()
@@ -82,6 +88,7 @@ func box() -> Rect2:
 func pan_map(point:Vector2):
 	if app.camera.placement.has_area(): return
 	follow=null
+	glide=Vector2.ZERO
 	app.focus=point
 	app.update_camera()
 
@@ -249,8 +256,7 @@ func field_motion(e:InputEvent):
 	if app.camera.placement.has_area(): return
 	if e is InputEventPanGesture:
 		follow=null
-		app.focus+=e.delta*24*app.prefs.values.camera/100.0/app.zoom
-		app.update_camera()
+		glide+=e.delta*SWIPE*app.prefs.values.camera/100.0
 	if e is InputEventMagnifyGesture:
 		pointer=e.position
 		change_zoom(e.factor)
@@ -374,10 +380,22 @@ func update_cursor(dt:float,demolish:bool):
 	elif inside or movie: mode=Input.MOUSE_MODE_HIDDEN
 	if Input.mouse_mode!=mode: Input.mouse_mode=mode
 
+# The map catches up with the fingers instead of jumping on every event.
+func glide_map(dt:float):
+	var step:=glide if glide.length()<.25 else glide*(1-exp(-SWIPE_RATE*dt))
+	glide-=step
+	var goal:Vector2=app.focus+step/app.zoom
+	app.focus=goal
+	app.update_camera()
+	# At the edge of the map the rest of the swipe is lost, not saved up.
+	if not is_equal_approx(app.focus.x,goal.x): glide.x=0
+	if not is_equal_approx(app.focus.y,goal.y): glide.y=0
+
 func _process(dt):
 	update_cursor(dt,Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META))
 	if not battle_active():
 		edge_time=0.0
+		glide=Vector2.ZERO
 		return
 	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
 	dir=dir.normalized()
@@ -389,12 +407,16 @@ func _process(dt):
 		edge_time+=dt
 	if not app.camera.placement.has_area() and not dir.is_zero_approx():
 		follow=null
+		glide=Vector2.ZERO
 		app.focus+=dir*dt*650*app.prefs.values.camera/100.0/app.zoom
 		app.update_camera()
+	elif app.camera.placement.has_area(): glide=Vector2.ZERO
 	elif follow:
+		glide=Vector2.ZERO
 		if follow not in sim.units or not sim.known_unit(follow): follow=null
 		else:
 			app.focus=follow.pos
 			app.update_camera()
+	elif not glide.is_zero_approx(): glide_map(dt)
 	app.sector.hover=null if over_hud() else sim.commands.player_unit_at(app.unproject(pointer),12/app.zoom)
 	app.sector.refresh()
