@@ -70,6 +70,28 @@ func test_gate_art():
 	for sample in [[Vector2i(61,1),Vector2(1500,44)],[Vector2i(91,119),Vector2(2220,2836)],[Vector2i(0,37),Vector2(44,900)],[Vector2i(158,42),Vector2(3796,1020)]]:
 		check(Gates.label_center(sample[0])==sample[1],"gate number is centred %s"%sample[0])
 
+# CD 0xEC35 gives the droid -100 shields, so its own blast follows.
+func test_droid_lock():
+	for tech in [0,15]:
+		var field:=Sim.new(21,Vector2i(80,60),1)
+		var at:=field.nav.get_point_position(Vector2i(2,102))
+		var droid:=field.spawn(21,0,at,"Bomb Droid")
+		var near:=field.spawn(33,0,at+Vector2(48,0),"")
+		var spare:=field.spawn(21,0,at+Vector2(400,0),"Bomb Droid")
+		field.units.assign([field.mother,droid,near,spare])
+		droid.hp[2]=tech
+		field.selected.assign([droid,near])
+		var hp:=near.hp[0]
+		var stats:=field.campaign_stats.duplicate()
+		field.check_gates()
+		check(field.lock_open and not droid.alive and droid not in field.units and field.selected==[near],"the lock consumes the droid, Tech %d"%tech)
+		check(field.reward_at>field.time and field.campaign_stats==stats,"report waits for the explosion, no loss credit %d"%tech)
+		field.battle.fly(); field.battle.land()
+		check((near.hp[0]<hp)==(tech>0) and spare.alive,"droid blast at the lock, Tech %d"%tech)
+	var sealed:=Sim.new(38,Vector2i(126,117),1)
+	sealed.check_gates()
+	check(sealed.lock_open and sealed.mother.alive,"the flagship survives its own lock")
+
 func gate_tiles(layer:TileMapLayer) -> Dictionary:
 	var tiles:={}
 	if layer:
@@ -1170,6 +1192,7 @@ func test_return_during_combat():
 
 func _init():
 	test_gate_art()
+	test_droid_lock()
 	test_slots()
 	test_return_during_combat()
 	test_enemy_harvest()

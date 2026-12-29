@@ -1959,6 +1959,36 @@ for path in sorted((ROOT/'original/fields').glob('CAMP*.json')):
 assert counts=={-2:97,-3:77,-4:110}
 print("CD campaign: 284 marked opponents, capture, drops, sound, Bomb Droid and explosions OK")
 
+# Hyperlock of sector 21. Row 1, column 2 in the galaxy state 0xD8268.
+chart = 0x340000
+kept = bytes(cpu.mem_read(chart,0x36000)), bytes(cpu.mem_read(0xd80d8,0x200)), get(world+8)
+for cell,tech in [((2,102),15),((2,102),0),((3,102),15),((2,101),15)]:
+    cpu.mem_write(chart,bytes(0x36000))
+    cpu.mem_write(chart+0x3076c,b'\x01'*5)
+    cpu.mem_write(ship,bytes(0x230))
+    put(world+8,chart)
+    put(0xd8268,1,2)
+    put(0xd8108,0)
+    put(ship+0x14,21)
+    put(ship+0x2c,*cell)
+    put(ship+0x4c,100,100)
+    put(ship+0x64,tech)
+    put(ship+0x21d,-1)
+    run(0xeb74,0xec3c,esi=ship,edi=world)
+    opened = cell==(2,102)
+    tiles = [struct.unpack('<5h',cpu.mem_read(chart+0x27108+240*i+200,10)) for i in range(5)]
+    assert tiles==[tuple(6200+5*i+j if opened else 0 for j in range(5)) for i in range(5)],(cell,tiles)
+    assert cpu.mem_read(chart+0x3076c,5)==bytes([0 if opened else 1])*5
+    assert get(0xd80d8+40+8)==(2 if opened else 0) and get(ship+0x4c)==(-100 if opened else 100)
+    if opened:
+        requests.clear()
+        run(0x143ed,0x14e02,edi=world,ebp=ship)
+        assert requests==([115] if tech else [])
+cpu.mem_write(chart,kept[0])
+cpu.mem_write(0xd80d8,kept[1])
+put(world+8,kept[2])
+print("CD hyperlock 21: the Bomb Droid dies, its blast needs Tech, 25 tiles open")
+
 # Remove modules using DOS unlink, then run the list scan that sets the
 # completion flag. Leave all guards (including Switchers) in the sector.
 cpu.hook_add(UC_HOOK_CODE,skip_creation_service,begin=0x411c0,end=0x411c0)

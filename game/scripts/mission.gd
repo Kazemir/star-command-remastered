@@ -428,6 +428,9 @@ func check_gates():
 			for u in units:
 				if u.kind==21 and u.owner==0 and cell_at(u.pos)==DROID_LOCK:
 					unlock()
+					# CD 0xEC35: the lock takes the droid with it.
+					u.hp[State.System.SHIELD]=-100
+					remove_unit(u)
 					break
 	if sector_id not in completed and goal_reached():
 		completed.append(sector_id)
