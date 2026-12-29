@@ -1051,6 +1051,13 @@ func test_special_abilities():
 	gun.readiness=10
 	sim.battle.fire_driver(gun,dummy)
 	check(sim.battle.shots.size()==1 and sim.battle.shots[0].target==dummy,"Reflex fires only at practice Target")
+	# CD 0xD23D..0xD42F never looks at the hull type, unlike the gun scan.
+	sim.battle.shots.clear()
+	var evaser:=sim.spawn(32,1,Vector2(1600,1000),"")
+	gun.readiness=10
+	sim.battle.fire_driver(gun,a)
+	check(sim.battle.shots.map(func(s): return s.target)==[a,b,evaser],"Reflex sweep also hits an Evaser")
+	check(not sim.battle.can_target(gun,evaser),"an Evaser alone does not draw Reflex fire")
 
 func test_new_fleet():
 	for kind in Mission.REPAIRS:

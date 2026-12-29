@@ -344,6 +344,13 @@ func respond(u:Sim.Unit):
 	u.rescan=true
 	u.attack_delay=10
 
+# CD 0xD23D checks range and side only. An Evaser cannot be aimed at, but
+# the Reflex Weapon still hits it while firing at something else.
+func swept(u:Sim.Unit,v:Sim.Unit) -> bool:
+	if not v.alive or v.kind==Sim.PACK or (u.owner==0)==(v.owner==0): return false
+	if not sim.sector_id and v.kind==54 and v.owner!=0: return false # exit portal of BASIC
+	return scan_distance(u,v)<u.stats[10]+radius(v)
+
 func fixed_count(u:Sim.Unit) -> int:
 	# CD 0x10A81 adds one Mass Driver round. The Obliteroid always
 	# fires the last round, skipping the first pair or adding a fourth.
@@ -362,7 +369,7 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	# 0xD165 singles out Target before the hostile sweep.
 	if u.kind==2 and v.kind!=57:
 		for target in sim.units:
-			if target.owner!=u.owner and target.kind!=Sim.PACK and in_range(u,target):
+			if swept(u,target):
 				fixed_shot(u,target,origin,u.stats[6])
 	else:
 		for i in fixed_count(u):

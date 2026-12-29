@@ -1478,7 +1478,8 @@ put(ship+0x17c,11,40,40)
 put(ship+0x1e4,2)
 put(target+0x24,80,0)
 draw=20
-for owner,kind,xpos,count in [(1,33,200,2),(1,33,201,1),(0,33,100,1),(1,44,100,1),(0,57,100,1)]:
+for owner,kind,xpos,count in [(1,33,200,2),(1,33,201,1),(0,33,100,1),(1,44,100,1),(0,57,100,1),
+                               (1,32,200,2),(1,10,200,2)]:  # Evaser and Scrambler are swept too
     opponents(True,2)
     put(target+0xc,owner,0,kind)
     put(second+0x24,xpos,0)
