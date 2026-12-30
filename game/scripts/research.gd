@@ -1,10 +1,11 @@
 extends RefCounted
 
 # University IDs from SHIPINFO. Slots are local to a race, in DOS panel order.
-const COMPUTRON := 58
-const NOMAD := 59
-const TRIUM := 60
-const TERRAN := 61
+const Kind=preload("kind.gd")
+const COMPUTRON := Kind.PROGRAMMING
+const NOMAD := Kind.BATTLE_SCHOOL
+const TRIUM := Kind.EDUPLEX
+const TERRAN := Kind.ACADEMY
 const TELEPORTAL := 10
 const WAVES := 5
 const START := [0,1,8,9]
@@ -29,10 +30,10 @@ const PANEL := {
 static func kind_for(id:int) -> int:
 	var race:=floori(id/16.0)
 	var slot:=id%16
-	if slot>=1 and slot<=6: return race*11+slot-1
-	if slot==7: return race*11+7
-	if slot in [12,13]: return race*11+slot-3
-	return {0:70,8:58,9:50,10:54,11:62,14:66,15:66}[slot]+race
+	if slot>=1 and slot<=6: return race*Kind.SHIPS_PER_RACE+slot-1
+	if slot==7: return Kind.CARRIERS[race]
+	if slot in [12,13]: return race*Kind.SHIPS_PER_RACE+slot-3
+	return {0:Kind.BASE,8:Kind.SCHOOL,9:Kind.TURRET,10:Kind.TELEPORTAL,11:Kind.FACTORY,14:Kind.STATION,15:Kind.STATION}[slot]+race
 
 var waves := 0
 var remaining := PROJECTS.duplicate()

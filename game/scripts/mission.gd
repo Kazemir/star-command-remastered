@@ -1,19 +1,18 @@
 extends RefCounted
 
-const PACK:=44
-const OMNI:=56
 # CD 0x942B, relative to the upper left of the hull.
-const HEAD_OFFSETS:={0:Vector2(0,2),1:Vector2.ZERO,2:Vector2(0,4),3:Vector2.ZERO,
-	4:Vector2.ZERO,5:Vector2(0,5),13:Vector2.ZERO,14:Vector2.ZERO,15:Vector2.ZERO,
-	16:Vector2.ZERO,66:Vector2(24,0)}
-const STATION_FRAMES:={54:8,55:3,56:3,57:3}
+const Kind=preload("kind.gd")
+const HEAD_OFFSETS:={Kind.XPLR:Vector2(0,2),Kind.SHIELD_DOC:Vector2.ZERO,Kind.REFLEX_WEAPON:Vector2(0,4),Kind.TECH_DISRUPTOR:Vector2.ZERO,
+	Kind.EMP_LAUNCHER:Vector2.ZERO,Kind.PENETRATOR:Vector2(0,5),Kind.DROID_LAUNCHER:Vector2.ZERO,Kind.SPREADFIRE:Vector2.ZERO,Kind.RIFLEMAN:Vector2.ZERO,
+	Kind.POINT_LASER:Vector2.ZERO,Kind.FOLDSPACER:Vector2(24,0)}
+const STATION_FRAMES:={Kind.TELEPORTAL:8,Kind.BOMB:3,Kind.OMNI_FIGHTER:3,Kind.TARGET:3}
 # Pad coordinates from the DOS lower-left anchor, converted to sprite centres.
 const PADS:={
-	7:[Vector2(7,-22),Vector2(34,-8),Vector2(63,-22)],
-	18:[Vector2(7,-19),Vector2(35,-6),Vector2(65,-18)],
-	29:[Vector2(9,-23),Vector2(35,-8),Vector2(66,-22)],
-	40:[Vector2(10,-24),Vector2(35,-10),Vector2(65,-24)],
-	56:[Vector2(0,-20)]
+	Kind.DISRUPTOR_CARRIER:[Vector2(7,-22),Vector2(34,-8),Vector2(63,-22)],
+	Kind.NOM_CARRIER:[Vector2(7,-19),Vector2(35,-6),Vector2(65,-18)],
+	Kind.OBLITERATI:[Vector2(9,-23),Vector2(35,-8),Vector2(66,-22)],
+	Kind.INFIL_CARRIER:[Vector2(10,-24),Vector2(35,-10),Vector2(65,-24)],
+	Kind.OMNI_FIGHTER:[Vector2(0,-20)]
 }
 class Pad:
 	var offset:Vector2
@@ -26,7 +25,6 @@ class Pad:
 		offset=anchor if omni else anchor-Vector2(34.5,-11.5)
 		last=7 if omni else 15
 
-const SCOUTS:=[0,11,22,33]
 const CELL := 24
 const NO_CELL := Vector2i(-1,-1)
 const GRID := Vector2i(160,120)
@@ -36,11 +34,12 @@ const SHIP := Vector2(46,46)
 const PASS := Vector2(49*CELL+23,29*CELL)
 const BLOCKADE := Vector2(60*CELL+23,79*CELL)
 const NAMES := {
-	6:"Материнский корабль", 33:"Разведчик", 73:"База землян", 61:"Академия",
-	53:"Ракетная база", 54:"Телепорт", 58:"Университет"
+	Kind.MOTHERSHIP:"Материнский корабль", Kind.EXPLORER:"Разведчик", Kind.TERRAN_BASE:"База землян", Kind.ACADEMY:"Академия",
+	Kind.MISSILE_BASE:"Ракетная база", Kind.TELEPORTAL:"Телепорт", Kind.PROGRAMMING:"Университет"
 }
 const State=preload("ship_state.gd")
-const REPAIRS:={1:State.System.SHIELD,12:State.System.ENGINE,23:State.System.CONTROL,34:State.System.TECH}
+const REPAIRS:={Kind.SHIELD_DOC:State.System.SHIELD,Kind.ENGINE_REPAIR:State.System.ENGINE,
+	Kind.RE_MASTER:State.System.CONTROL,Kind.TECH_REPAIR:State.System.TECH}
 # CD 1.0, 0x315EA: normal speed waits for a 50 ms loop.
 const STEP_HZ:=20.0
 const STEP_DT:=1.0/STEP_HZ
@@ -137,7 +136,7 @@ class Unit extends "res://scripts/ship_state.gd":
 	var next_hull_frame:=0
 	var station_frame:=0
 	var is_turret:bool:
-		get: return kind>=50 and kind<=53
+		get: return kind in Kind.TURRETS
 
 	func turn_to(goal:int):
 		# 0xBCC3: clockwise on an exact half-turn, including sector wrap.
@@ -154,7 +153,7 @@ class Unit extends "res://scripts/ship_state.gd":
 		return age if age>=0 and age<8 else -1
 
 	func start_wave(channel:int,now:float):
-		if kind==PACK or kind>=58: return
+		if kind==Kind.PACK or kind>=Kind.SCHOOL: return
 		if wave_frame(channel,now)<0: wave_start[channel]=roundi(now*STEP_HZ)
 
 	func wave_bounds() -> Rect2:
@@ -179,12 +178,12 @@ class Unit extends "res://scripts/ship_state.gd":
 	var navigating: bool:
 		get: return mobile or (computer_pilot and alive)
 	var mobile: bool:
-		get: return alive and owner==0 and kind<44 and kind%11!=8
+		get: return alive and owner==0 and is_ship
 	# CD 0x1A6B5: Cloaker remains visible on the battlefield.
 	var on_minimap:bool:
-		get: return kind!=PACK and (kind!=25 or owner==0)
+		get: return kind!=Kind.PACK and (kind!=Kind.CLOAKER or owner==0)
 	var can_attack:bool:
-		get: return mobile and (not is_flagship or armed_flagship) and kind not in REPAIRS and kind not in [13,16,35]
+		get: return mobile and (not is_flagship or armed_flagship) and kind not in REPAIRS and kind not in [Kind.DROID_LAUNCHER,Kind.POINT_LASER,Kind.SWITCHER]
 	var speed: float:
 		get: return step_size * STEP_HZ / divisor(System.ENGINE)
 	var frame: Rect2
@@ -267,10 +266,10 @@ var packs := 0
 const MATERIALS:=[106,104,102,105,103]
 const CAPACITY:=15
 static func is_facility(kind:int) -> bool:
-	return (kind>=58 and kind<=65) or (kind>=67 and kind<=73)
+	return kind>=Kind.SCHOOL and kind!=Kind.FOLDSPACER
 
 static func is_unit_order(id:int) -> bool:
-	return id>=0 and id<64 and Research.kind_for(id)<44
+	return id>=0 and id<64 and Kind.is_ship(Research.kind_for(id))
 
 var stock:Dictionary={}
 var production:=0
@@ -350,7 +349,7 @@ func regenerate():
 
 # CD 0x7A69..0x7D8C: production only. Preplaced hulls keep their CAMP stats.
 func recruit_level(kind:int) -> int:
-	if kind<44 and kind%11!=6 and RECRUIT_SECTORS[floori(kind/11.0)] in completed: return 4
+	if Kind.is_ship(kind) and kind not in Kind.FLAGSHIPS and RECRUIT_SECTORS[Kind.race(kind)] in completed: return 4
 	return 1
 
 func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
@@ -378,12 +377,12 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 		u.pos += Vector2(u.frame.size.x*0.5,23-u.frame.size.y*0.5)
 		u.home=u.pos
 		# CD 0x3912F: flagged hostiles except the third faction's Switchers.
-		u.objective=sector_id!=0 and u.campaign_tag<-1 and u.owner>1 and not (kind==35 and u.owner==3)
-		if u.kind==6 and u.owner==0:
+		u.objective=sector_id!=0 and u.campaign_tag<-1 and u.owner>1 and not (kind==Kind.SWITCHER and u.owner==3)
+		if u.kind==Kind.MOTHERSHIP and u.owner==0:
 			mother=u
 			if entry.x>=0: mother.pos=Vector2(entry)*CELL+nav.offset
-		if u.kind == 61: academy = u
-		if u.kind in SCOUTS and u.owner==0: explorers.append(u)
+		if u.kind == Kind.ACADEMY: academy = u
+		if u.kind in Kind.SCOUTS and u.owner==0: explorers.append(u)
 	movement.rebuild_paths()
 	update_exploration()
 	selected.assign([mother])
@@ -392,7 +391,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 static func model_name(kind:int) -> String:
 	for order_id in 64:
 		if Research.kind_for(order_id)==kind:
-			return Research.PANEL[58+floori(order_id/16.0)][order_id%16]
+			return Research.PANEL[Kind.SCHOOL+floori(order_id/16.0)][order_id%16]
 	return NAMES.get(kind,"Корабль")
 
 func find_gates():
@@ -418,7 +417,7 @@ const DROID_LOCK:=Vector2i(2,102)
 func exact_arrival(u:Unit,cell:Vector2i) -> bool:
 	if not sector_id: return false
 	if u==mother: return gate_at(cell)!=0 or (sector_id==38 and cell==FLAGSHIP_LOCK)
-	return sector_id==21 and u.kind==21 and cell==DROID_LOCK
+	return sector_id==21 and u.kind==Kind.BOMB_DROID and cell==DROID_LOCK
 
 func check_gates():
 	var cell:=cell_at(mother.pos)
@@ -426,7 +425,7 @@ func check_gates():
 		if sector_id==38 and cell==FLAGSHIP_LOCK: unlock()
 		if sector_id==21:
 			for u in units:
-				if u.kind==21 and u.owner==0 and cell_at(u.pos)==DROID_LOCK:
+				if u.kind==Kind.BOMB_DROID and u.owner==0 and cell_at(u.pos)==DROID_LOCK:
 					unlock()
 					# CD 0xEC35: the lock takes the droid with it.
 					u.hp[State.System.SHIELD]=-100
@@ -478,9 +477,9 @@ func spawn(kind:int, owner:int, pos:Vector2, label:String, record:Array=[],rank:
 	if sector_id and not record.is_empty(): u.campaign_tag=int(record[38])
 	if owner==3 and data.has("sector_sprites"):
 		u.sector_row=int(data.sector_sprites.get(str(kind),-1))
-	if kind==PACK: u.hull_frame=mineral_rng.randi_range(0,15) # CD 0x289D3
+	if kind==Kind.PACK: u.hull_frame=mineral_rng.randi_range(0,15) # CD 0x289D3
 	if kind in PADS:
-		for anchor in PADS[kind]: u.pads.append(Pad.new(anchor,kind==56))
+		for anchor in PADS[kind]: u.pads.append(Pad.new(anchor,kind==Kind.OMNI_FIGHTER))
 	units.append(u)
 	if owner==0 and kind in research: schools.append(u)
 	return u
@@ -528,7 +527,7 @@ func known_unit(u:Unit) -> bool:
 # the footprint. A cell stays explored after the scout has left.
 func update_exploration():
 	for u in units:
-		if u.owner!=0 or not u.alive or u.kind==PACK: continue
+		if u.owner!=0 or not u.alive or u.kind==Kind.PACK: continue
 		var cell:=Vector2i((u.pos/CELL).floor() if u.frame.size.x==23 else (u.pos/CELL).round())
 		var radius:=u.stats[28]
 		if u.sight_cell==cell and u.sight_radius==radius: continue
@@ -572,12 +571,12 @@ func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2
 	if effect.is_empty():
 		effect=source.roll_effect(rng)
 		# 0x15E7B: all four scout types add 25 to the rolled shield hit.
-		if victim.kind==PACK and source.kind in SCOUTS: effect[0]+=25
-		if source.kind==36 and victim.kind>=50: effect[0]+=10
-		if victim.kind<44 and victim.kind%11 in [9,10]:
-			if source.kind==43: effect[0]+=10
-			if source.kind==4: effect[4]+=10 # CD 0x15E6A
-		if source.kind==27 and victim.owner==source.owner and victim.kind!=57:
+		if victim.kind==Kind.PACK and source.kind in Kind.SCOUTS: effect[0]+=25
+		if source.kind==Kind.NUKER and victim.is_building: effect[0]+=10
+		if victim.is_droid:
+			if source.kind==Kind.SPECIAL_OPS: effect[0]+=10
+			if source.kind==Kind.EMP_LAUNCHER: effect[4]+=10 # CD 0x15E6A
+		if source.kind==Kind.DEVASTATOR and victim.owner==source.owner and victim.kind!=Kind.TARGET:
 			effect=PackedInt32Array([0,0,0,0,0,0,0,-1]) # CD 0x15EB2
 	resolve_effect(victim,effect,source.owner,point,source)
 
@@ -608,9 +607,9 @@ func resolve_effect(victim:Unit,effect:PackedInt32Array,owner:int,point:=Vector2
 	# destination survive until a hit response or a new order replaces them.
 	if not source: victim.stop_after_step()
 	if victim.payload: victim.payload.owner=victim.owner # CD 0x162EE
-	if victim.mobile and victim.kind in SCOUTS: explorers.append(victim)
+	if victim.mobile and victim.kind in Kind.SCOUTS: explorers.append(victim)
 	# CD 0x1639B assigns the capturing ship or station as the movement target.
-	if source and victim.kind<44 and victim.step_size>0:
+	if source and victim.is_ship and victim.step_size>0:
 		victim.computer_pilot=victim.owner!=0
 		battle.set_pursuit(victim,source,cell_at(victim.destination))
 
@@ -635,7 +634,7 @@ func detach(victim:Unit):
 func settle_units():
 	for u in units.duplicate():
 		if u.hp[State.System.SHIELD]<=0: remove_unit(u)
-		elif u.kind!=PACK and u.readiness<State.READY: u.recharge(rng.randi())
+		elif u.kind!=Kind.PACK and u.readiness<State.READY: u.recharge(rng.randi())
 
 func remove_unit(victim:Unit):
 	victim.alive=false
@@ -643,12 +642,12 @@ func remove_unit(victim:Unit):
 	victim.forget_goal()
 	victim.course.clear()
 	victim.moving=false
-	if sector_id and victim.credited and victim.kind!=PACK:
-		campaign_stats[0 if victim.is_flagship else (1 if victim.kind<44 else 2)]+=1
+	if sector_id and victim.credited and victim.kind!=Kind.PACK:
+		campaign_stats[0 if victim.is_flagship else (1 if victim.is_ship else 2)]+=1
 	battle.fx.destruction.spawn(victim.kind,victim.owner,victim.bounds)
 	battle.loss_feedback(victim)
 	units.erase(victim)
-	if victim.kind==PACK:
+	if victim.kind==Kind.PACK:
 		mining.scatter(victim.pos)
 		packs+=1
 	else:
@@ -658,21 +657,21 @@ func remove_unit(victim:Unit):
 		selected.clear()
 		sound.emit(Fx.FLAGSHIP_LOST,victim.pos)
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
-	if victim.kind>=PACK: movement.rebuild_paths()
-	if victim.kind==21 and victim.hp[State.System.TECH]>0: battle.droid_blast(victim)
+	if not victim.is_ship: movement.rebuild_paths()
+	if victim.kind==Kind.BOMB_DROID and victim.hp[State.System.TECH]>0: battle.droid_blast(victim)
 
 func step_units():
 	movement.begin_step()
 	for i in units.size():
 		var u:=units[i]
 		u.turned=false
-		if u.kind==PACK:
+		if u.kind==Kind.PACK:
 			# 0x8816..0x8847: two increments, then reset (15 goes to 0).
 			u.hull_frame+=2
 			if u.hull_frame>15: u.hull_frame=0
 			continue
 		# CD 0x8A17 draws both halves before 0x8A97 advances the hull.
-		if not u.pads.is_empty() and u.kind!=56:
+		if not u.pads.is_empty() and u.kind!=Kind.OMNI_FIGHTER:
 			u.hull_frame=u.next_hull_frame
 			u.next_hull_frame+=signi(u.hull_goal-u.next_hull_frame)
 			u.hull_goal=2-u.hull_goal

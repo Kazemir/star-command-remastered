@@ -1,5 +1,6 @@
 extends Node2D
 
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 var sim:Sim
 var glow:GradientTexture2D

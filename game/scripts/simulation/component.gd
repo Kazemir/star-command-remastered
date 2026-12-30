@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 const Fx=preload("../fx.gd")
 

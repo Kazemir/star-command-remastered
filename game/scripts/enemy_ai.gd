@@ -2,10 +2,13 @@ extends RefCounted
 
 # CD 0x1AAA0. Each computer has its own program counter and production
 # meter. Only the counters are mutable, so saves need no copies of CAMP.
+const Kind=preload("kind.gd")
 const Sim=preload("res://scripts/mission.gd")
 const Fx=preload("fx.gd")
 # CD 0x7F26, in registration order. Equal distances keep the earlier slot.
-const OBJECTIVES:=[70,71,72,73,62,63,64,65,66,67,68,69,6]
+const OBJECTIVES:=[Kind.COMPUTRON_BASE,Kind.NOMAD_BASE,Kind.TRIUM_BASE,Kind.TERRAN_BASE,Kind.DROID_FACTORY,
+	Kind.DROID_BUILDER,Kind.DROIDIUM,Kind.DROID_HQ,Kind.FOLDSPACER,Kind.TORPEDO_BASE,Kind.REPAIR_MATRIX,
+	Kind.STATCON,Kind.MOTHERSHIP]
 var sides:Dictionary={}
 
 func _init(plans:Array):
@@ -19,11 +22,11 @@ func step(sim:Sim):
 		var buildings:Dictionary={}
 		for u in sim.units:
 			# 0x1BF9F finds the first academy, other sites keep the latest one.
-			if u.owner==owner and u.alive and u.kind>=58 and not (u.kind<62 and buildings.has(u.kind)):
+			if u.owner==owner and u.alive and u.kind>=Kind.SCHOOL and not (u.kind in Kind.SCHOOLS and buildings.has(u.kind)):
 				buildings[u.kind]=u
 		if side.charge<Sim.CAPACITY:
 			var period:=37
-			for kind in range(70,74):
+			for kind in range(Kind.BASE,Kind.BASE+Kind.RACES):
 				if buildings.has(kind): period-=4
 			side.ticks+=1
 			if side.ticks>=period:
@@ -66,7 +69,7 @@ func defend(sim:Sim,flagship:Sim.Unit):
 	if flagship.readiness<Sim.State.READY or flagship.towers_built>=6: return
 	var origin:=anchor(flagship)
 	for v in sim.units:
-		if v.owner!=0 or not v.alive or v.kind==Sim.PACK: continue
+		if v.owner!=0 or not v.alive or v.kind==Kind.PACK: continue
 		var delta:=(anchor(v)-origin).abs()
 		var distance:=maxf(delta.x,delta.y)
 		if distance==0 or distance>=300: continue
@@ -79,7 +82,7 @@ func build_tower(sim:Sim,flagship:Sim.Unit,cell:Vector2i,race:int):
 	var point:=sim.nav.get_point_position(cell) if sim.nav.is_in_boundsv(cell) else Vector2.INF
 	if point==Vector2.INF or sim.nav.is_point_solid(cell): return
 	if sim.occupied(Rect2(point-Sim.SHIP/2,Sim.SHIP)): return
-	var tower:=sim.construction.produce(50+race,flagship.owner,point,Sim.Research.PANEL[58+race][9])
+	var tower:=sim.construction.produce(Kind.TURRET+race,flagship.owner,point,Sim.Research.PANEL[Kind.SCHOOL+race][9])
 	sim.movement.update_routes(tower)
 	flagship.towers_built+=1
 	flagship.readiness=-250
@@ -107,7 +110,7 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 				if op==18: u.rally=Vector2i(x,y)
 				u.refresh_order=true
 		15:
-			var station:Sim.Unit=buildings.get(66+race)
+			var station:Sim.Unit=buildings.get(Kind.STATION+race)
 			if station:
 				if side.charge<Sim.CAPACITY: return
 				var target:=station_target(sim,station)
@@ -116,7 +119,7 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 					sim.sound.emit(Fx.ABILITY[race],Vector2.INF)
 					spend(sim,side,race*16+op)
 		1,2,3,4,5,6,7,12,13:
-			var factory:Sim.Unit=buildings.get((62 if op>=12 else 70)+race)
+			var factory:Sim.Unit=buildings.get((Kind.FACTORY if op>=12 else Kind.BASE)+race)
 			if factory:
 				var id:=race*16+op
 				var kind:=Sim.Research.kind_for(id)
@@ -126,7 +129,7 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 				# factories lose this command, a charging one retries.
 				if point!=Vector2.INF:
 					if side.charge<Sim.CAPACITY: return
-					var ship:=sim.construction.produce(kind,owner,point,Sim.Research.PANEL[58+race][op])
+					var ship:=sim.construction.produce(kind,owner,point,Sim.Research.PANEL[Kind.SCHOOL+race][op])
 					ship.campaign_tag=group
 					ship.rally=Vector2i(x,y)
 					ship.refresh_order=true
@@ -171,7 +174,7 @@ func station_target(sim:Sim,station:Sim.Unit) -> Sim.Unit:
 	# 0x1BB8E: sometimes try priority ships before sampling the fleet.
 	if sim.rng.randi()%2==0:
 		for v in sim.units:
-			if v.owner==0 and v.alive and v.kind in [32,38,40] and sim.rng.randi()%3==0: return v
+			if v.owner==0 and v.alive and v.kind in [Kind.EVASER,Kind.INFILTRATOR,Kind.INFIL_CARRIER] and sim.rng.randi()%3==0: return v
 	for v in sim.units:
 		if v.owner==0 and v.alive and sim.rng.randi()%12==0: return v
 	return nearest_objective(sim,station)
@@ -179,7 +182,7 @@ func station_target(sim:Sim,station:Sim.Unit) -> Sim.Unit:
 func direct(sim:Sim,u:Sim.Unit,buildings:Dictionary):
 	# Groups 1 and 2 train first. 1 rallies, 2 and 3 raid the player.
 	var target:Sim.Unit
-	var school:=58+floori(u.kind/11.0)
+	var school:=Kind.SCHOOL+u.race
 	if u.campaign_tag in [1,2] and u.can_study(school):
 		target=buildings.get(school)
 	if not target and u.campaign_tag in [2,3]:

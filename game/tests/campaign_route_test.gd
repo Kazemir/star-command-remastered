@@ -49,7 +49,7 @@ func start():
 # through the damage handler. Keep terrain, deposits, allies and AI intact.
 func clear_hostiles():
 	for u in sim.units.duplicate():
-		if u.owner>1 and u.kind!=Sim.PACK:
+		if u.owner>1 and u.kind!=Sim.Kind.PACK:
 			sim.resolve_effect(u,PackedInt32Array([10000,0,0,0,0,0,0,0]),0); sim.settle_units()
 
 func fly(cell:Vector2i,ship:Sim.Unit) -> bool:

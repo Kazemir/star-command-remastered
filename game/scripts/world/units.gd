@@ -1,5 +1,6 @@
 extends Node2D
 
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 const LOST:=Color("8f1d2c")
 var sim:Sim
@@ -25,9 +26,9 @@ func sheet_for(u:Sim.Unit) -> Texture2D:
 	if u.kind in Sim.STATION_FRAMES: return stations
 	if not u.pads.is_empty(): return carriers
 	if u.is_turret: return turrets
-	if u.kind==Sim.PACK: return solinite
+	if u.kind==Kind.PACK: return solinite
 	if u.has_head: return swivels
-	if u.kind<44 and not u.is_flagship: return fleet
+	if u.is_ship and not u.is_flagship: return fleet
 	return atlas
 
 const WAVES:=preload("res://assets/textures/waves.png")
@@ -49,7 +50,7 @@ func art(u:Sim.Unit) -> Rect2:
 		return region
 	if u.has_head:
 		region.position.y+=u.owner*(region.size.y+23)
-		if u.kind!=66: region.position.x=46*u.facing
+		if u.kind!=Kind.FOLDSPACER: region.position.x=46*u.facing
 		return region
 	if u.kind in Sim.STATION_FRAMES:
 		region.position+=Vector2(u.station_frame*46,u.owner*4*46)
@@ -59,14 +60,14 @@ func art(u:Sim.Unit) -> Rect2:
 		return region
 	if u.is_turret:
 		var direction:=u.facing
-		return Rect2(direction*46,(u.owner*4+u.kind-50)*46,46,46)
+		return Rect2(direction*46,(u.owner*Kind.RACES+u.race)*46,46,46)
 	match u.kind:
-		Sim.PACK:
+		Kind.PACK:
 			var frame:=u.hull_frame
 			region.position=Vector2(frame%8*46,floori(frame/8.0)*46)
-		6:
+		Kind.MOTHERSHIP:
 			region.position.x = region.size.x*u.bay_frame
-		_ when u.kind<44 and not u.is_flagship:
+		_ when u.is_ship and not u.is_flagship:
 			region.position.y+=u.owner*region.size.y
 			var frame := mini(u.facing,16-u.facing)
 			region.position.x = region.size.x*frame
@@ -92,7 +93,7 @@ func draw_head(canvas:CanvasItem,sheet:Texture2D,kind:int,direction:int,hull:Rec
 func draw_deck(canvas:CanvasItem,u:Sim.Unit,dest:Rect2):
 	if u.pads.is_empty(): return
 	var y:int=sim.data.wings[str(u.kind)][u.owner][1]
-	var size:=46 if u.kind==56 else 23
+	var size:=46 if u.kind==Kind.OMNI_FIGHTER else 23
 	var ratio:=dest.size/u.frame.size
 	for pad in u.pads:
 		if pad.deck_frame<0: continue
@@ -138,4 +139,4 @@ func draw_bar(u:Sim.Unit):
 	draw_rect(bar,LOST)
 	draw_rect(Rect2(bar.position,Vector2(bar.size.x*share.y,3)),Color("101728"))
 	var tint:=Color("65ffe1") if u.owner==0 else Color("ff856f")
-	draw_rect(Rect2(bar.position,Vector2(bar.size.x*share.x,3)),Color("ffc071") if u.kind==Sim.PACK else tint)
+	draw_rect(Rect2(bar.position,Vector2(bar.size.x*share.x,3)),Color("ffc071") if u.kind==Kind.PACK else tint)

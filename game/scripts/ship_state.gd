@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Kind=preload("kind.gd")
 enum System { SHIELD, ENGINE, TECH, CONTROL }
 const MAX_LEVEL := 7
 const SCHOOL_CAP := 4
@@ -39,16 +40,24 @@ var readiness:=0
 var follow_up:=false
 var armed_flagship:=false
 var is_flagship:bool:
-	get: return kind in [6,17,28,39]
+	get: return kind in Kind.FLAGSHIPS
+var is_ship:bool:
+	get: return kind<Kind.PACK
+var is_building:bool:
+	get: return kind>=Kind.TURRET
+var is_droid:bool:
+	get: return kind in Kind.DROIDS
+var race:int:
+	get: return Kind.race(kind)
 var volley_size:int:
 	get:
 		if not alive: return 0
 		if is_flagship: return 2 if armed_flagship else 0
-		if kind==37: return 1+int(level>=4)+int(level>=6)+int(level>=7)
+		if kind==Kind.ROC4: return 1+int(level>=4)+int(level>=6)+int(level>=7)
 		# CD 0xF24F/0xF34B and 0xF5BF/0xF6CB compare zero-based ranks.
-		if kind in [26,27]: return 1+int(level>=4)+int(level>=7)
-		if kind==52: return 3
-		return 2 if kind in [50,53] or (kind in [0,11,22,33] and level==MAX_LEVEL) else 1
+		if kind in [Kind.OBLITERATOR,Kind.DEVASTATOR]: return 1+int(level>=4)+int(level>=7)
+		if kind==Kind.OBLITEROID: return 3
+		return 2 if kind in [Kind.TECHPOST,Kind.MISSILE_BASE] or (kind in Kind.SCOUTS and level==MAX_LEVEL) else 1
 
 func configure(model:int, player:int, levels:Array, record:Array=[],rank:=1):
 	kind=model
@@ -65,7 +74,7 @@ func configure(model:int, player:int, levels:Array, record:Array=[],rank:=1):
 	remember_limits()
 
 func can_study(university:int) -> bool:
-	return alive and threshold>0 and level<SCHOOL_CAP and university==58+floori(kind/11.0)
+	return alive and threshold>0 and level<SCHOOL_CAP and university==Kind.SCHOOL+race
 
 func gain_credit(academy:=false) -> bool:
 	if not alive or threshold==0 or level>=(SCHOOL_CAP if academy else MAX_LEVEL): return false
@@ -109,13 +118,13 @@ func can_step(draw:int) -> bool:
 	return alive and (draw%2==1 if d==2 else draw%d==0)
 
 func recharge(draw:int):
-	if alive and readiness<READY and (kind in [58,59,60,61] or draw%divisor(System.TECH)==0):
+	if alive and readiness<READY and (kind in Kind.SCHOOLS or draw%divisor(System.TECH)==0):
 		readiness+=1
 
 func spend_charge() -> bool:
 	if not alive or readiness<READY: return false
 	# CD 0xD574 and 0xD81D. The short reset still requires Tech ticks.
-	follow_up=kind in [3,5] and level==MAX_LEVEL and not follow_up
+	follow_up=kind in [Kind.TECH_DISRUPTOR,Kind.PENETRATOR] and level==MAX_LEVEL and not follow_up
 	readiness=8 if follow_up else mini(READY,stats[8])
 	return true
 
@@ -141,8 +150,8 @@ func shield_damage(effect:PackedInt32Array) -> int:
 # lose their shields. Teleportal is the only capturable class 5 station.
 func can_be_captured() -> bool:
 	if alien: return false
-	if kind>=50: return kind<=54
-	return kind<44 and kind%11 not in [6,7,8]
+	if is_building: return kind in Kind.TURRETS or kind==Kind.TELEPORTAL
+	return is_ship and not is_flagship and kind not in Kind.CARRIERS
 
 func apply_effect(effect:PackedInt32Array, source_owner:int):
 	assert(effect.size()==8)

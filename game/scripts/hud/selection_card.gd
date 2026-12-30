@@ -93,11 +93,11 @@ func status_for(u:Sim.Unit) -> String:
 				if sim.training.eligible(u,school):
 					status="Исследование   ·   %d / 5"%sim.research[school.kind].waves
 					break
-	elif u.kind==54: status="ПКМ по своему кораблю"
+	elif u.kind==Kind.TELEPORTAL: status="ПКМ по своему кораблю"
 	elif u.kind in Sim.REPAIRS: status="ПКМ · Починить"
-	elif u.kind==13: status="ПКМ · Высадить дроида" if u.payload else "ПКМ · Принять дроида"
-	elif u.kind==35: status="ПКМ · Обменять"
-	elif u.kind>=50: status="Ctrl + ЛКМ · Снести"
+	elif u.kind==Kind.DROID_LAUNCHER: status="ПКМ · Высадить дроида" if u.payload else "ПКМ · Принять дроида"
+	elif u.kind==Kind.SWITCHER: status="ПКМ · Обменять"
+	elif u.is_building: status="Ctrl + ЛКМ · Снести"
 	elif u==sim.mother and (sim.bay_goal==Sim.BAY_LAUNCH or not sim.shuttles.is_empty()):
 		status="Возврат с грузом" if not sim.shuttles.is_empty() and sim.shuttles[0].cargo else "Сбор ресурсов"
 		if sim.shuttles.size()>1: status="Шаттлов в полёте — %d"%sim.shuttles.size()
@@ -172,7 +172,7 @@ func _draw():
 	draw_portrait(u,pic.grow(-11))
 	if sim.selected.size()>1:
 		draw_group()
-	elif u.kind==Sim.PACK:
+	elif u.kind==Kind.PACK:
 		draw_solinite(u)
 	else:
 		var lines:=unit_traits(u.kind,u.level)

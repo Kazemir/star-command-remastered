@@ -25,12 +25,12 @@ var voice_rng:=RandomNumberGenerator.new()
 func respond_to_player(action:Reply):
 	if sim.selected.is_empty(): return
 	var speaker:=sim.selected[0]
-	if speaker.owner!=0 or not speaker.alive or speaker.kind==Sim.PACK: return
-	if speaker.kind>=58:
+	if speaker.owner!=0 or not speaker.alive or speaker.kind==Kind.PACK: return
+	if speaker.kind>=Kind.SCHOOL:
 		if action==Reply.SELECT: sim.sound.emit(Fx.SELECT,Vector2.INF)
 		return
-	var race:=floori(speaker.kind/11.0) if speaker.kind<44 else (speaker.kind-50)%4
-	if speaker.kind==6: race=3 # BASIC starting race, independent of production tab
+	var race:=speaker.race
+	if speaker.kind==Kind.MOTHERSHIP: race=3 # BASIC starting race, independent of production tab
 	var fx:=Fx.VOICE+11*race
 	reply_count=(reply_count+1)%11
 	if action==Reply.SELECT:
@@ -38,7 +38,7 @@ func respond_to_player(action:Reply):
 	else:
 		fx+=7 if reply_count==0 else 4
 		# 0x2E752 fixes the special Terran flagship move to fx-109.
-		if reply_count!=0 or speaker.kind!=6 or action!=Reply.MOVE:
+		if reply_count!=0 or speaker.kind!=Kind.MOTHERSHIP or action!=Reply.MOVE:
 			fx+=voice_rng.randi_range(0,2)
 	sim.voice.emit(fx)
 
@@ -55,7 +55,7 @@ func select_unit(u:Sim.Unit, add:bool=false):
 # CD 0x2E1E2 sends command 5 only for a Bomb that is already the whole
 # selection, at any interval. Keys select a Bomb without touching it off.
 func click_unit(u:Sim.Unit,add:=false):
-	var armed:bool=u!=null and not add and u.kind==55 and u.owner==0 and sim.selected.size()==1 and sim.selected[0]==u
+	var armed:bool=u!=null and not add and u.kind==Kind.BOMB and u.owner==0 and sim.selected.size()==1 and sim.selected[0]==u
 	select_unit(u,add)
 	if armed: sim.battle.detonate(u)
 
@@ -152,9 +152,9 @@ func order(point:Vector2, shift:=false, destinations:Dictionary={}) -> bool:
 	return true
 
 func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit) -> bool:
-	if sim.selected.size()==1 and sim.selected[0].kind==54 and sim.selected[0].owner==0:
+	if sim.selected.size()==1 and sim.selected[0].kind==Kind.TELEPORTAL and sim.selected[0].owner==0:
 		return transfer(sim.selected[0],enemy)
-	if sim.selected.size()==1 and sim.selected[0].kind==68 and sim.selected[0].owner==0:
+	if sim.selected.size()==1 and sim.selected[0].kind==Kind.REPAIR_MATRIX and sim.selected[0].owner==0:
 		var station:=sim.selected[0]
 		if station not in sim.units or not station.alive or sim.finished: return false
 		if not Rect2(Vector2.ZERO,Sim.WORLD).has_point(point): return false
@@ -171,20 +171,20 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 	if sim.selected.is_empty() or not sim.selected[0].mobile:
 		sim.notice.emit("Выбери корабль или группу")
 		return false
-	if sim.selected.size()==1 and sim.selected[0].kind==13 and (sim.selected[0].payload or (enemy and enemy.owner==0 and enemy.frame.size.x==23)):
+	if sim.selected.size()==1 and sim.selected[0].kind==Kind.DROID_LAUNCHER and (sim.selected[0].payload or (enemy and enemy.owner==0 and enemy.frame.size.x==23)):
 		return launcher_order(sim.selected[0],point,enemy)
 	var group_units:=sim.selected
-	if enemy and enemy.kind==Sim.PACK:
+	if enemy and enemy.kind==Kind.PACK:
 		# A mixed box selection may include the unarmed flagship.
-		group_units=sim.selected.filter(func(u): return u.kind in Sim.SCOUTS)
+		group_units=sim.selected.filter(func(u): return u.kind in Kind.SCOUTS)
 		if group_units.is_empty():
 			sim.notice.emit("Для раскола солинита выбери разведчика")
 			return false
 	if enemy and enemy.owner==0 and sim.selected.size()==1:
 		var actor:=sim.selected[0]
-		if actor.kind==35 and enemy!=actor: return switch_places(actor,enemy)
+		if actor.kind==Kind.SWITCHER and enemy!=actor: return switch_places(actor,enemy)
 		if actor.kind in Sim.REPAIRS and enemy!=actor: return sim.battle.request_repair(actor,enemy)
-	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==57) and (sim.sector_id!=0 or enemy.kind!=54)
+	var attack:=enemy!=null and (enemy.owner!=0 or enemy.kind==Kind.TARGET) and (sim.sector_id!=0 or enemy.kind!=Kind.TELEPORTAL)
 	if attack:
 		group_units=group_units.filter(func(u): return u.can_attack and sim.battle.can_target(u,enemy))
 		if group_units.is_empty():
@@ -223,7 +223,7 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 # CD 0x2DEF0: Ctrl-click on a friendly structure queues command 6.
 # 0x180E9 subtracts 200 from shields. No attack, XP or blast damage.
 func destroy(u:Sim.Unit):
-	if not u or u not in sim.units or u.kind<50 or u.owner!=0 or not u.alive: return
+	if not u or u not in sim.units or not u.is_building or u.owner!=0 or not u.alive: return
 	sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),-1)
 
 # CD 0xFD6D accepts classes 0, 1, 4 and 5. All of them are 46x46 hulls, so
@@ -254,7 +254,7 @@ func try_swap(actor:Sim.Unit):
 	for hunter in sim.battle.pursuit.keys():
 		if sim.battle.pursuit[hunter] in [actor,other]: sim.battle.clear_pursuit(hunter)
 	for u in [actor,other]: sim.battle.forget(u)
-	if other.kind>=50: sim.movement.update_routes(other)
+	if other.is_building: sim.movement.update_routes(other)
 	sim.sound.emit(Fx.SWAP,actor.pos)
 
 func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:

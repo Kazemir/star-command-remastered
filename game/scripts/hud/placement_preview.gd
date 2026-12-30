@@ -25,7 +25,7 @@ func _draw():
 	var mouse:Vector2=app.controls.pointer
 	problem=""
 	if id%16==15 and id!=15:
-		var ability:String=Sim.Research.PANEL[58+floori(id/16.0)][15]
+		var ability:String=Sim.Research.PANEL[Kind.SCHOOL+floori(id/16.0)][15]
 		var reach:float=50*app.zoom
 		draw_rect(Rect2(mouse-Vector2.ONE*reach,Vector2.ONE*reach*2),Hud.CYAN if id==47 else Hud.AMBER,false,2)
 		center(ability+" · ЛКМ — запуск    ПКМ — отмена",$Ability.get_rect(),16,Hud.AMBER,true)
@@ -49,7 +49,7 @@ func _draw():
 	var kind:int=Sim.Research.kind_for(id)
 	if kind in Sim.PADS: sheet=app.sector.units.carriers
 	if kind in Sim.HEAD_OFFSETS: sheet=app.sector.units.swivels
-	if kind>=50 and kind<=53: sheet=app.sector.units.turrets
+	if kind in Kind.TURRETS: sheet=app.sector.units.turrets
 	if Sim.is_facility(kind): sheet=app.sector.units.facilities
 	if kind in Sim.STATION_FRAMES:
 		sheet=app.sector.units.stations

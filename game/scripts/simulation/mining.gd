@@ -2,7 +2,7 @@ extends "component.gd"
 
 func seed_deposits():
 	# BASIC marker 107 spawns a destructible type 44 object (CD 0x2899A).
-	sim.data.sprites[str(Sim.PACK)]=[0,46,46]
+	sim.data.sprites[str(Kind.PACK)]=[0,46,46]
 	for r in sim.data.resources:
 		seed_marker(r)
 
@@ -10,7 +10,7 @@ func seed_marker(r:Array):
 	var pos:=Vector2(r[0],r[1])*Sim.CELL
 	var code:=int(r[2])
 	if code==107:
-		sim.spawn(Sim.PACK,-1,pos+sim.nav.offset,"Скопление солинита")
+		sim.spawn(Kind.PACK,-1,pos+sim.nav.offset,"Скопление солинита")
 		return
 	# Both CAMP and saved fields use 0x286A5. Recreate the offset and size.
 	var jitter:=Vector2(sim.mineral_rng.randi_range(-6,5),sim.mineral_rng.randi_range(-6,5))
@@ -39,7 +39,7 @@ func sector_markers() -> Array:
 				save_marker(cells,craft.pos+craft.cargo_offset,craft.cargo)
 	# Intact packs overwrite loose deposits on CD and are saved as units here.
 	for u in sim.units:
-		if u.kind==Sim.PACK: cells.erase(sim.cell_at(u.pos))
+		if u.kind==Kind.PACK: cells.erase(sim.cell_at(u.pos))
 	var keys:=cells.keys()
 	keys.sort_custom(func(a,b): return a.y<b.y or (a.y==b.y and a.x<b.x))
 	var markers:=[]
@@ -48,7 +48,7 @@ func sector_markers() -> Array:
 
 func pickup_in_flight(point:Vector2) -> bool:
 	for u in sim.units:
-		if u.kind!=6: continue
+		if u.kind!=Kind.MOTHERSHIP: continue
 		for craft in u.shuttles:
 			if craft.sample==point: return true
 	return false
@@ -85,8 +85,8 @@ func drop_salvage(u:Sim.Unit):
 				var offset:=Vector2(sim.rng.randi_range(-40,39),sim.rng.randi_range(-40,39))
 				drop_item(u.pos+offset,code,2 if code==106 else 3)
 		return
-	if u.kind<44 and u.kind%11 in [8,9,10]: return
-	var race:=(u.kind-50)%4 if u.kind>=50 else floori(u.kind/11.0)
+	if u.is_droid: return
+	var race:=u.race
 	drop_item(u.pos,106,2)
 	var spread:=Vector2(sim.rng.randi_range(-12,12),sim.rng.randi_range(-12,12))
 	var boosted:bool=u.owner>1 and Sim.SALVAGE_SECTORS[race] in sim.completed
@@ -115,7 +115,7 @@ func work(base:Sim.Unit):
 
 func fly():
 	for u in sim.units:
-		if u.kind==6 and not u.shuttles.is_empty(): fly_shuttles(u)
+		if u.kind==Kind.MOTHERSHIP and not u.shuttles.is_empty(): fly_shuttles(u)
 
 func fly_shuttles(base:Sim.Unit):
 	var active:Array[Sim.Shuttle]=[]

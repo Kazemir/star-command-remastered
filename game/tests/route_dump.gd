@@ -18,7 +18,7 @@ func _initialize():
 				var hit:=Vector2i(x,y) in sim.terrain_solid
 				solid.append(int(hit))
 		for u in sim.units:
-			if u.kind<50 and u.kind!=Sim.PACK: continue
+			if u.kind<50 and u.kind!=Sim.Kind.PACK: continue
 			var a:=Vector2i((u.bounds.position/Sim.CELL).round())
 			var n:=Vector2i((u.bounds.size/23.0).round())
 			for y in range(a.y,a.y+n.y):

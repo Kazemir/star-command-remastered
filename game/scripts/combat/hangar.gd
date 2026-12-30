@@ -2,12 +2,13 @@ extends RefCounted
 
 # Carrier decks and their craft. Combat owns the hangar, so the back
 # reference is weak like in the mission components.
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 const Combat=preload("../combat.gd")
 const Shots=preload("shots.gd")
 const Fx=preload("../fx.gd")
-const FIGHTER_SOUND:={7:6,18:19,29:29,40:41,56:33}
-const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
+const FIGHTER_SOUND:={Kind.DISRUPTOR_CARRIER:6,Kind.NOM_CARRIER:19,Kind.OBLITERATI:29,Kind.INFIL_CARRIER:41,Kind.OMNI_FIGHTER:33}
+const FIGHTER_INTERVAL:={Kind.DISRUPTOR_CARRIER:15,Kind.NOM_CARRIER:3,Kind.OBLITERATI:10,Kind.INFIL_CARRIER:10,Kind.OMNI_FIGHTER:10}
 
 var battle_ref:WeakRef
 var battle:Combat:
@@ -27,7 +28,7 @@ var visible_fighters:Array[Shots.Fighter]=[]
 # 0x1FD6B / 0x1FA32: docked craft prepare in parallel. On a target lock
 # the landing animation runs backwards. Orders do not reset pad timers.
 func sortie(u:Sim.Unit,v:Sim.Unit):
-	var omni:=u.kind==Sim.OMNI
+	var omni:=u.kind==Kind.OMNI_FIGHTER
 	for pad in u.pads:
 		if pad.away:
 			pad.deck_frame=-1
@@ -61,8 +62,8 @@ func sortie(u:Sim.Unit,v:Sim.Unit):
 # from the craft but credit the parent ship like the fixed shots.
 func fighter_volley(f:Shots.Fighter):
 	var kind:=f.source.kind
-	if kind in [7,40]:
-		for offset in ([4,-4] if kind==7 else [4]):
+	if kind in [Kind.DISRUPTOR_CARRIER,Kind.INFIL_CARRIER]:
+		for offset in ([4,-4] if kind==Kind.DISRUPTOR_CARRIER else [4]):
 			var s:=Shots.Shot.new()
 			s.source=f.source
 			# The CD supplies a point and a null tracking target.
@@ -90,7 +91,7 @@ func fly():
 		f.draw_heading=f.primary
 		visible_fighters.append(f)
 		if not battle.hostile(f.source,f.target): f.ammo=0
-		var omni:=f.source.kind==Sim.OMNI
+		var omni:=f.source.kind==Kind.OMNI_FIGHTER
 		var returning:=f.ammo==0
 		var destination:=f.source.pos+f.pad.offset if returning else f.target.aim+f.pos-Shots.on_grid(f)
 		var delta:Vector2=(destination-f.pos).abs()

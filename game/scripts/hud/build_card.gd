@@ -63,7 +63,7 @@ func build_stats(id:int,row:Array,completed:Array) -> Dictionary:
 		stats["Управление"]=str(int(row[3]))
 	else:
 		if row[9]>0: stats["Скорость"]="%d пкс/с"%int(row[9]*Sim.STEP_HZ)
-		stats["Дальность"]="∞" if kind==13 and 20 in completed else "%d пкс"%int(row[10])
+		stats["Дальность"]="∞" if kind==Kind.DROID_LAUNCHER and 20 in completed else "%d пкс"%int(row[10])
 		if row[13]>0:
 			var low:=int(row[13])
 			var high:=low+maxi(1,int(row[12]))-1
@@ -87,7 +87,7 @@ func _draw():
 	elif slot==15: category="Способность"
 	var heading:Vector2=$Heading.position
 	text(Hud.FACTION_NAMES[race]+"    /    "+category,heading+Vector2(0,14),13,Hud.CYAN,true)
-	text(Sim.Research.PANEL[58+race][slot],heading+Vector2(0,42),22,Hud.WHITE,true)
+	text(Sim.Research.PANEL[Kind.SCHOOL+race][slot],heading+Vector2(0,42),22,Hud.WHITE,true)
 	bullets(lines,$Traits.position+Vector2(0,13),16,22)
 	if not stats.is_empty():
 		var bar:Rect2=$Stats.get_rect()
@@ -101,8 +101,8 @@ func _draw():
 	var note:=restriction
 	var available:=note.is_empty()
 	if available:
-		if slot==15: note="ЛКМ — выбрать цель "+Sim.Research.PANEL[58+race][slot]
-		elif slot in [12,13]: note="ЛКМ — выпустить дроида из "+Sim.Research.PANEL[58+race][11]
+		if slot==15: note="ЛКМ — выбрать цель "+Sim.Research.PANEL[Kind.SCHOOL+race][slot]
+		elif slot in [12,13]: note="ЛКМ — выпустить дроида из "+Sim.Research.PANEL[Kind.SCHOOL+race][11]
 		elif Sim.is_unit_order(order): note="ЛКМ — заказать корабль"
 		else: note="ЛКМ — выбрать место постройки"
 	text(note,$Action.position+Vector2(0,25),15,Hud.CYAN if available else Hud.AMBER,true)

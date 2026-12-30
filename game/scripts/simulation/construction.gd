@@ -21,12 +21,12 @@ static var carrier_doors:=base_doors(-4)
 
 # CD 0x12D62, after the production order has been paid for.
 func release_droid(factory:Sim.Unit,command:int) -> Sim.Unit:
-	if factory not in sim.units or factory.kind not in [62,63,64,65] or command not in [12,13]: return null
-	var race:=factory.kind-62
+	if factory not in sim.units or factory.kind not in Kind.FACTORIES or command not in [12,13]: return null
+	var race:=factory.race
 	var kind:=Sim.Research.kind_for(race*16+command)
 	var point:=droid_exit(factory)
 	if point==Vector2.INF: return null
-	return produce(kind,factory.owner,point,Sim.Research.PANEL[58+race][command])
+	return produce(kind,factory.owner,point,Sim.Research.PANEL[Kind.SCHOOL+race][command])
 
 func droid_exit(factory:Sim.Unit) -> Vector2:
 	return factory_exit(factory,Vector2(23,23))
@@ -51,21 +51,21 @@ func factory_exit(factory:Sim.Unit,size:Vector2) -> Vector2:
 # simulator fixtures use spawn directly, without a production order.
 func produce(kind:int,owner:int,pos:Vector2,label:String) -> Sim.Unit:
 	var u:=sim.spawn(kind,owner,pos,label,[],sim.recruit_level(kind) if owner==0 else 1)
-	if sim.sector_id and owner==0 and kind!=Sim.PACK: sim.campaign_stats[3 if kind<44 else 4]+=1
-	if kind!=Sim.PACK: sim.battle.fx.destruction.production(u.bounds)
+	if sim.sector_id and owner==0 and kind!=Kind.PACK: sim.campaign_stats[3 if u.is_ship else 4]+=1
+	if kind!=Kind.PACK: sim.battle.fx.destruction.production(u.bounds)
 	if sim.mother and sim.mother.alive and sim.mother.owner==owner: sim.bay_goal=Sim.BAY_FULL
 	return u
 
 # CD 0x16A7E, 0x16B69. Strictly greater than 36 minus four per base.
 func charge_period() -> int:
 	var period:=31 if 77 in sim.completed else 37 # CD 0x16BE6, counter > 30 - 4*bases
-	for kind in range(70,74):
+	for kind in range(Kind.BASE,Kind.BASE+Kind.RACES):
 		if sim.owned(kind): period-=4
 	return period
 
 func recharge_after(id:int) -> float:
 	var drain:=mini(Sim.CAPACITY,int(sim.data.costs[id][5]))
-	var new_base:=id%16==0 and not sim.owned(70+floori(id/16.0))
+	var new_base:=id%16==0 and not sim.owned(Kind.BASE+floori(id/16.0))
 	return drain*(charge_period()-(4 if new_base else 0))*Sim.STEP_DT
 
 func cooldown() -> float:
@@ -79,7 +79,7 @@ func charge():
 		sim.production+=1
 
 func unlocked(id:int) -> bool:
-	return id>=0 and id<64 and id%16 in sim.research[58+floori(id/16.0)].slots
+	return id>=0 and id<64 and id%16 in sim.research[Kind.SCHOOL+floori(id/16.0)].slots
 
 func restriction(id:int) -> String:
 	var problem:=requirement(id)
@@ -92,17 +92,17 @@ func requirement(id:int) -> String:
 	if not unlocked(id):
 		if id>=0 and id<64 and id%16==0:
 			for branch:Sim.Research in sim.research.values():
-				if branch.next_university==58+floori(id/16.0):
+				if branch.next_university==Kind.SCHOOL+floori(id/16.0):
 					return "Получи договор у "+Sim.Research.PANEL[branch.university][8]+" на 50-й волне"
 		return "Технология закрыта"
 	var race:=floori(id/16.0)
 	match id%16:
-		0: if sim.owned(70+race): return "База уже построена"
-		1,2,3,4,5,6,7: if not sim.owned(70+race): return "Сначала построй базу этой расы"
-		11: if sim.owned(62+race): return Sim.Research.PANEL[58+race][11]+": уже построено"
-		12,13: if not sim.owned(62+race): return "Сначала построй "+Sim.Research.PANEL[58+race][11]
-		14: if sim.owned(66+race): return Sim.Research.PANEL[58+race][14]+": уже построено"
-		15: if not sim.owned(66+race): return "Сначала построй "+Sim.Research.PANEL[58+race][14]
+		0: if sim.owned(Kind.BASE+race): return "База уже построена"
+		1,2,3,4,5,6,7: if not sim.owned(Kind.BASE+race): return "Сначала построй базу этой расы"
+		11: if sim.owned(Kind.FACTORY+race): return Sim.Research.PANEL[Kind.SCHOOL+race][11]+": уже построено"
+		12,13: if not sim.owned(Kind.FACTORY+race): return "Сначала построй "+Sim.Research.PANEL[Kind.SCHOOL+race][11]
+		14: if sim.owned(Kind.STATION+race): return Sim.Research.PANEL[Kind.SCHOOL+race][14]+": уже построено"
+		15: if not sim.owned(Kind.STATION+race): return "Сначала построй "+Sim.Research.PANEL[Kind.SCHOOL+race][14]
 	return ""
 
 func payment_issue(id:int) -> String:
@@ -188,13 +188,13 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 		elif id%16 in [12,13]:
 			pos=Vector2.INF
 			for factory in sim.units:
-				if factory.kind!=62+floori(id/16.0) or factory.owner!=0: continue
+				if factory.kind!=Kind.FACTORY+floori(id/16.0) or factory.owner!=0: continue
 				pos=droid_exit(factory)
 				if pos!=Vector2.INF: break
-			if pos==Vector2.INF: problem="Нет свободного выхода из "+Sim.Research.PANEL[58+floori(id/16.0)][11]
+			if pos==Vector2.INF: problem="Нет свободного выхода из "+Sim.Research.PANEL[Kind.SCHOOL+floori(id/16.0)][11]
 		elif Sim.is_unit_order(id):
 			var sprite:Array=sim.data.sprites[str(Sim.Research.kind_for(id))]
-			pos=factory_exit(sim.owned(70+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
+			pos=factory_exit(sim.owned(Kind.BASE+floori(id/16.0)),Vector2(sprite[1],sprite[2]))
 			if pos==Vector2.INF: problem="Нет свободного выхода с базы"
 		else:
 			problem=placement_issue(id,point,window)
@@ -203,9 +203,9 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 		sim.notice.emit(problem)
 		return false
 	pay(id)
-	var race:=58+floori(id/16.0)
+	var race:=Kind.SCHOOL+floori(id/16.0)
 	if id==15:
-		var station:=sim.owned(66)
+		var station:=sim.owned(Kind.FOLDSPACER)
 		var departure:=station.bounds
 		station.pos=pos
 		sim.movement.update_routes(station)
@@ -217,7 +217,7 @@ func build(id:int,point:=Vector2.ZERO,window:=Rect2i()) -> bool:
 		sim.sound.emit(Fx.ABILITY[race-58],Vector2.INF)
 		return true
 	sim.last_built=produce(Sim.Research.kind_for(id),0,pos,Sim.Research.PANEL[race][id%16])
-	if sim.last_built.kind in Sim.SCOUTS: sim.explorers.append(sim.last_built)
+	if sim.last_built.kind in Kind.SCOUTS: sim.explorers.append(sim.last_built)
 	if not Sim.is_unit_order(id):
 		if id%16==0:
 			for slot in Sim.Research.START:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 # Projectiles and carrier craft. Movement and impacts belong to combat.gd.
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 
 class Shot extends Sim.Guided:
@@ -49,7 +50,7 @@ class Shot extends Sim.Guided:
 
 # A craft keeps the centre of its 23 pixel sprite. Rounds use whole pixels.
 static func on_grid(f:Fighter) -> Vector2:
-	return f.pos if f.source.kind==Sim.OMNI else f.pos+Vector2(-.5,.5)
+	return f.pos if f.source.kind==Kind.OMNI_FIGHTER else f.pos+Vector2(-.5,.5)
 
 class Fighter extends Shot:
 	var row:=0

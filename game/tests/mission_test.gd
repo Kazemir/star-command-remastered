@@ -30,7 +30,7 @@ func run_for(seconds:float):
 				for x in range(first.x,last.x+1):
 					if Vector2i(x,y) in m.terrain_solid: clipped=true
 			for station in m.units:
-				if (station.kind>=50 or station.kind==Mission.PACK) and hull.intersects(station.bounds): clipped=true
+				if (station.kind>=50 or station.kind==Mission.Kind.PACK) and hull.intersects(station.bounds): clipped=true
 				if station.mobile and station!=ship and hull.intersects(station.reserved): clipped=true
 
 func test_burst_orders():
@@ -844,7 +844,7 @@ func test_harvest():
 		sim.mother.pos+=Vector2(0,-24)
 		for i in 480: sim.tick(1.0/60)
 		check(sim.shuttles.is_empty() and sim.stock[code]==before+quantity and sim.bay_frame==0,"delivery %d follows mothership"%code)
-	var pack:=sim.find_type(Mission.PACK)
+	var pack:=sim.find_type(Mission.Kind.PACK)
 	sim.mother.pos=pack.pos+Vector2.LEFT*72
 	for i in 240: sim.tick(1.0/60)
 	check(sounds.is_empty(),"the shuttle flies and delivers in silence as on the CD: %s"%[sounds])
@@ -956,6 +956,24 @@ func test_all_panels():
 			unit.owner=0
 			check(valid,"all colours and directions %d"%kind)
 	sector.free()
+
+# CD numbers, written out so that a slip in the tables of combat.gd shows.
+func test_effect_numbers():
+	var sim:=Mission.new()
+	sim.units.clear()
+	var played:Array[int]=[]
+	sim.sound.connect(func(fx,_at): played.append(fx))
+	for row in [[1,1],[12,14],[23,24],[34,36]]:
+		var doc:=sim.spawn(row[0],0,Vector2(500,500),"")
+		var ally:=sim.spawn(36,0,Vector2(500,400),"")
+		ally.hp=PackedInt32Array([1,1,1,1])
+		doc.readiness=10
+		for i in 40:
+			doc.turned=false
+			sim.battle.auto_repair(doc)
+		check(played==[row[1]],"repair ship %d plays FX %d: %s"%[row[0],row[1],played])
+		played.clear()
+		sim.units.clear()
 
 func test_radio():
 	var sim:=Mission.new()
@@ -1795,7 +1813,7 @@ func test_waves():
 	var carrier:=sim.spawn(40,0,Vector2(400,400),"")
 	var droid:=sim.spawn(42,0,Vector2(500,400),"")
 	check(carrier.wave_bounds()==Rect2(carrier.bounds.position+Vector2(24,0),Mission.SHIP) and droid.wave_bounds().size==Vector2(23,23),"native carrier and droid overlays")
-	for target in [sim.academy,sim.find_type(Mission.PACK)]:
+	for target in [sim.academy,sim.find_type(Mission.Kind.PACK)]:
 		target.start_wave(Mission.Wave.GREEN,sim.time)
 		check(target.wave_frame(Mission.Wave.GREEN,sim.time)==-1,"no overlay on class %d"%target.kind)
 
@@ -2404,7 +2422,7 @@ func test_solinite_timing():
 	for fps in [20,30,60,144]:
 		var sim:=Mission.new()
 		sector.sim=sim
-		var pack:=sim.find_type(Mission.PACK)
+		var pack:=sim.find_type(Mission.Kind.PACK)
 		pack.hull_frame=13
 		var fragment:=Vector2(2000,2400)
 		var wreck:=fragment+Vector2.RIGHT
@@ -2557,6 +2575,7 @@ func _initialize():
 	test_systems()
 	test_loudness()
 	test_level_sound()
+	test_effect_numbers()
 	test_shield_bar()
 	test_order_rules()
 	test_bomb_click()

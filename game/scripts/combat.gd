@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Kind=preload("kind.gd")
 const Sim=preload("mission.gd")
 const Shots=preload("combat/shots.gd")
 const Shot=Shots.Shot
@@ -7,18 +8,22 @@ const Fighter=Shots.Fighter
 const Effects=preload("combat/effects.gd")
 const Hangar=preload("combat/hangar.gd")
 const Fx=preload("fx.gd")
-const EXPLORER:=33
-const PURSUERS:=[0,2,3,4,5,7,9,10,11,14,15,18,20,21,22,24,25,26,27,29,31,32,EXPLORER,36,37,38,40,42,43]
-const BASE:=53
-const DRIVER:=51
-const LASER:=16
+const PURSUERS:=[Kind.XPLR,Kind.REFLEX_WEAPON,Kind.TECH_DISRUPTOR,Kind.EMP_LAUNCHER,Kind.PENETRATOR,
+	Kind.DISRUPTOR_CARRIER,Kind.COMDROID,Kind.SCRAMBLER,Kind.SCOUT,Kind.SPREADFIRE,Kind.RIFLEMAN,Kind.NOM_CARRIER,
+	Kind.BATTLEMECH,Kind.BOMB_DROID,Kind.TRI_SCOUT,Kind.HARASSER,Kind.CLOAKER,Kind.OBLITERATOR,Kind.DEVASTATOR,
+	Kind.OBLITERATI,Kind.OCULOID,Kind.EVASER,Kind.EXPLORER,Kind.NUKER,Kind.ROC4,Kind.INFILTRATOR,
+	Kind.INFIL_CARRIER,Kind.M160,Kind.SPECIAL_OPS]
 # Effects by their CD number, see fx.gd.
-const FIXED:={2:2,3:3,4:4,5:5,10:8,14:16,15:17,21:20,24:25,25:26,26:27,27:28,
-	32:31,36:38,38:40,43:44,DRIVER:21,52:32,66:11}
-const GUIDED:={0:0,9:7,11:13,20:19,22:23,31:30,EXPLORER:35,37:39,42:43,50:9,BASE:45}
+const FIXED:={Kind.REFLEX_WEAPON:2,Kind.TECH_DISRUPTOR:3,Kind.EMP_LAUNCHER:4,Kind.PENETRATOR:5,Kind.SCRAMBLER:8,
+	Kind.SPREADFIRE:16,Kind.RIFLEMAN:17,Kind.BOMB_DROID:20,Kind.HARASSER:25,Kind.CLOAKER:26,Kind.OBLITERATOR:27,
+	Kind.DEVASTATOR:28,Kind.EVASER:31,Kind.NUKER:38,Kind.INFILTRATOR:40,Kind.SPECIAL_OPS:44,
+	Kind.MASS_DRIVER:21,Kind.OBLITEROID:32,Kind.FOLDSPACER:11}
+const GUIDED:={Kind.XPLR:0,Kind.COMDROID:7,Kind.SCOUT:13,Kind.BATTLEMECH:19,Kind.TRI_SCOUT:23,Kind.OCULOID:30,
+	Kind.EXPLORER:35,Kind.ROC4:39,Kind.M160:43,Kind.TECHPOST:9,Kind.MISSILE_BASE:45}
+const REPAIR_SOUND:={Kind.SHIELD_DOC:1,Kind.ENGINE_REPAIR:14,Kind.RE_MASTER:24,Kind.TECH_REPAIR:36}
 # Homing rounds that leave along the hull without waiting for it to turn
 # (0xDEE7, 0xEAA2, 0xF911, 0x104E8).
-const UNALIGNED:=[9,20,31,42]
+const UNALIGNED:=[Kind.COMDROID,Kind.BATTLEMECH,Kind.OCULOID,Kind.M160]
 # 0x16833 maps missile IDs to MISC.HRM effects, independently of the shooter.
 const IMPACT:={0:10,1:0,2:1,3:2,4:27,5:3,6:10,7:7,8:8,9:8,10:10,11:13,12:14,13:15,14:16,15:26,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
 	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,34:2,35:8,36:16,37:21,38:42,
@@ -47,7 +52,7 @@ func _init(model:Sim):
 # CD 0x12114, indexed by hull category.
 static func radius(v:Sim.Unit) -> int:
 	if v.frame.size.x==23: return 9
-	if v.kind in Sim.PADS and v.kind!=Sim.OMNI: return 37
+	if v.kind in Sim.PADS and v.kind!=Kind.OMNI_FIGHTER: return 37
 	if v.frame.size.x==144: return 60
 	if v.frame.size.x==92: return 45
 	if v.frame.size.y==92: return 33
@@ -64,7 +69,7 @@ func in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 
 # CD 0xFD15 reuses the Switcher slot for an armed campaign ship.
 func armed_switcher(u:Sim.Unit) -> bool:
-	return sim.sector_id!=0 and u.owner==3 and u.kind==35
+	return sim.sector_id!=0 and u.owner==3 and u.kind==Kind.SWITCHER
 
 func can_pursue(u:Sim.Unit) -> bool:
 	return u.kind in PURSUERS or armed_switcher(u)
@@ -76,18 +81,18 @@ func can_target(u:Sim.Unit,v:Sim.Unit) -> bool:
 	# BASIC has two computer factions and a usable neutral exit portal.
 	if u.kind in Sim.REPAIRS and sim.sector_id and u.owner>1:
 		return v.alive and v!=u and v.owner>1
-	if u.kind in Sim.REPAIRS or (u.kind==35 and not armed_switcher(u)): return v.alive and v!=u and u.owner==v.owner
-	if v.kind==57 and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
-	if v.kind==Sim.PACK: return v.alive and u.kind in Sim.SCOUTS
+	if u.kind in Sim.REPAIRS or (u.kind==Kind.SWITCHER and not armed_switcher(u)): return v.alive and v!=u and u.owner==v.owner
+	if v.kind==Kind.TARGET and u.owner==v.owner: return v.alive and u.mobile and not u.is_flagship
+	if v.kind==Kind.PACK: return v.alive and u.kind in Kind.SCOUTS
 	if sim.sector_id:
 		# CD 0x1CC68 and 0x1D213 compare ship classes in campaign mode.
-		var droid:=u.kind<44 and u.kind%11 in [9,10]
-		if v.kind==32 and u.kind<44 and not droid and u.kind not in Sim.PADS: return false
-		if v.kind==10 and u.kind in [50,51,52,53]: return false
+		var droid:=u.is_droid
+		if v.kind==Kind.EVASER and u.is_ship and not droid and u.kind not in Sim.PADS: return false
+		if v.kind==Kind.SCRAMBLER and u.is_turret: return false
 	else:
-		if v.kind==32 and u.kind<44: return false
-		if v.kind==10 and (u.kind>=50 or u.frame.size.x==23): return false
-	return v.alive and (sim.sector_id!=0 or v.kind!=54 or v.owner==0) and (u.owner==0)!=(v.owner==0)
+		if v.kind==Kind.EVASER and u.is_ship: return false
+		if v.kind==Kind.SCRAMBLER and (u.is_building or u.frame.size.x==23): return false
+	return v.alive and (sim.sector_id!=0 or v.kind!=Kind.TELEPORTAL or v.owner==0) and (u.owner==0)!=(v.owner==0)
 
 func hostile(u:Sim.Unit,v:Sim.Unit) -> bool:
 	return v!=null and v in sim.units and can_target(u,v)
@@ -155,7 +160,7 @@ func focus(u:Sim.Unit,v:Sim.Unit,close_attack:=false):
 # A regular scan can still acquire the target by centre distance (0x1C1FA).
 func preferred_in_range(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if not in_range(u,v): return false
-	if v.kind<50 or v.frame.size==Sim.SHIP: return true
+	if not v.is_building or v.frame.size==Sim.SHIP: return true
 	var delta:=(u.hull_anchor()-v.hull_anchor()).abs()
 	return maxf(delta.x,delta.y)<u.stats[10]+radius(v)
 
@@ -188,19 +193,19 @@ func scan_contacts(u:Sim.Unit,preferred:Sim.Unit) -> Sim.Unit:
 	var distance:=INF
 	# Explicit targets were handled above. Repair and unarmed Switchers
 	# can choose allies, ordinary weapons only scan the opposing side.
-	var offensive:=u.kind not in Sim.REPAIRS and (u.kind!=35 or armed_switcher(u))
+	var offensive:=u.kind not in Sim.REPAIRS and (u.kind!=Kind.SWITCHER or armed_switcher(u))
 	var player:=u.owner==0
 	for v in sim.units:
 		if offensive and player==(v.owner==0): continue
 		# CD 0x1CADD: solinite needs an explicit target, never a scan.
-		if v.kind==Sim.PACK or (v.kind==57 and v.owner==u.owner) or not can_target(u,v): continue
+		if v.kind==Kind.PACK or (v.kind==Kind.TARGET and v.owner==u.owner) or not can_target(u,v): continue
 		var d:=scan_distance(u,v)
 		if d<u.stats[10]+radius(v):
 			# Player scan keeps the last match. Computer ties keep the first.
 			if u.owner==0 or not best or v.hp[0]<best.hp[0]: best=v
 		elif may_chase:
 			# 0x1D2D9 skips pursuit, but the shorter scan at 0x1D572 still fires.
-			if sim.sector_id and v.kind==10 and u.kind%11 in [9,10]: continue
+			if sim.sector_id and v.kind==Kind.SCRAMBLER and u.is_droid: continue
 			if d<u.stats[10]+radius(v)+400 and d<distance:
 				distance=d
 				chase=v
@@ -221,7 +226,7 @@ func scan_contacts(u:Sim.Unit,preferred:Sim.Unit) -> Sim.Unit:
 # +4 can reference a friendly captor independently of the weapon lock.
 # Solinite and Target are explicit attack orders even on the same side.
 func follows_captor(u:Sim.Unit,v:Sim.Unit) -> bool:
-	return v!=null and u.owner==v.owner and v.kind not in [Sim.PACK,57]
+	return v!=null and u.owner==v.owner and v.kind not in [Kind.PACK,Kind.TARGET]
 
 func refresh_capture(u:Sim.Unit):
 	var v:Sim.Unit=pursuit.get(u)
@@ -252,7 +257,7 @@ func follow(u:Sim.Unit):
 		u.stop_after_step()
 		return
 	if auto_guided(u): return
-	if acquired(u,v) and not u.close_attack and in_range(u,v) and u.kind!=21:
+	if acquired(u,v) and not u.close_attack and in_range(u,v) and u.kind!=Kind.BOMB_DROID:
 		u.attack_delay=0
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.keep_reserved_step()
@@ -262,11 +267,11 @@ func follow(u:Sim.Unit):
 # CD 0x17785 sets +0x221 to zero for order 10. Only order 1
 # stops on acquiring the preferred target (0xB026).
 func acquired(u:Sim.Unit,v:Sim.Unit) -> bool:
-	return u.owner!=0 or v.kind<50 or v.frame.size==Sim.SHIP or targets.get(u)==v
+	return u.owner!=0 or not v.is_building or v.frame.size==Sim.SHIP or targets.get(u)==v
 
 # Repair ships, Droid Launcher and Point Laser join a raid without a gun.
 func on_errand(u:Sim.Unit) -> bool:
-	return u.owner!=0 and u.kind<44 and not u.is_flagship and not can_pursue(u)
+	return u.owner!=0 and u.is_ship and not u.is_flagship and not can_pursue(u)
 
 func auto_guided(u:Sim.Unit) -> bool:
 	return u.owner!=0 and (can_pursue(u) or u.armed_flagship)
@@ -283,13 +288,13 @@ func guide_pursuit(u:Sim.Unit):
 	if not hostile(u,v): return
 	if u.owner==0:
 		# 0xAEE3 never refreshes a player's approach to a class 6 station.
-		if v.frame.size!=Vector2(46,92) and (u.close_attack or not (acquired(u,v) and in_range(u,v) and u.kind!=21)):
+		if v.frame.size!=Vector2(46,92) and (u.close_attack or not (acquired(u,v) and in_range(u,v) and u.kind!=Kind.BOMB_DROID)):
 			chase(u,v,Vector2i((v.hull_anchor()/Sim.CELL).floor()))
 		return
 	if not auto_guided(u): return
 	# 0xAFAE stops on a gun lock, not on range: a ship flies on until its
-	# search succeeds. Bomb Droid and type 2 close in regardless (0xAFBC).
-	if targets.has(u) and u.kind not in [2,21]:
+	# search succeeds. Bomb Droid and Reflex Weapon close in regardless (0xAFBC).
+	if targets.has(u) and u.kind not in [Kind.REFLEX_WEAPON,Kind.BOMB_DROID]:
 		# Complete the reserved cell, then turn without drifting toward the target.
 		u.keep_reserved_step()
 		u.goal_cell=Sim.NO_CELL
@@ -323,13 +328,13 @@ func check_retreat(u:Sim.Unit):
 	if u.home_pending and not u.moving: send_home(u)
 	if u.readiness==Sim.State.READY:
 		u.retreat_issued=false
-	elif not u.retreat_issued and u.level>=4 and u.kind not in [2,6,14,21]:
+	elif not u.retreat_issued and u.level>=4 and u.kind not in [Kind.REFLEX_WEAPON,Kind.MOTHERSHIP,Kind.SPREADFIRE,Kind.BOMB_DROID]:
 		u.retreat_issued=true
 		send_home(u)
 
 func respond(u:Sim.Unit):
 	# 0x160AE sends the flagship itself back, without calling neighbours.
-	if sim.sector_id and u.owner>1 and u.kind==6 and u.alive:
+	if sim.sector_id and u.owner>1 and u.kind==Kind.MOTHERSHIP and u.alive:
 		send_home(u)
 		return
 	# 0x16102: request a fresh scan without resetting a burst or hangar.
@@ -343,8 +348,8 @@ func respond(u:Sim.Unit):
 # CD 0xD23D checks range and side only. An Evaser cannot be aimed at, but
 # the Reflex Weapon still hits it while firing at something else.
 func swept(u:Sim.Unit,v:Sim.Unit) -> bool:
-	if not v.alive or v.kind==Sim.PACK or (u.owner==0)==(v.owner==0): return false
-	if not sim.sector_id and v.kind==54 and v.owner!=0: return false # exit portal of BASIC
+	if not v.alive or v.kind==Kind.PACK or (u.owner==0)==(v.owner==0): return false
+	if not sim.sector_id and v.kind==Kind.TELEPORTAL and v.owner!=0: return false # exit portal of BASIC
 	return scan_distance(u,v)<u.stats[10]+radius(v)
 
 # Droids fire from their corner, larger hulls from the centre.
@@ -354,8 +359,8 @@ func muzzle(u:Sim.Unit) -> Vector2:
 func fixed_count(u:Sim.Unit) -> int:
 	# CD 0x10A81 adds one Mass Driver round. The Obliteroid always
 	# fires the last round, skipping the first pair or adding a fourth.
-	if u.kind==DRIVER and u.owner==0 and 68 in sim.completed: return 2
-	if u.kind==52:
+	if u.kind==Kind.MASS_DRIVER and u.owner==0 and 68 in sim.completed: return 2
+	if u.kind==Kind.OBLITEROID:
 		if u.owner>1 and 23 in sim.completed: return 1
 		if u.owner==0 and 12 in sim.completed: return 4
 	return u.volley_size
@@ -364,24 +369,24 @@ func fixed_count(u:Sim.Unit) -> int:
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if u.cooling or not u.spend_charge(): return
 	var origin:=muzzle(u)
-	if u.kind==66: origin+=Vector2(-12,-24)
+	if u.kind==Kind.FOLDSPACER: origin+=Vector2(-12,-24)
 	elif u.frame.size.x!=23: origin.y-=8
 	# 0xD165 singles out Target before the hostile sweep.
-	if u.kind==2 and v.kind!=57:
+	if u.kind==Kind.REFLEX_WEAPON and v.kind!=Kind.TARGET:
 		for target in sim.units:
 			if swept(u,target):
 				fixed_shot(u,target,origin,u.stats[6])
 	else:
 		for i in fixed_count(u):
 			fixed_shot(u,v,origin,u.stats[6],i)
-	if u.kind==DRIVER and u.owner>1 and 31 in sim.completed: u.readiness=0
-	if u.kind in [DRIVER,14]:
+	if u.kind==Kind.MASS_DRIVER and u.owner>1 and 31 in sim.completed: u.readiness=0
+	if u.kind in [Kind.MASS_DRIVER,Kind.SPREADFIRE]:
 		u.heat+=5
 		if u.heat>50: u.cooling=true
 	sim.sound.emit(Fx.ALIEN_GUN if armed_switcher(u) else FIXED[u.kind],u.pos)
 
 func aim_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
-	if u.kind==66: return v.aim
+	if u.kind==Kind.FOLDSPACER: return v.aim
 	# Fighter dispatch uses +0x184 for both axes, including curved shots.
 	var width:=u.stats[5] if u.kind in Sim.PADS else u.stats[4]
 	var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
@@ -397,13 +402,13 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	s.speed=speed
 	s.pos=origin
 	s.endpoint=aim_point(u,v)
-	if u.kind in [26,27,52]:
+	if u.kind in [Kind.OBLITERATOR,Kind.DEVASTATOR,Kind.OBLITEROID]:
 		var y:=int(sim.rng.randi()%25)-12
 		s.pos+=Vector2(int(sim.rng.randi()%25)-12,y)
 	match u.kind:
-		4,36: s.extra_radius=45
-		27: s.extra_radius=35 if index==0 and u.level>=4 else 40
-		66: s.extra_radius=30
+		Kind.EMP_LAUNCHER,Kind.NUKER: s.extra_radius=45
+		Kind.DEVASTATOR: s.extra_radius=35 if index==0 and u.level>=4 else 40
+		Kind.FOLDSPACER: s.extra_radius=30
 	var delta:=s.endpoint-s.pos
 	var distance:=maxf(absf(delta.x),absf(delta.y))
 	s.primary=sector(delta)
@@ -413,11 +418,11 @@ func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	# at the muzzle until 0x1EAC4 advances it on the next tick.
 	s.flight_pos=s.pos
 	if u.kind not in Sim.PADS:
-		var double_step:=(u.kind in [26,27,52] and fixed_count(u)>=3 and index==1) or (u.kind==26 and u.volley_size==2 and index==0)
+		var double_step:=(u.kind in [Kind.OBLITERATOR,Kind.DEVASTATOR,Kind.OBLITEROID] and fixed_count(u)>=3 and index==1) or (u.kind==Kind.OBLITERATOR and u.volley_size==2 and index==0)
 		s.pos+=step_vector(s.primary)*s.speed*(2 if double_step else 1)
-	if u.kind==DRIVER: u.facing=sector(delta)
+	if u.kind==Kind.MASS_DRIVER: u.facing=sector(delta)
 	# CD 0xE578 / 0xE6C4: the Nomad head takes the actual shot direction.
-	if u.kind in [14,15]:
+	if u.kind in [Kind.SPREADFIRE,Kind.RIFLEMAN]:
 		u.head_dir=sector(delta)
 		u.head_goal=u.head_dir
 	shots.append(s)
@@ -439,7 +444,7 @@ func intercept(u:Sim.Unit):
 			if first and first.serial<s.serial: continue
 			if not s.source or not s.source.alive or (u.owner==0)==(s.launch_owner==0): continue
 			if s is Fighter:
-				if s.source.kind==Sim.OMNI: continue
+				if s.source.kind==Kind.OMNI_FIGHTER: continue
 			elif not interceptable(s.model): continue
 			# 0xE722 measures between the lower-left corners of both sprites.
 			var corner:=11.5 if s is Fighter else 12.0
@@ -473,34 +478,34 @@ func launch(u:Sim.Unit,v:Sim.Unit):
 func guided_volley(u:Sim.Unit,v:Sim.Unit):
 	var count:=u.volley_size
 	# CD 0x10760 and 0x10FE5: skip one enemy shot or add a central allied shot.
-	if u.kind in [50,BASE]:
-		if u.owner>1 and (34 if u.kind==50 else 32) in sim.completed: count=1
-		if u.owner==0 and (35 if u.kind==50 else 58) in sim.completed: count=3
+	if u.kind in [Kind.TECHPOST,Kind.MISSILE_BASE]:
+		if u.owner>1 and (34 if u.kind==Kind.TECHPOST else 32) in sim.completed: count=1
+		if u.owner==0 and (35 if u.kind==Kind.TECHPOST else 58) in sim.completed: count=3
 	for i in count:
 		var s:=Shot.new()
 		s.source=u
 		s.target=v
 		# Only these models get a destination before the first tracking pass.
 		if u.stats[11] in [24,27,30,34,37]: s.endpoint=v.aim
-		s.speed=3 if u.kind==0 else u.stats[6]
+		s.speed=3 if u.kind==Kind.XPLR else u.stats[6]
 		s.model=u.stats[11]
 		s.primary=u.facing if u.kind in UNALIGNED else sector(v.pos-u.pos)
 		var offset:=4
 		# CD 0x1020E: ROC4 gains missiles at levels IV, VI and VII.
-		if u.kind==37:
+		if u.kind==Kind.ROC4:
 			s.turn_period=5
 			offset=[4,2,-2][i] if i<count-1 else -4
-		elif u.kind in [6,50,BASE]:
+		elif u.kind in [Kind.MOTHERSHIP,Kind.TECHPOST,Kind.MISSILE_BASE]:
 			offset=[4,0,-4][i] if count==3 else (-4 if i==count-1 else 4)
-		elif count==2 and u.kind!=11:
+		elif count==2 and u.kind!=Kind.SCOUT:
 			offset=-4 if i==0 else 4
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
 		s.pos=muzzle(u)
-		if u.kind in [6,37,50,BASE]: s.pos.y-=8
-		if u.kind!=EXPLORER or i==count-1: s.pos+=s.direction*s.speed
+		if u.kind in [Kind.MOTHERSHIP,Kind.ROC4,Kind.TECHPOST,Kind.MISSILE_BASE]: s.pos.y-=8
+		if u.kind!=Kind.EXPLORER or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
-	sim.sound.emit(GUIDED[BASE if u.armed_flagship else u.kind],u.pos)
+	sim.sound.emit(GUIDED[Kind.MISSILE_BASE if u.armed_flagship else u.kind],u.pos)
 
 # 0x15982 and 0x15C27: resolve the whole impact area on arrival.
 # A straight shot can miss its intended target and hit another hull.
@@ -514,12 +519,12 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	if model==15: center+=Vector2(12,-12)
 	elif model==114: center+=Vector2(23,-23)
 	for v:Sim.Unit in victims:
-		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0): continue
+		if not v.alive or (not sim.sector_id and v.kind==Kind.TELEPORTAL and v.owner!=0): continue
 		var distance:=(center-v.aim).abs()
 		if origin!=v.aim and maxf(distance.x,distance.y)>=extra+radius(v): continue
 		# 0x15CC5 credits the shooter for any hull in reach, its own included.
 		# Only then does the model decide whether the impact does anything.
-		if model==DOCKING or (v==source and v.kind!=55): sim.credit(source)
+		if model==DOCKING or (v==source and v.kind!=Kind.BOMB): sim.credit(source)
 		else: apply_area_hit(v,source,origin,model)
 
 func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
@@ -529,14 +534,14 @@ func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
 		# CD 0x15EF5 falls back to the projectile model without a shooter.
 		var stats:=PackedInt32Array(missile_stats[model])
 		sim.resolve_effect(v,Sim.State.roll_pairs(stats,0,sim.rng),-1,origin)
-	elif source.kind==55:
+	elif source.kind==Kind.BOMB:
 		sim.resolve_effect(v,Sim.State.roll_pairs(source.stats,12,sim.rng),source.owner,origin)
 	else:
 		sim.contact(source,v,PackedInt32Array(),origin)
 		if model in [1,7,11,17,116]: return
 	if v.alive:
 		if v.owner!=previous: respond_after_capture(v,previous,locked)
-		elif source or v.kind==6: respond(v)
+		elif source or v.kind==Kind.MOTHERSHIP: respond(v)
 		sim.sound.emit(Fx.HITS[sim.rng.randi_range(0,2)],v.pos)
 	contacts+=1
 
@@ -567,7 +572,7 @@ func explode(point:Vector2,extra:int,source:Sim.Unit):
 	shots.append(s)
 
 func detonate(u:Sim.Unit) -> bool:
-	if u.kind!=55 or u not in sim.units or not u.alive or sim.finished: return false
+	if u.kind!=Kind.BOMB or u not in sim.units or not u.alive or sim.finished: return false
 	# 0x18079: command detonation also damages the station itself.
 	explode(u.pos,40,u)
 	return true
@@ -595,7 +600,7 @@ func auto_repair(u:Sim.Unit):
 		targets.erase(u)
 		if u.readiness==Sim.State.READY:
 			for v in sim.units:
-				if v.kind!=Sim.PACK and v.hp[system]<v.maximum[system] and in_range(u,v):
+				if v.kind!=Kind.PACK and v.hp[system]<v.maximum[system] and in_range(u,v):
 					targets[u]=v
 					if v==pursuit.get(u): break
 		if not targets.has(u): idle_turn(u)
@@ -610,25 +615,25 @@ func auto_repair(u:Sim.Unit):
 	var goal:=sector(ally.pos-u.pos+Vector2(12,-12))
 	# 0xD082 uses Shield DOC's turret. 0xE250 sets the Engine Repair
 	# hull goal but fires from +0x8C without waiting for alignment.
-	if u.kind==1:
+	if u.kind==Kind.SHIELD_DOC:
 		turn_head(u,goal)
 		if u.head_dir!=goal: return
 	else:
 		if u.course.is_empty(): u.turn_to(goal)
-		if u.kind==12: goal=u.head_dir
+		if u.kind==Kind.ENGINE_REPAIR: goal=u.head_dir
 		elif u.facing!=goal: return
 	if not u.spend_charge(): return
 	var s:=Shot.new()
 	s.source=u
 	s.model=u.stats[11]
 	s.target=ally
-	s.speed=3 if u.kind in [12,34] else u.stats[6]
-	s.turn_period=2 if u.kind==12 else 3
+	s.speed=3 if u.kind in [Kind.ENGINE_REPAIR,Kind.TECH_REPAIR] else u.stats[6]
+	s.turn_period=2 if u.kind==Kind.ENGINE_REPAIR else 3
 	s.primary=goal
 	s.secondary=goal
 	s.pos=u.pos+Vector2(0,-8)+step_vector(goal)*s.speed
 	repairs.append(s)
-	sim.sound.emit({1:1,12:14,23:24,34:36}[u.kind],u.pos)
+	sim.sound.emit(REPAIR_SOUND[u.kind],u.pos)
 
 # Three station orders use the same launch at 0x17FC8. A 46px projectile
 # starts at (+46,-70) relative to the 92px station's lower-left corner.
@@ -654,10 +659,10 @@ func fly_repairs():
 # CD 0x14551 dispatches by class, even when loot is suppressed.
 func loss_feedback(v:Sim.Unit):
 	# The campaign loss screen plays FX-114 as its first sample.
-	if v.kind==Sim.PACK or (sim.sector_id and v==sim.mother): return
+	if v.kind==Kind.PACK or (sim.sector_id and v==sim.mother): return
 	if v.is_flagship or v.frame.size.x==23:
 		sim.sound.emit(Fx.SMALL_LOSS,v.pos)
-	elif v.kind>=66 or v.kind in [7,18,29,40]:
+	elif v.kind>=Kind.STATION or v.kind in Kind.CARRIERS:
 		sim.sound.emit(Fx.LARGE_LOSS,v.pos)
 	else:
 		sim.sound.emit(Fx.LOSS,v.pos)
@@ -666,7 +671,7 @@ func loss_feedback(v:Sim.Unit):
 func idle_turn(u:Sim.Unit):
 	# Classes 0, 3 and 4 turn the body independently from the head.
 	if u.has_head: turn_head(u)
-	if not u.is_turret and (u.kind>=44 or u.is_flagship or not u.pads.is_empty()): return
+	if not u.is_turret and (not u.is_ship or u.is_flagship or not u.pads.is_empty()): return
 	if u.moving or u.turned or not u.course.is_empty():
 		u.idle_goal=-1
 		return
@@ -688,9 +693,9 @@ func update():
 	fx.advance()
 	for u in sim.units:
 		if not u.alive: continue
-		if sim.sector_id and u.owner>1 and u.kind<44 and u.step_size>0:
+		if sim.sector_id and u.owner>1 and u.is_ship and u.step_size>0:
 			check_retreat(u)
-		if u.kind==6 and (u==sim.mother or (sim.sector_id and u.owner>1)):
+		if u.kind==Kind.MOTHERSHIP and (u==sim.mother or (sim.sector_id and u.owner>1)):
 			if u.armed_flagship: follow(u)
 			if u!=sim.mother: sim.enemy_ai.defend(sim,u)
 			sim.mining.work(u)
@@ -705,12 +710,12 @@ func update():
 		if u.kind in sim.research:
 			sim.training.work(u)
 			continue
-		if u.kind==LASER:
+		if u.kind==Kind.POINT_LASER:
 			idle_turn(u)
 			intercept(u)
 			continue
 		var alien_gun:=armed_switcher(u)
-		if u.kind==35 and not alien_gun and targets.has(u):
+		if u.kind==Kind.SWITCHER and not alien_gun and targets.has(u):
 			sim.commands.try_swap(u)
 			continue
 		if not alien_gun and u.kind not in FIXED and u.kind not in GUIDED and u.pads.is_empty():
@@ -739,11 +744,11 @@ func update_weapon(u:Sim.Unit,alien_gun:bool):
 	# 0xFD28 jumps to the search branch on a miss. It fires on a later tick.
 	# Explorer 0xFB24 also returns after a fresh scan (0xF903).
 	# Campaign Spreadfire and Rifleman also return via 0xF903 on a miss.
-	var delayed_aim:=u.kind==BASE or (u.kind==EXPLORER and not explicit_target)
-	var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and not explicit_target and u.kind in [14,15])
+	var delayed_aim:=u.kind==Kind.MISSILE_BASE or (u.kind==Kind.EXPLORER and not explicit_target)
+	var scan_only:=alien_gun or delayed_aim or (sim.sector_id!=0 and not explicit_target and u.kind in [Kind.SPREADFIRE,Kind.RIFLEMAN])
 	var acquiring:=scan_only and (not targets.has(u) or not in_range(u,targets[u]))
 	# 0xCED1: a Mass Driver searches on every tick.
-	var scan:=alien_gun or u.kind==DRIVER or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
+	var scan:=alien_gun or u.kind==Kind.MASS_DRIVER or forced or explicit_target or targets.has(u) or sim.rng.randi()%10==0
 	var v:Sim.Unit=acquire(u) if scan else null
 	follow(u)
 	# 0xFB64 and 0x10FAE set the heading after movement. On the first
@@ -761,17 +766,17 @@ func update_weapon(u:Sim.Unit,alien_gun:bool):
 
 func aim_and_fire(u:Sim.Unit,v:Sim.Unit,first_aim:bool,alien_gun:bool):
 	u.idle_goal=-1
-	if u.kind in [DRIVER,66]:
-		if u.kind==66: turn_head(u,sector(v.pos-u.pos))
+	if u.kind in [Kind.MASS_DRIVER,Kind.FOLDSPACER]:
+		if u.kind==Kind.FOLDSPACER: turn_head(u,sector(v.pos-u.pos))
 		fire_driver(u,v)
 		return
 	var goal:=sector(v.pos-u.pos)
 	# Explorer 0xFB24 aims from its lower-left anchor to the target's
 	# category-specific offset (0x1220C/0x12254).
-	if u.kind==EXPLORER:
+	if u.kind==Kind.EXPLORER:
 		goal=sector(v.aim_anchor()-u.hull_anchor())
 	if u.has_head:
-		if u.kind in [14,15]:
+		if u.kind in [Kind.SPREADFIRE,Kind.RIFLEMAN]:
 			turn_head(u,u.head_goal)
 		else:
 			turn_head(u,goal)

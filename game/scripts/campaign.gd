@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Kind=preload("kind.gd")
 const Sim=preload("mission.gd")
 const VERSION:=1
 const SLOT_COUNT:=4
@@ -76,7 +77,7 @@ static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 		u.campaign_tag=state.campaign_tag
 		u.rally=state.get("rally",Vector2i.ZERO)
 		u.refresh_order=u.campaign_tag>0
-	elif u.objective or (u.owner==3 and u.kind==35):
+	elif u.objective or (u.owner==3 and u.kind==Kind.SWITCHER):
 		# Older saves kept only the objective bit. Skip the seven decoys in 42.
 		for o in sim.data.objects:
 			if int(o.type)==u.kind and int(o.raw[38])<-1:
@@ -94,7 +95,7 @@ static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 	u.heading=state.heading
 	# 0x77E3 clears charge. The sector record only carries the reset stat.
 	u.readiness=0
-	if u.kind==6: u.bay_goal=Sim.BAY_FULL
+	if u.kind==Kind.MOTHERSHIP: u.bay_goal=Sim.BAY_FULL
 	if state.payload:
 		u.payload=restore_unit(sim,state.payload)
 		sim.units.erase(u.payload)
@@ -102,8 +103,8 @@ static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 static func restore_unit(sim:Sim,state:Dictionary) -> Sim.Unit:
 	var u:=sim.spawn(state.kind,state.owner,state.pos,state.title)
 	apply_hull(sim,u,state)
-	if u.owner==0 and u.kind in Sim.SCOUTS: sim.explorers.append(u)
-	if u.owner==0 and u.kind==61: sim.academy=u
+	if u.owner==0 and u.kind in Kind.SCOUTS: sim.explorers.append(u)
+	if u.owner==0 and u.kind==Kind.ACADEMY: sim.academy=u
 	return u
 
 static func player_state(sim:Sim) -> Dictionary:

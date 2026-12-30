@@ -31,7 +31,7 @@ func rebuild_paths():
 	for c:Vector2i in sim.terrain_solid:
 		nav.fill_solid_region(Rect2i(c.x-1,c.y,2,2).intersection(nav.region))
 	for u in sim.units:
-		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(nav,Sim.SHIP,u.bounds)
+		if u.is_building or u.kind==Kind.PACK: mask_hull(nav,Sim.SHIP,u.bounds)
 	regions.clear()
 	approach_cache.clear()
 	pursuit_grids.clear()
@@ -58,8 +58,8 @@ func hull_grid(size:Vector2,raid:bool) -> AStarGrid2D:
 	for c:Vector2i in sim.terrain_solid:
 		grid.fill_solid_region(Rect2i(c-span+Vector2i.ONE,span).intersection(grid.region))
 	for u in sim.units:
-		if raid and u.owner==0 and u.kind!=Sim.PACK: continue
-		if u.kind>=50 or u.kind==Sim.PACK: mask_hull(grid,size,u.bounds)
+		if raid and u.owner==0 and u.kind!=Kind.PACK: continue
+		if u.is_building or u.kind==Kind.PACK: mask_hull(grid,size,u.bounds)
 	return grid
 
 # The hull grid with every parked ship on it. Many ships plan in one tick, so
@@ -80,7 +80,7 @@ class Crowd:
 
 	# A raider looks through the player's ships.
 	func stands(v:Sim.Unit) -> bool:
-		return not v.moving and v.kind<44 and not (raid and v.owner==0)
+		return not v.moving and v.is_ship and not (raid and v.owner==0)
 
 	func sync(units:Array[Sim.Unit]):
 		var standing:=0
@@ -150,7 +150,7 @@ func mask_hull(grid:AStarGrid2D,size:Vector2,rect:Rect2,marked:Variant=null):
 func mask_parked(grid:AStarGrid2D,u:Sim.Unit,ignore:Dictionary={}) -> Array[Vector2i]:
 	var marked:Array[Vector2i]=[]
 	for other in sim.units:
-		if other==u or other.kind>=44 or other.moving or other in ignore: continue
+		if other==u or not other.is_ship or other.moving or other in ignore: continue
 		mask_hull(grid,u.frame.size,other.bounds,marked)
 	return marked
 
@@ -301,7 +301,7 @@ func chart(u:Sim.Unit):
 # A ship already rests on the goal and nothing but ships is in the way.
 func settled(u:Sim.Unit,grid:AStarGrid2D,start:Vector2i,goal:Vector2i) -> bool:
 	var tile:=(Vector2(goal)+Vector2(0.5,u.frame.size.y/23-0.5))*Sim.CELL
-	if not sim.units.any(func(v): return v!=u and v.kind<44 and not v.moving and v.bounds.has_point(tile)): return false
+	if not sim.units.any(func(v): return v!=u and v.is_ship and not v.moving and v.bounds.has_point(tile)): return false
 	var planner:=Planner.new(grid,Vector2i(u.frame.size/23))
 	return planner.covers(planner.route(start,goal)[-1],goal)
 
@@ -706,16 +706,16 @@ func passing_path(path:PackedVector2Array,blocker:Sim.Unit) -> PackedVector2Arra
 func detour_path(u:Sim.Unit,blocker:Sim.Unit=null) -> PackedVector2Array:
 	if not overlay_active:
 		for other in sim.units:
-			if other.kind<44 and not other.moving: mark_parked(other.bounds,1)
+			if other.is_ship and not other.moving: mark_parked(other.bounds,1)
 		overlay_active=true
 	var start:=sim.cell_at(u.pos)
 	var goal:=sim.cell_at(u.course[-1])
-	if u.kind<44: mark_parked(u.bounds,-1)
+	if u.is_ship: mark_parked(u.bounds,-1)
 	var path:=PackedVector2Array()
 	if not nav.is_point_solid(start) and not nav.is_point_solid(goal):
 		path=grid_route(nav,start,goal)
 		if blocker: path=passing_path(path,blocker)
-	if u.kind<44: mark_parked(u.bounds,1)
+	if u.is_ship: mark_parked(u.bounds,1)
 	if not stepping: clear_overlay()
 	return path
 
@@ -816,12 +816,12 @@ func step_blocker(u:Sim.Unit,point:Vector2) -> Sim.Unit:
 	var fleet:=sim.units
 	if not stepping or fleet.size()<INDEX_THRESHOLD:
 		for other in fleet:
-			if other!=u and other.kind<44 and landing.intersects(other.reserved): return other
+			if other!=u and other.is_ship and landing.intersects(other.reserved): return other
 		return null
 	if reservations.is_empty():
 		reservations.resize(fleet.size())
 		for i in fleet.size():
-			if fleet[i].kind<44: index_ship(i,fleet[i].reserved)
+			if fleet[i].is_ship: index_ship(i,fleet[i].reserved)
 	var lo:=Vector2i((landing.position/BUCKET).floor())
 	var hi:=Vector2i((landing.end/BUCKET).floor())
 	var first:=fleet.size()
@@ -886,7 +886,7 @@ func perimeter_goal(base:Vector2i,first:int,ignore:Array=[]) -> Vector2i:
 # 0x174B3: every attacker gets the same goal, the target's own anchor or,
 # for a tall station, a random free tile around it.
 func attack_goal(u:Sim.Unit,target:Sim.Unit,rng:RandomNumberGenerator) -> Vector2:
-	if target.kind<50 or target.frame.size!=Vector2(46,92): return anchor_point(u,target)
+	if not target.is_building or target.frame.size!=Vector2(46,92): return anchor_point(u,target)
 	var base:=Vector2i(((target.hull_anchor()-Vector2(0,23))/Sim.CELL).round())
 	return on_tile(u,perimeter_goal(base,rng.randi()%PERIMETER.size()))
 
@@ -902,7 +902,7 @@ func move_ship(u:Sim.Unit,slot:=-1):
 	var moving:=u.moving
 	var previous:=u.bounds
 	advance_ship(u)
-	if u.kind>=44: return
+	if not u.is_ship: return
 	if slot>=0 and not reservations.is_empty(): index_ship(slot,u.reserved)
 	for crowd:Crowd in crowds.values():
 		if crowd.current: crowd.refresh(u)
@@ -949,7 +949,7 @@ func advance_ship(u:Sim.Unit):
 	u.pos.y=move_toward(u.pos.y,u.course[0].y,u.step_size)
 	if u.pos.is_equal_approx(u.course[0]):
 		# CD 0xBCB7 keeps the movement heading through the arrival tick.
-		if u.kind==33: u.turned=true
+		if u.kind==Kind.EXPLORER: u.turned=true
 		u.course.remove_at(0)
 		u.moving=false
 

@@ -2,6 +2,7 @@ extends RefCounted
 
 # STARCOM.EXE 1.0, 0x13918 and 0x13B88. The four strips share a
 # lower-left anchor even though the last two are smaller.
+const Kind=preload("kind.gd")
 const LARGE:=preload("res://assets/textures/explosions.png")
 const SMALL:=preload("res://assets/textures/explosions-small.png")
 const PARTICLES:=preload("res://assets/textures/particles.png")
@@ -86,7 +87,7 @@ func group_at(center:Vector2,extra:bool):
 
 func spawn(kind:int,owner:int,bounds:Rect2):
 	# 0x15849. Solinite scatters pickups. A droid only uses effect 120.
-	if kind==44: return
+	if kind==Kind.PACK: return
 	if bounds.size.x==23:
 		blasts.append(Blast.new(120,bounds.position+Vector2(-12,35),0,0))
 		return

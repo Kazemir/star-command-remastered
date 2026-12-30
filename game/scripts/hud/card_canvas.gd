@@ -2,6 +2,7 @@
 extends Control
 
 const Hud=preload("../hud.gd")
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 var bold:=FontVariation.new()
 

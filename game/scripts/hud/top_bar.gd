@@ -28,7 +28,7 @@ var technology_hover:=false
 func present(sim:Sim,race:int,silent:bool,mouse:Vector2):
 	sector_id=sim.sector_id
 	faction=race
-	branch=sim.research[58+race]
+	branch=sim.research[Kind.SCHOOL+race]
 	stock=sim.stock
 	seconds=int(sim.time)
 	muted=silent

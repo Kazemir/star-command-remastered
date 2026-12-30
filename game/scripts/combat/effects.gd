@@ -2,6 +2,7 @@ extends RefCounted
 
 # Everything here is visual. It has its own generator, so drawing effects
 # never changes the outcome of a battle.
+const Kind=preload("../kind.gd")
 const Sim=preload("../mission.gd")
 const Shots=preload("shots.gd")
 const SPARKS:=preload("res://assets/textures/sparks.png")
@@ -150,7 +151,7 @@ func draw(canvas:CanvasItem,effects:Texture2D,origin:Vector2,scale_factor:float,
 	for pool in pools:
 		for shot:Shots.Shot in pool:
 			if shot is Shots.Fighter:
-				var size:=46 if shot.source.kind==Sim.OMNI else 23
+				var size:=46 if shot.source.kind==Kind.OMNI_FIGHTER else 23
 				var facing:int=shot.draw_heading
 				var frame:=mini(facing,16-facing)
 				var flip:=Vector2(-1,1) if facing>8 else Vector2.ONE
