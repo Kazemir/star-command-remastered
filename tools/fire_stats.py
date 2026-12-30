@@ -1,14 +1,13 @@
 """Extract CD 1.0 action parameters and map overrides. Python 3, no dependencies."""
 import csv
 import hashlib
-import json
 from pathlib import Path
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 CD = ROOT / 'original/cd/STARCOM'
 DATA = CD / 'DATA'
-DOC = ROOT / 'docs'
+OUT = ROOT / 'docs/data/fire.csv'
 EMPTY = {8, 19, 30, 41, *range(44, 50)}
 # The handlers below test readiness against 10. Several other actions use
 # separate state machines, even when their SHIPSTAT reset looks ordinary.
@@ -93,17 +92,8 @@ def read_rows():
 
 if __name__ == '__main__':
     rows = list(read_rows())
-    with (DOC / 'fire.csv').open('w', encoding='utf-8-sig', newline='') as f:
+    with OUT.open('w', encoding='utf-8-sig', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=rows[0], lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
-    # Group identical map profiles for display. Keep individual positions in CSV.
-    profiles = {}
-    for row in rows:
-        key = tuple(v for k, v in row.items() if k != 'position')
-        profiles[key] = row
-    template = Path(__file__).with_name('fire.html').read_text()
-    data = [list(r.values()) for r in profiles.values()]
-    payload = json.dumps([list(rows[0]), data], ensure_ascii=False, separators=(',', ':'))
-    (DOC / 'fire.html').write_text(template.replace('/*DATA*/', payload.replace('<', r'\u003c')))
-    print(len(rows), 'rows,', len(profiles), 'profiles by source')
+    print(len(rows), 'rows')
