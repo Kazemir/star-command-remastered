@@ -143,13 +143,12 @@ func draw_solinite(u:Sim.Unit):
 func _draw():
 	if not is_node_ready(): return
 	var pic:Rect2=$Portrait.get_rect()
-	if sim and sim.selected.size()!=1: pic.position.y+=12
 	draw_rect(pic,Color("071120"))
-	draw_rect(pic,Hud.LINE,false,1)
 	for i in 7:
 		var pos:=pic.position+Vector2.ONE*(i*16+12)
 		draw_line(Vector2(pos.x,pic.position.y),Vector2(pos.x,pic.end.y),Color("102436"))
 		draw_line(Vector2(pic.position.x,pos.y),Vector2(pic.end.x,pos.y),Color("102436"))
+	Hud.frame(self,pic,Hud.LINE)
 	if not sim:
 		if preview_stats.is_empty(): return
 		draw_texture_rect_region(preload("res://assets/textures/basic-units.png"),pic.grow(-11),preview_frame)
@@ -164,8 +163,8 @@ func _draw():
 			var v:=Vector2.RIGHT.rotated(i*PI/2)
 			draw_line(p+v*7,p+v*15,c,2)
 		draw_circle(p,2,c)
-		text("Выбери корабль",$Title.position+Vector2(0,59),22,Hud.WHITE,true)
-		text("ЛКМ или рамка выделения",$Title.position+Vector2(0,90),16,Hud.DIM)
+		text("Выбери корабль",$Title.position+Vector2(0,53),22,Hud.WHITE,true)
+		text("ЛКМ или рамка выделения",$Title.position+Vector2(0,84),16,Hud.DIM)
 		return
 	if not is_instance_valid(sector): return
 	var u:=sim.selected[0]
@@ -182,5 +181,5 @@ func _draw():
 		if hovered_system>=0:
 			var area:Rect2=$Tooltip.get_rect()
 			draw_rect(area,Hud.BG)
-			draw_rect(area,Hud.LINE,false,1)
+			Hud.frame(self,area,Hud.LINE)
 			text(tooltip(u,hovered_system),area.position+Vector2(0,area.size.y*.5+14*.34),14,Hud.TINTS[hovered_system],true,area.size.x,HORIZONTAL_ALIGNMENT_CENTER)

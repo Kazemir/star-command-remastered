@@ -91,7 +91,7 @@ func present(model:Sim,camera:Rect2):
 func _draw():
 	if not is_node_ready(): return
 	var area:=radar.get_rect()
-	draw_rect(Rect2(Vector2.ZERO,size),Hud.LINE,false,1)
+	Hud.frame(self,Rect2(Vector2.ZERO,size),Hud.LINE)
 	draw_texture_rect(texture,area,false)
 	if sim:
 		for gate:Vector2i in sim.gates:

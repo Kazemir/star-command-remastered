@@ -37,6 +37,11 @@ var card:Rect2:
 	get: return mission_hint.get_global_rect() if mission_hint.visible else Rect2()
 var mouse:=Vector2.ZERO
 
+# A thinner line can fall between the pixels of a small window and vanish.
+static func frame(canvas:CanvasItem,box:Rect2,color:Color):
+	var pixel:=1.0/canvas.get_viewport().get_final_transform().get_scale().x
+	canvas.draw_rect(box,color,false,maxf(1.0,pixel*1.01))
+
 func setup(parent:Main):
 	app=parent
 	sim=app.sim

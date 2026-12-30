@@ -125,5 +125,5 @@ func charge_text() -> String:
 
 func draw_tip(area:Rect2,value:String):
 	draw_rect(area,Hud.BG)
-	draw_rect(area,Hud.LINE,false,1)
+	Hud.frame(self,area,Hud.LINE)
 	caption(value,area,16,Hud.CYAN)

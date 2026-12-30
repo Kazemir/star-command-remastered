@@ -136,6 +136,41 @@ const KEYS:={
 	"toggle_sound":[KEY_M],"cycle_speed":[KEY_F5],"toggle_effects":[KEY_F9],"toggle_music":[KEY_F10],"toggle_fullscreen":[KEY_F11],
 }
 
+# The frame of the portrait stays in place whatever is selected, and none of
+# its sides falls between the pixels of a scaled window.
+func check_portrait_frame(m):
+	var selection=app.hud.selection_card
+	var kept:Array=m.selected.duplicate()
+	var pack=m.units.filter(func(u): return u.kind==app.Sim.Kind.PACK)[0]
+	var cases:={"nothing":[],"ship":[m.mother],"group":m.explorers.slice(0,2),"solinite":[pack]}
+	var window:=get_window()
+	var lost:=[]
+	for factor in [1.0,.95,.9,.8,.7]:
+		window.content_scale_factor=factor
+		for title in cases:
+			m.selected.assign(cases[title])
+			await step(0)
+			await get_tree().process_frame
+			RenderingServer.force_draw()
+			var img:=get_viewport().get_texture().get_image()
+			var portrait:Control=selection.get_node("Portrait")
+			var scale:=img.get_width()/get_viewport().get_visible_rect().size.x
+			var area:=portrait.get_global_rect()
+			var box:=Rect2(area.position*scale,area.size*scale)
+			var middle:=box.get_center()
+			for side in [["top",Vector2(0,1),Vector2(middle.x+3,box.position.y)],["bottom",Vector2(0,1),Vector2(middle.x+3,box.end.y)],
+				["left",Vector2(1,0),Vector2(box.position.x,middle.y+3)],["right",Vector2(1,0),Vector2(box.end.x,middle.y+3)]]:
+				var seen:=false
+				for d in [-2,-1,0,1]:
+					var c:=img.get_pixelv(Vector2i((side[2]+side[1]*d).floor()))
+					if absf(c.r-app.Hud.LINE.r)+absf(c.g-app.Hud.LINE.g)+absf(c.b-app.Hud.LINE.b)<.05: seen=true
+				if not seen: lost.append("%s %s %s"%[title,side[0],factor])
+			if factor==1.0: await snap("card-"+title)
+	window.content_scale_factor=1.0
+	check(lost.is_empty(),"portrait frame keeps its place and all sides %s"%[lost])
+	m.selected.assign(kept)
+	await step(0)
+
 # The editor shows the interface only if the scene holds it, and checks names
 # only if the variables have types.
 func check_main_scene():
@@ -1064,6 +1099,7 @@ func run(scene):
 	await check_edge_scroll()
 	check_race_buttons(m)
 	check_main_scene()
+	await check_portrait_frame(m)
 	check_input_map(m)
 	check_trackpad()
 	check_double_click(m)

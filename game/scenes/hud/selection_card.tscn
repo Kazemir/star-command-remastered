@@ -83,17 +83,17 @@ mouse_filter = 2
 [node name="Group" type="Control" parent="."]
 layout_mode = 0
 offset_left = 161.0
-offset_top = 20.0
+offset_top = 8.0
 offset_right = 443.0
-offset_bottom = 132.0
+offset_bottom = 120.0
 mouse_filter = 2
 
 [node name="Solinite" type="Control" parent="."]
 layout_mode = 0
 offset_left = 161.0
-offset_top = 20.0
+offset_top = 8.0
 offset_right = 441.0
-offset_bottom = 132.0
+offset_bottom = 120.0
 mouse_filter = 2
 
 [node name="Tooltip" type="Control" parent="."]

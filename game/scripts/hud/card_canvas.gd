@@ -23,7 +23,7 @@ func bullets(lines:Array,point:Vector2,px:int,spacing:int):
 
 func panel(box:Rect2,fill:Color,edge:=Hud.LINE):
 	draw_rect(box,fill)
-	draw_rect(box,edge,false,1)
+	Hud.frame(self,box,edge)
 
 func center(value:String,box:Rect2,px:int,color:Color,heavy:=false):
 	text(value,box.position+Vector2(0,box.size.y*.5+px*.34),px,color,heavy,box.size.x,HORIZONTAL_ALIGNMENT_CENTER)

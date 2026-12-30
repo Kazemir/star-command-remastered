@@ -77,7 +77,7 @@ func _draw():
 	var box:=Rect2(Vector2.ZERO,size)
 	draw_rect(Rect2(Vector2(3,5),size),Color("00000055"))
 	draw_rect(box,Color("081522fc"))
-	draw_rect(box,Color("38556c"),false,1)
+	Hud.frame(self,box,Color("38556c"))
 	var src:=Rect2(slot%8*50,128+floori(order/8.0)*40,50,40)
 	draw_texture_rect_region(Hud.INDUSTRY,$Icon.get_rect(),src)
 	var level:="IV" if rank==4 else "I"
