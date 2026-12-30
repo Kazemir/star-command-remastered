@@ -15,7 +15,7 @@ var from_pause:=false
 const MAP:=preload("res://assets/textures/CAMPMAP.png")
 const LOCK:=Color("ff856f")
 const ROUTE:=Color("84cce6")
-const STEPS:={KEY_UP:-10,KEY_DOWN:10,KEY_LEFT:-1,KEY_RIGHT:1}
+const STEPS:={"ui_up":-10,"ui_down":10,"ui_left":-1,"ui_right":1}
 var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/galaxy.json"))
 var slot:=0
 var selected:=32
@@ -63,17 +63,19 @@ func handle(e:InputEvent):
 	if e is InputEventKey and e.pressed and not e.echo:
 		hovered=-1
 		current=""
-		if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+		if e.is_action("ui_accept"):
 			launch()
 			return
 		if e.keycode>=KEY_1 and e.keycode<=KEY_4:
 			choose_slot(e.keycode-KEY_1)
-		elif e.keycode==KEY_ESCAPE:
+		elif e.is_action("ui_cancel"):
 			back_requested.emit()
-		elif e.keycode in STEPS:
-			var dest:int=selected+STEPS[e.keycode]
-			if str(dest) in data[str(selected)].exits: select(dest)
-		elif e.keycode==KEY_HOME: select(32)
+		elif e.is_action("ui_home"): select(32)
+		for action in STEPS:
+			var dest:int=selected+STEPS[action]
+			if e.is_action(action) and str(dest) in data[str(selected)].exits:
+				select(dest)
+				break
 		queue_redraw()
 	if not e is InputEventMouse: return
 	var click:bool=e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT

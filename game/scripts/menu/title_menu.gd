@@ -178,18 +178,21 @@ func credits_key(code:int):
 	elif sequence.size()<10:
 		sequence.append("F%d"%(code-KEY_F1+1))
 
+func dismisses(e:InputEventKey) -> bool:
+	return e.is_action("ui_accept") or e.is_action("ui_cancel")
+
 func handle(e:InputEvent):
 	if page=="defeat":
 		defeat.handle(e)
 		return
 	if page=="movie":
-		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
-			app.session.advance_movie(e.keycode==KEY_ESCAPE)
+		if e is InputEventKey and e.pressed and not e.echo and dismisses(e):
+			app.session.advance_movie(e.is_action("ui_cancel"))
 		elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 			app.session.advance_movie()
 		return
 	if page=="winner":
-		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT):
+		if (e is InputEventKey and e.pressed and not e.echo and dismisses(e)) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT):
 			back()
 		return
 	if page=="campaign":
@@ -197,16 +200,18 @@ func handle(e:InputEvent):
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		var list:=items()
-		match e.keycode:
-			KEY_ESCAPE: back()
-			KEY_UP,KEY_DOWN,KEY_TAB:
-				var step:=-1 if e.keycode==KEY_UP or (e.keycode==KEY_TAB and e.shift_pressed) else 1
-				current=list[posmod(list.find(current)+step,list.size())]
-			KEY_LEFT,KEY_RIGHT:
-				if page=="settings" and settings.values.has(current): settings.change(app,current,1 if e.keycode==KEY_RIGHT else -1)
-				elif page in ["exit","restart","new_campaign","delete_campaign"] or current in ["reset","back"] and page=="settings":
-					current=list[-2] if e.keycode==KEY_LEFT else list[-1]
-			KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: activate(current)
+		# Shift + Tab also matches Tab, so ask for it first.
+		var back_tab:=e.is_action("ui_focus_prev",true)
+		if e.is_action("ui_cancel"): back()
+		elif e.is_action("ui_accept"): activate(current)
+		elif back_tab or e.is_action("ui_up") or e.is_action("ui_down") or e.is_action("ui_focus_next"):
+			var step:=-1 if back_tab or e.is_action("ui_up") else 1
+			current=list[posmod(list.find(current)+step,list.size())]
+		elif e.is_action("ui_left") or e.is_action("ui_right"):
+			var right:=e.is_action("ui_right")
+			if page=="settings" and settings.values.has(current): settings.change(app,current,1 if right else -1)
+			elif page in ["exit","restart","new_campaign","delete_campaign"] or current in ["reset","back"] and page=="settings":
+				current=list[-1] if right else list[-2]
 		refresh()
 		return
 	if not e is InputEventMouse: return

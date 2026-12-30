@@ -31,7 +31,8 @@ var holding := false
 var dragging := false
 var panning := false
 var follow: Sim.Unit
-var follow_key:=0
+# The held command that keeps the camera on a ship. Empty while E follows.
+var follow_action:=&""
 var faction:=3
 var placing:=-1:
 	set(value):
@@ -40,7 +41,7 @@ var placing:=-1:
 		if value>=0 and value%16!=15:
 			cancel_drag()
 			follow=null
-			follow_key=0
+			follow_action=&""
 			app.camera.placement=sim.construction.build_window()
 		elif app.camera.placement.has_area():
 			app.camera.placement=Rect2i()
@@ -77,7 +78,7 @@ func cancel_drag():
 func reset_field():
 	cancel_drag()
 	follow=null
-	follow_key=0
+	follow_action=&""
 	placing=-1
 	if not sim.construction.unlocked(faction*16): faction=3
 
@@ -164,51 +165,38 @@ func control_group(slot:int,save:bool,add:bool):
 		hud.toast("Выбери корабли и нажми Ctrl или Cmd + %d"%(slot+1))
 
 func release_camera():
-	if follow_key:
+	if follow_action:
 		follow=null
-		follow_key=0
+		follow_action=&""
 
-func center_selected(held_key:=0):
+func center_selected(held:=&""):
 	if app.camera.placement.has_area(): return
 	if not sim.selected.is_empty():
-		follow_key=held_key
+		follow_action=held
 		follow=sim.selected[0]
 		app.focus=follow.pos
 		app.update_camera()
 
 func _input(e:InputEvent):
 	if not app or not app.is_node_ready(): return
+	# The input map goes by the place of a key. On-screen keyboards send none.
+	if e is InputEventKey and not e.physical_keycode: e.physical_keycode=e.keycode
 	if e is InputEventMouse:
 		pointer=e.position
 		pointer_inside=true
 	if app.menu.visible and app.menu.page=="new_campaign" and e is InputEventKey:
 		# Leave text, shortcuts and IME input to the name field.
-		if e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
+		if e.pressed and not e.echo and (e.is_action("ui_cancel") or e.is_action("ui_text_submit")):
 			get_viewport().set_input_as_handled()
-			app.menu.activate("cancel" if e.keycode==KEY_ESCAPE else "confirm")
+			app.menu.activate("cancel" if e.is_action("ui_cancel") else "confirm")
 		return
-	var code:=0
-	if e is InputEventKey:
-		code=e.physical_keycode if e.physical_keycode else e.keycode
-		if not e.pressed and code==follow_key: release_camera()
+	if follow_action and e.is_action_released(follow_action): release_camera()
 	if e is InputEventKey and e.pressed and not e.echo:
-		if app.menu.visible and app.menu.page=="credits" and code>=KEY_F1 and code<=KEY_F10:
-			app.menu.credits_key(code)
+		# The secret codes of the CD credits use fixed keys.
+		if app.menu.visible and app.menu.page=="credits" and e.physical_keycode>=KEY_F1 and e.physical_keycode<=KEY_F10:
+			app.menu.credits_key(e.physical_keycode)
 			return
-		match code:
-			KEY_M:
-				button("audio")
-				return
-			KEY_F5:
-				app.set_preference("speed",(app.prefs.values.speed+1)%3)
-				hud.toast("Скорость игры  ·  "+app.menu.settings.SPEEDS[app.prefs.values.speed])
-				return
-			KEY_F9,KEY_F10:
-				app.audio.audio_channel("effects" if code==KEY_F9 else "music")
-				return
-			KEY_F11:
-				app.set_preference("fullscreen",not app.prefs.values.fullscreen)
-				return
+		if global_command(e): return
 	if app.menu.visible:
 		app.menu.handle(e)
 		# The Enter that opens the name dialog must not reach its field as well.
@@ -218,7 +206,7 @@ func _input(e:InputEvent):
 		app.test_view.handle(e)
 		return
 	if e is InputEventKey:
-		if e.pressed and not e.echo: field_key(e,code)
+		if e.pressed and not e.echo: field_command(e)
 		return
 	if app.session.paused or sim.finished:
 		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
@@ -230,31 +218,42 @@ func _input(e:InputEvent):
 	else:
 		field_motion(e)
 
-func field_key(e:InputEventKey,code:int):
-	if e.keycode==KEY_ESCAPE and not sim.finished:
+# These work in the menus as well.
+func global_command(e:InputEventKey) -> bool:
+	if e.is_action("toggle_sound"): button("audio")
+	elif e.is_action("cycle_speed"):
+		app.set_preference("speed",(app.prefs.values.speed+1)%3)
+		hud.toast("Скорость игры  ·  "+app.menu.settings.SPEEDS[app.prefs.values.speed])
+	elif e.is_action("toggle_effects"): app.audio.audio_channel("effects")
+	elif e.is_action("toggle_music"): app.audio.audio_channel("music")
+	elif e.is_action("toggle_fullscreen"): app.set_preference("fullscreen",not app.prefs.values.fullscreen)
+	else: return false
+	return true
+
+func field_command(e:InputEventKey):
+	if e.is_action("pause") and not sim.finished:
 		if placing>=0 and not app.session.paused: placing=-1
 		else: app.session.pause_game()
 		return
 	if app.session.paused or sim.finished: return
-	if code in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_F1,KEY_F2,KEY_F3,KEY_F4]:
-		var slot:=code-KEY_F1 if code>=KEY_F1 else code-KEY_1
-		control_group(slot,e.ctrl_pressed or e.meta_pressed,e.shift_pressed)
-		return
-	match code:
-		KEY_X,KEY_H: button("2")
-		KEY_ENTER:
-			button("0")
-			center_selected(code)
-		KEY_L:
-			if sim.last_built in sim.units and sim.last_built.owner==0:
-				placing=-1
-				sim.commands.select_unit(sim.last_built)
-				center_selected(code)
-		KEY_F: button("3")
-		KEY_E: button("4")
-		KEY_SPACE: center_selected(code)
-		KEY_EQUAL,KEY_KP_ADD: change_zoom(1.2)
-		KEY_MINUS,KEY_KP_SUBTRACT: change_zoom(1/1.2)
+	for slot in Sim.GROUP_COUNT:
+		if e.is_action("group_%d"%(slot+1)):
+			control_group(slot,e.ctrl_pressed or e.meta_pressed,e.shift_pressed)
+			return
+	if e.is_action("stop"): button("2")
+	elif e.is_action("select_flagship"):
+		button("0")
+		center_selected(&"select_flagship")
+	elif e.is_action("select_last_built"):
+		if sim.last_built in sim.units and sim.last_built.owner==0:
+			placing=-1
+			sim.commands.select_unit(sim.last_built)
+			center_selected(&"select_last_built")
+	elif e.is_action("next_hint"): button("3")
+	elif e.is_action("follow"): button("4")
+	elif e.is_action("show_selected"): center_selected(&"show_selected")
+	elif e.is_action("zoom_in"): change_zoom(1.2)
+	elif e.is_action("zoom_out"): change_zoom(1/1.2)
 
 func field_motion(e:InputEvent):
 	if app.camera.placement.has_area(): return
@@ -331,9 +330,6 @@ func field_view() -> Rect2:
 func over_hud() -> bool:
 	return pointer.y<Hud.TOP or pointer.y>get_viewport().get_visible_rect().size.y-Hud.BASE or hud.card.has_point(pointer)
 
-func axis(a:Key,b:Key) -> int:
-	return int(Input.is_physical_key_pressed(a) or Input.is_key_pressed(b))
-
 func battle_active() -> bool:
 	return not app.menu.visible and not app.test_view and not app.session.paused and not sim.finished
 
@@ -401,8 +397,7 @@ func _process(dt):
 		edge_time=0.0
 		glide=Vector2.ZERO
 		return
-	var dir:=Vector2(axis(KEY_D,KEY_RIGHT)-axis(KEY_A,KEY_LEFT),axis(KEY_S,KEY_DOWN)-axis(KEY_W,KEY_UP))
-	dir=dir.normalized()
+	var dir:=Input.get_vector("camera_left","camera_right","camera_up","camera_down")
 	var edge:=edge_direction()
 	if edge.is_zero_approx(): edge_time=0.0
 	else:

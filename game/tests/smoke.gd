@@ -126,6 +126,72 @@ func check_real_input():
 	await step(0)
 	check(app.controls.pointer==before,"real mouse does not reach the test")
 
+const KEYS:={
+	"camera_left":[KEY_A,KEY_LEFT],"camera_right":[KEY_D,KEY_RIGHT],"camera_up":[KEY_W,KEY_UP],"camera_down":[KEY_S,KEY_DOWN],
+	"zoom_in":[KEY_EQUAL,KEY_KP_ADD],"zoom_out":[KEY_MINUS,KEY_KP_SUBTRACT],
+	"group_1":[KEY_1,KEY_F1],"group_2":[KEY_2,KEY_F2],"group_3":[KEY_3,KEY_F3],"group_4":[KEY_4,KEY_F4],
+	"select_flagship":[KEY_ENTER],"select_last_built":[KEY_L],"show_selected":[KEY_SPACE],"follow":[KEY_E],
+	"stop":[KEY_X,KEY_H],"next_hint":[KEY_F],"pause":[KEY_ESCAPE],
+	"toggle_sound":[KEY_M],"cycle_speed":[KEY_F5],"toggle_effects":[KEY_F9],"toggle_music":[KEY_F10],"toggle_fullscreen":[KEY_F11],
+}
+
+func check_input_map(m):
+	var wrong:=[]
+	for action in KEYS:
+		var bound:=InputMap.action_get_events(action).map(func(e): return e.physical_keycode) if InputMap.has_action(action) else []
+		if bound!=KEYS[action]: wrong.append(action)
+	check(wrong.is_empty(),"every command has its keys in the input map %s"%[wrong])
+	if not wrong.is_empty(): return
+	var controls=app.controls
+	var old_focus:Vector2=app.focus
+	var push:=func(physical:Key,logical:Key,down:bool,echo:=false):
+		var e:=InputEventKey.new()
+		e.physical_keycode=physical
+		e.keycode=logical
+		e.pressed=down
+		e.echo=echo
+		get_viewport().push_input(e,true)
+	# A Russian layout reports its own letters. The place of the key decides.
+	var hint:int=app.hud.hint_index
+	push.call(KEY_F,0x410,true)
+	check(app.hud.hint_index==(hint+1)%m.data.hints.size(),"commands work in any layout")
+	push.call(KEY_F,0x410,true,true)
+	check(app.hud.hint_index==(hint+1)%m.data.hints.size(),"a held key gives one command")
+	app.hud.hint_index=hint
+	# Space, Enter and L follow only while held.
+	m.selected.assign([m.mother])
+	push.call(KEY_SPACE,KEY_SPACE,true)
+	check(controls.follow==m.mother,"held key follows the ship")
+	push.call(KEY_X,KEY_X,false)
+	check(controls.follow==m.mother,"another key does not end following")
+	push.call(KEY_SPACE,KEY_SPACE,false)
+	check(controls.follow==null,"released key ends following")
+	# A remapped command listens to its new key only.
+	var kept:=InputMap.action_get_events("next_hint")
+	var other:=InputEventKey.new()
+	other.physical_keycode=KEY_J
+	InputMap.action_erase_events("next_hint")
+	InputMap.action_add_event("next_hint",other)
+	push.call(KEY_F,KEY_F,true)
+	check(app.hud.hint_index==hint,"old key is free after remapping")
+	push.call(KEY_J,KEY_J,true)
+	check(app.hud.hint_index==(hint+1)%m.data.hints.size(),"new key gives the command")
+	InputMap.action_erase_events("next_hint")
+	for e in kept: InputMap.action_add_event("next_hint",e)
+	app.hud.hint_index=hint
+	app.focus=m.WORLD*.5
+	controls.pointer=app.view_center()
+	for row in [["camera_left",Vector2.LEFT],["camera_right",Vector2.RIGHT],["camera_up",Vector2.UP],["camera_down",Vector2.DOWN]]:
+		var before:Vector2=app.focus
+		Input.action_press(row[0])
+		controls._process(.1)
+		Input.action_release(row[0])
+		var moved:Vector2=app.focus-before
+		check(moved.normalized().is_equal_approx(row[1]) and is_equal_approx(moved.length(),65*app.prefs.values.camera/100.0/app.zoom),"%s moves the map"%row[0])
+	m.selected.clear()
+	app.focus=old_focus
+	app.update_camera()
+
 func move_pointer(p:Vector2):
 	var motion:=InputEventMouseMotion.new()
 	motion.position=p
@@ -798,7 +864,7 @@ func check_title():
 	check(app.sim.campaign_stats[2]==2 and app.sim.time==0,"retain counters and freeze arrival")
 	check(not hq.sound.is_connected(app.audio.play_sound) and not hq.voice.is_connected(app.audio.play_voice),"detach previous sector audio")
 	check(app.sim.sound.is_connected(app.audio.play_sound) and app.sim.voice.is_connected(app.audio.play_voice),"attach current sector audio")
-	check(not app.controls.follow and not app.controls.follow_key and app.controls.placing==-1,"clear input state on sector jump")
+	check(not app.controls.follow and not app.controls.follow_action and app.controls.placing==-1,"clear input state on sector jump")
 	await snap("jump")
 	if audio:
 		check(app.audio.score.stream==score and app.audio.score.playing and not app.audio.score.stream_paused and app.audio.score.get_playback_position()>=144.0,"CD music across jump")
@@ -984,6 +1050,7 @@ func run(scene):
 	check_confined_pointer()
 	await check_edge_scroll()
 	check_race_buttons(m)
+	check_input_map(m)
 	check_trackpad()
 	check_double_click(m)
 	check_distant_sound()
