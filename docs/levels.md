@@ -1,6 +1,6 @@
 # BASIC 1.0 — уровни и исследования
 
-[Сравнение двух запусков DOS](research-dos.mp4) · [Демонстрация Godot](academy.mp4)
+[Сравнение двух запусков DOS](video/research-dos.mp4) · [Демонстрация Godot](video/academy.mp4)
 
 ## Что измерено
 

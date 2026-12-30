@@ -22,7 +22,7 @@ python3 tools/prepare_basic.py
 
 `import_disc.py` сравнивает диск с восстановленной демоверсией `export/starcom-recovered.zip`. [Как она получена](original-data.md#восстановление-архива-демо).
 
-На Mac последние два шага выполняет `Start Basic.command`. Он запускает подготовку заново, если изменился генератор или пропал файл из `game/assets/.asset-list`, и затем открывает игру.
+На Mac последние два шага выполняет `Star Command.command`. Он запускает подготовку заново, если изменился генератор или пропал файл из `game/assets/.asset-list`, и затем открывает игру.
 
 Ресурсы лежат в `game/assets`: PNG в `textures/`, WAV в `sounds/`, OGG в `music/`, OGV в `videos/`, JSON в `data/`.
 

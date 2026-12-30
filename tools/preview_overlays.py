@@ -43,7 +43,7 @@ def main():
         '-s', f'{WIDTH}x{HEIGHT}', '-framerate', '20', '-i', '-',
         '-filter_complex', 'scale=iw*3:ih*3:flags=neighbor,split[a][b];'
         '[a]palettegen[p];[b][p]paletteuse=dither=none', '-loop', '0',
-        str(ROOT / 'docs/overlays.gif')
+        str(ROOT / 'docs/images/overlays.gif')
     ], input=b''.join(frames) + frames[-1]*11, check=True)
 
 
