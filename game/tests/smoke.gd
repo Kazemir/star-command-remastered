@@ -247,6 +247,21 @@ func check_race_buttons(m):
 	check(look.call(3,Vector2.ZERO)==[1,0,0,2],"an open base colours its race")
 	check(look.call(0,Vector2.ZERO)==[2,0,0,1],"the chosen race is bright")
 	check(look.call(3,panel.buttons.race2.get_center())==[1,0,0,2],"the pointer does not colour a closed race")
+	# 0x2F1C9..0x2F250: a closed race cannot be opened, not even with a click tone.
+	var ui=app.audio.ui_sound
+	app.controls.faction=3
+	ui.stop()
+	app.controls.button("race1")
+	check(app.controls.faction==3 and not ui.playing,"closed race ignores the click")
+	app.controls.button("race0")
+	check(app.controls.faction==0,"open race takes the click")
+	branches[58].slots.assign([])
+	app.controls.reset_field()
+	check(app.controls.faction==3,"another field never starts on a closed race")
+	# The grid covers a known order that lacks its building or already stands.
+	branches[61].slots.assign([0,1,8,12])
+	look.call(3,Vector2.ZERO)
+	check(panel.blocked==(int(m.owned(73)!=null)|int(m.owned(73)==null)<<1|int(m.owned(65)==null)<<12),"grid follows the CD rules")
 	for race in 4: branches[58+race].slots.assign(kept[race])
 	panel.update_state(m,app.controls.faction,app.controls.placing,app.controls.pointer)
 
@@ -966,11 +981,14 @@ func run(scene):
 		var denied=app.audio.sounds[2].stream
 		check(ok.resource_path.ends_with("fx-062.wav") and denied.resource_path.ends_with("fx-117.wav"),"CD button clips")
 		ui.stop()
+		var closed:Array=m.research[58].slots.duplicate()
+		m.research[58].slots.assign([0])
 		click(app.hud.buttons["race0"].get_center())
 		check(ui.playing and ui.stream==ok and app.controls.faction==0,"race tab clicks")
 		await step(0)
 		click(app.hud.buttons["make0"].get_center())
 		check(ui.playing and ui.stream==denied and app.controls.placing==-1,"unavailable order gets rejection tone")
+		m.research[58].slots.assign(closed)
 		click(app.hud.buttons["race3"].get_center())
 		await step(0)
 		var prev:int=m.production
@@ -1146,7 +1164,9 @@ func run(scene):
 	var panel_rect:Rect2=production.get_global_rect()
 	var screen:=get_viewport().get_visible_rect()
 	check(screen.encloses(panel_rect) and panel_rect.position.y>=screen.end.y-app.hud.BASE,"production panel inside bottom HUD")
+	var closed_races:Array=range(3).map(func(i): return m.research[58+i].slots.duplicate())
 	for index in [1,2,0]:
+		m.research[58+index].slots.assign([0])
 		click(app.hud.buttons["race"+str(index)].get_center())
 		await step(0)
 		check(app.hud.top_bar.branch==m.research[58+index],"top bar switches to faction %d"%index)
@@ -1157,6 +1177,7 @@ func run(scene):
 		check(aligned,"all slots aligned in faction %d"%index)
 	await step(0)
 	check(app.controls.faction==0 and app.hud.buttons.has("make0"),"Computron panel")
+	for i in 3: m.research[58+i].slots.assign(closed_races[i])
 	click(app.hud.buttons["race3"].get_center())
 	await step(0)
 	for id in [48,49,56,63]:

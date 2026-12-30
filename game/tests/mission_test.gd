@@ -1129,7 +1129,8 @@ func test_faction_progression():
 		var site:=sim.mother.pos+Vector2(-120,0)
 		var campus:=sim.mother.pos+Vector2(48,24)
 		sim.production=15
-		check(not sim.construction.build(base+8,campus),"school needs base %d"%race)
+		# The CD never asks for the base here. It opens the panel, the Terran one is open from the start.
+		if race!=3: check(not sim.construction.build(base+8,campus),"school opens with the base %d"%race)
 		period-=4
 		check(sim.construction.build(base,site) and sim.construction.charge_period()==period and branch.slots==Mission.Research.START,"base opens starting panel %d"%race)
 		sim.production=15
@@ -1854,6 +1855,27 @@ func test_shield_bar():
 	driver.configure(51,1,driver.rows,[1,51,29,20,50,50,100,100,100,100,100,100]+Array(driver.stats.slice(4)))
 	check(driver.maximum[0]==50 and not driver.shows_bar(),"a sector ship with its own maximum starts whole")
 
+# CD 0x2E906..0x2F172. Only ships need the main base.
+func test_order_rules():
+	var sim:=Mission.new()
+	sim.units.assign([sim.mother])
+	sim.production=15
+	for code in Mission.MATERIALS: sim.stock[code]=100
+	sim.research[58].slots.assign(range(16))
+	var allowed:=func() -> Array: return range(16).filter(func(slot): return sim.construction.requirement(slot).is_empty())
+	check(allowed.call()==[0,8,9,10,11,14],"without a base: buildings only %s"%[allowed.call()])
+	var base:=sim.spawn(70,0,Vector2(600,600),"")
+	check(allowed.call()==[1,2,3,4,5,6,7,8,9,10,11,14],"a base opens ships and closes itself")
+	sim.spawn(62,0,Vector2(900,600),"")
+	check(allowed.call()==[1,2,3,4,5,6,7,8,9,10,12,13,14],"one droid factory at a time")
+	sim.spawn(66,0,Vector2(1200,600),"")
+	sim.units.erase(base)
+	check(allowed.call()==[0,8,9,10,12,13,15],"droids and the ability outlive the base")
+	sim.production=0
+	check(sim.construction.requirement(8).is_empty() and not sim.construction.restriction(8).is_empty(),"charge is not a requirement")
+	sim.research[58].slots.assign([0])
+	check(not sim.construction.requirement(8).is_empty(),"closed technology")
+
 # CD 0x2E1E2..0x2E229: command 5 needs the station alone in the selection.
 func test_bomb_click():
 	var sim:=Mission.new()
@@ -2519,6 +2541,7 @@ func _initialize():
 	test_loudness()
 	test_level_sound()
 	test_shield_bar()
+	test_order_rules()
 	test_bomb_click()
 	test_select_same_type()
 	test_academy()

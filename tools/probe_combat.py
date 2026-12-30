@@ -1380,6 +1380,31 @@ for keys,model in [('111',1),('323',2),('233',3),('411',4),('441',5),('334',6),
         assert (get(stack-8),get(stack-4))==(48*model+24*(frame//8),45+47*(frame%8))
 print("CD credits: six flagship skins, invalid codes, FX-060 and all bay frames OK")
 
+# Order rules. Every slot against the three buildings, with payment granted.
+def grant(machine, addr, size, data):
+    sp = machine.reg_read(x.UC_X86_REG_ESP)
+    machine.reg_write(x.UC_X86_REG_EAX, 1)
+    machine.reg_write(x.UC_X86_REG_EIP, get(sp))
+    machine.reg_write(x.UC_X86_REG_ESP, sp+4)
+grant_hook = cpu.hook_add(UC_HOOK_CODE, grant, begin=0x19d71, end=0x19d71)
+cells = [0x1bcea,0x1bcba,0x1bcca,0x1bcda,0xce8ac,0xce8b8,*range(0x1bdee,0x1bdee+64,4)]
+kept = [(a,get(a)) for a in cells]
+put(0xce8ac,0)
+put(0xce8b8,0)
+put(0x1bdee,*[1]*16)
+entries = [0x2e906,0x2e9f7,0x2ea58,0x2eac2,0x2eb41,0x2ebb0,0x2ec21,0x2ec9c,0x2ed17,0x2ed9c,0x2ee24,0x2ef02,0x2ef8b,0x2f017,0x2f092,0x2f13d]
+granted = [0x2e960,0x2ea28,0x2eaa4,0x2eb0e,0x2eb8d,0x2ebfe,0x2ec70,0x2eceb,0x2ed65,0x2edea,0x2ee72,0x2ef63,0x2efda,0x2f066,0x2f0f3,0x2f178]
+for mask in range(16):
+    base,factory,special,flagship = [bool(mask>>i&1) for i in range(4)]
+    for address,present in ((0x1bcba,base),(0x1bcca,factory),(0x1bcda,special),(0x1bcea,flagship)): put(address,ship if present else 0)
+    for slot in range(16):
+        ok = (not base and flagship if slot==0 else base if slot<8 else flagship if slot<11 else not factory and flagship if slot==11
+              else factory if slot<14 else not special and flagship if slot==14 else special)
+        run(entries[slot],granted[slot] if ok else 0x2e9e6)
+for a,v in kept: put(a,v)
+cpu.hook_del(grant_hook)
+print("CD orders: 256 cases of base, droid factory, ability station and flagship OK")
+
 # Reuse the mixer hook for panel feedback. Stop before cursor/UI redraw.
 for start,end,fx in [(0x2e9ad,0x2e9be,62),   # base placement
                      (0x2eec1,0x2eed2,62),   # station placement
@@ -1394,6 +1419,13 @@ for race,start in enumerate((0x2f1c9,0x2f1ed,0x2f216,0x2f249)):
     radio.clear()
     run(start,0x2d2b8)
     assert radio==[62] and get(0xce8ac)==race
+    put(0x1bdee+64*race,0)
+    put(0xce8ac,9)
+    radio.clear()
+    run(start,0x2d2b8)
+    assert not radio and get(0xce8ac)==9 # a closed race stays closed
+    put(0x1bdee+64*race,1)
+    put(0xce8ac,race)
 for kind in (0,33,43,50,61,73):
     put(stack+0x1c,target)
     put(target+4,kind)

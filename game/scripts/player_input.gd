@@ -79,6 +79,7 @@ func reset_field():
 	follow=null
 	follow_key=0
 	placing=-1
+	if not sim.construction.unlocked(faction*16): faction=3
 
 func box() -> Rect2:
 	var size:=get_viewport().get_visible_rect().size
@@ -100,8 +101,11 @@ func change_zoom(amount:float):
 
 func button(action:String):
 	if action.begins_with("race"):
+		var race:=int(action.trim_prefix("race"))
+		# CD 0x2F1C9..0x2F250 ignores a race whose base is still closed.
+		if not sim.construction.unlocked(race*16): return
 		app.audio.button_sound()
-		faction=int(action.trim_prefix("race"))
+		faction=race
 		placing=-1
 		return
 	if action.begins_with("make"):

@@ -26,11 +26,20 @@ var period:=0.0
 var unlocked:=0xffff
 var available:=0xffff
 var open_races:=0xf
+var blocked:=0
+var grid:ImageTexture
 var bold:=FontVariation.new()
 
 func _ready():
 	bold.base_font=ThemeDB.fallback_font
 	bold.variation_embolden=.65
+	# CD 0x35632 covers an icon with a checkerboard. Two units keep it even
+	# in a scaled window.
+	var pattern:=Image.create(4,4,false,Image.FORMAT_RGBA8)
+	for y in 4:
+		for x in 4: pattern.set_pixel(x,y,Color("08131f",.85 if (x>>1)+(y>>1)&1 else .25))
+	grid=ImageTexture.create_from_image(pattern)
+	texture_repeat=CanvasItem.TEXTURE_REPEAT_ENABLED
 	for control in get_children()+orders.get_children():
 		control.item_rect_changed.connect(queue_redraw)
 
@@ -59,6 +68,7 @@ func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 	for i in 4: open_races|=int(sim.construction.unlocked(i*16))<<i
 	unlocked=0
 	available=0
+	blocked=0
 	for slot in 16:
 		var id:=race*16+slot
 		var rect:=order_rect(slot)
@@ -67,6 +77,7 @@ func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 		if rect.has_point(pointer): hovered=id
 		if sim.construction.unlocked(id):
 			unlocked|=1<<slot
+			if not sim.construction.requirement(id).is_empty(): blocked|=1<<slot
 			if sim.construction.restriction(id).is_empty(): available|=1<<slot
 	queue_redraw()
 
@@ -101,6 +112,7 @@ func _draw():
 		var dim:=Vector2(1,.8)*minf(65,rect.size.x)
 		var src:=Rect2(slot%8*50,128+floori(id/8.0)*40,50,40)
 		draw_texture_rect_region(INDUSTRY,Rect2(rect.get_center()-dim/2,dim),src,tint)
+		if blocked & (1<<slot): draw_texture_rect(grid,rect.grow(-1),true)
 		if available & (1<<slot):
 			draw_rect(Rect2(rect.position.x,rect.end.y-3,rect.size.x,3),Hud.CYAN)
 		if hot or placing==id: draw_rect(rect,Hud.AMBER if hot else Hud.CYAN,false,2)

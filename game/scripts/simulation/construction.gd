@@ -82,19 +82,28 @@ func unlocked(id:int) -> bool:
 	return id>=0 and id<64 and id%16 in sim.research[58+floori(id/16.0)].slots
 
 func restriction(id:int) -> String:
+	var problem:=requirement(id)
+	return payment_issue(id) if problem.is_empty() else problem
+
+# CD 0x2E906..0x2F172, the same rules as the grid at 0x62D2. Ships come from
+# the main base, buildings from the flagship. The base, the droid factory and
+# the ability station stand once.
+func requirement(id:int) -> String:
 	if not unlocked(id):
 		if id>=0 and id<64 and id%16==0:
 			for branch:Sim.Research in sim.research.values():
 				if branch.next_university==58+floori(id/16.0):
 					return "Получи договор у "+Sim.Research.PANEL[branch.university][8]+" на 50-й волне"
 		return "Технология закрыта"
-	var base:=sim.owned(70+floori(id/16.0))
-	if id%16==0 and base: return "База уже построена"
-	if id%16!=0 and not base: return "Сначала построй базу этой расы"
 	var race:=floori(id/16.0)
-	if id%16 in [12,13] and not sim.owned(62+race): return "Сначала построй "+Sim.Research.PANEL[58+race][11]
-	if id%16==15 and not sim.owned(66+race): return "Сначала построй "+Sim.Research.PANEL[58+race][14]
-	return payment_issue(id)
+	match id%16:
+		0: if sim.owned(70+race): return "База уже построена"
+		1,2,3,4,5,6,7: if not sim.owned(70+race): return "Сначала построй базу этой расы"
+		11: if sim.owned(62+race): return Sim.Research.PANEL[58+race][11]+": уже построено"
+		12,13: if not sim.owned(62+race): return "Сначала построй "+Sim.Research.PANEL[58+race][11]
+		14: if sim.owned(66+race): return Sim.Research.PANEL[58+race][14]+": уже построено"
+		15: if not sim.owned(66+race): return "Сначала построй "+Sim.Research.PANEL[58+race][14]
+	return ""
 
 func payment_issue(id:int) -> String:
 	for i in Sim.MATERIALS.size():
