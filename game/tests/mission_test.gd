@@ -1828,6 +1828,32 @@ func test_effects():
 	check(scout.hp[0]>hp and sim.battle.repairs.is_empty(),"repair on arrival")
 	check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==0,"repair matrix emits green wave")
 
+func test_shield_bar():
+	var sim:=Mission.new()
+	sim.units.clear()
+	var ship:=sim.spawn(33,0,Vector2(500,500),"")
+	var foe:=sim.spawn(33,1,Vector2(560,500),"")
+	var top:int=ship.maximum[0]
+	sim.battle.targets[ship]=foe
+	check(ship.shield_bar()==Vector2.ONE and not ship.shows_bar(),"a whole ship that aims has no bar")
+	sim.resolve_effect(ship,PackedInt32Array([5,0,0,0,0,0,0,0]),1)
+	check(ship.shows_bar() and is_equal_approx(ship.shield_bar().x,(top-5.0)/top) and ship.shield_bar().y==1,"a hit shortens the bar")
+	sim.resolve_effect(ship,PackedInt32Array([0,10,0,0,0,0,0,0]),1)
+	var cut:=float(top-10)/top
+	check(ship.hp[0]==ship.maximum[0] and ship.shows_bar() and ship.shield_bar().is_equal_approx(Vector2(cut,cut)),"a lost maximum stays visible at full shield")
+	sim.resolve_effect(ship,PackedInt32Array([-100,-10,0,0,0,0,0,0]),0)
+	check(not ship.shows_bar(),"a full repair hides the bar")
+	ship.maximum[0]=110
+	ship.hp[0]=110
+	check(not ship.shows_bar(),"the hit limit of 100 is not a loss")
+	ship.maximum[0]=top
+	ship.hp[0]=top
+	for i in ship.threshold: sim.credit(ship)
+	check(ship.level==2 and ship.shield_bar().y==1,"a promotion raises the whole bar")
+	var driver:=sim.spawn(51,1,Vector2(700,500),"")
+	driver.configure(51,1,driver.rows,[1,51,29,20,50,50,100,100,100,100,100,100]+Array(driver.stats.slice(4)))
+	check(driver.maximum[0]==50 and not driver.shows_bar(),"a sector ship with its own maximum starts whole")
+
 # CD 0x2E1E2..0x2E229: command 5 needs the station alone in the selection.
 func test_bomb_click():
 	var sim:=Mission.new()
@@ -2492,6 +2518,7 @@ func _initialize():
 	test_systems()
 	test_loudness()
 	test_level_sound()
+	test_shield_bar()
 	test_bomb_click()
 	test_select_same_type()
 	test_academy()

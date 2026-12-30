@@ -16,6 +16,8 @@ const THRESHOLDS := [
 var kind:int
 var owner:int
 var campaign_tag:=-1
+# The shield without permanent damage, for the bar only. CD hits cap it at 100.
+var full_shield:=1
 var alien:bool:
 	get: return campaign_tag in [-2,-3]
 
@@ -59,6 +61,7 @@ func configure(model:int, player:int, levels:Array, record:Array=[],rank:=1):
 	for i in 4:
 		hp[i]=stats[i] if record.is_empty() else int(record[4+i*2])
 		maximum[i]=stats[i] if record.is_empty() else int(record[5+i*2])
+	full_shield=clampi(maximum[System.SHIELD],1,100)
 
 func can_study(university:int) -> bool:
 	return alive and threshold>0 and level<SCHOOL_CAP and university==58+floori(kind/11.0)
@@ -75,11 +78,19 @@ func gain_credit(academy:=false) -> bool:
 		var growth:=int(next[i])-int(old[i])
 		maximum[i]=maxi(0,maximum[i]+growth)
 		hp[i]=clampi(hp[i]+growth,0,maximum[i])
+		if i==System.SHIELD: full_shield=clampi(full_shield+growth,1,100)
 	# Normal promotion leaves the original readiness reset value untouched.
 	var reset:=stats[8]
 	stats=PackedInt32Array(next)
 	stats[8]=reset
 	return true
+
+# Shares of the undamaged shield: what is left and what can be repaired.
+func shield_bar() -> Vector2:
+	return (Vector2(hp[System.SHIELD],maximum[System.SHIELD])/full_shield).min(Vector2.ONE)
+
+func shows_bar() -> bool:
+	return shield_bar().x<1
 
 func divisor(system:int) -> int:
 	if hp[system]==0: return 5 if system==System.ENGINE else 14
@@ -134,6 +145,7 @@ func apply_effect(effect:PackedInt32Array, source_owner:int):
 		maximum[i]=clampi(maximum[i]-effect[2*i+1],0,100)
 		var damage:=shield if i==System.SHIELD else effect[2*i]
 		hp[i]=clampi(hp[i]-damage,0,maximum[i])
+	full_shield=maxi(full_shield,maximum[System.SHIELD])
 	if hp[System.CONTROL]==0 and source_owner>=0:
 		if can_be_captured():
 			owner=source_owner

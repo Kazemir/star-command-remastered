@@ -1002,6 +1002,8 @@ func test_defence():
 	flagship.pos.x+=120
 	sim.battle.respond(flagship)
 	check(flagship.nav_goal==home,"hit flagship returns home")
+	flagship.full_shield=97
+	check(Campaign.hull(flagship).get("full_shield")==97,"sector record keeps the undamaged shield")
 	var state:=Campaign.hull(flagship)
 	sim.units.erase(flagship)
 	flagship=Campaign.restore_unit(sim,state)

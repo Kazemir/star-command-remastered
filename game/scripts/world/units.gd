@@ -1,6 +1,7 @@
 extends Node2D
 
 const Sim=preload("../mission.gd")
+const LOST:=Color("8f1d2c")
 var sim:Sim
 var atlas:=preload("res://assets/textures/basic-units.png")
 var solinite:=preload("res://assets/textures/solinite.png")
@@ -127,9 +128,14 @@ func _draw():
 	if not sim: return
 	for u in sim.units:
 		draw_unit(u)
-		if sim.battle and (u in sim.battle.targets or u.hp[0]<u.maximum[0]):
-			var bar:=Rect2(u.bounds.position+Vector2(2,-5),Vector2(u.frame.size.x-4,3))
-			draw_rect(bar,Color("101728"))
-			bar.size.x*=float(u.hp[0])/maxi(1,u.maximum[0])
-			var tint:=Color("65ffe1") if u.owner==0 else Color("ff856f")
-			draw_rect(bar,Color("ffc071") if u.kind==Sim.PACK else tint)
+		if u.shows_bar(): draw_bar(u)
+
+# A port addition, the CD shows shields in the side panel only. The dark red
+# end is the maximum lost to permanent damage.
+func draw_bar(u:Sim.Unit):
+	var share:=u.shield_bar()
+	var bar:=Rect2(u.bounds.position+Vector2(2,-5),Vector2(u.frame.size.x-4,3))
+	draw_rect(bar,LOST)
+	draw_rect(Rect2(bar.position,Vector2(bar.size.x*share.y,3)),Color("101728"))
+	var tint:=Color("65ffe1") if u.owner==0 else Color("ff856f")
+	draw_rect(Rect2(bar.position,Vector2(bar.size.x*share.x,3)),Color("ffc071") if u.kind==Sim.PACK else tint)
