@@ -9,7 +9,8 @@ const BUSES:={"music":&"Music","effects":&"Effects","voices":&"Voices"}
 const EFFECTS_DB:=-13.0
 # These start over. Other interface effects first play to the end.
 const RESTARTED:=[Fx.SELECT,Fx.DENIED]+Fx.TECH
-var app
+const Main=preload("main.gd")
+var app:Main
 var prefs:Preferences
 var muted:bool:
 	get: return not prefs.values.sound
@@ -31,7 +32,7 @@ const REACH:=500.0
 # Effects started in this frame, by number: [frame, channel].
 var started:Dictionary={}
 
-func setup(host):
+func setup(host:Main):
 	app=host
 	prefs=app.prefs
 	for fx in Fx.COUNT:

@@ -1,11 +1,12 @@
 @tool
 extends "card_canvas.gd"
 
-var app
+const Main=preload("../main.gd")
+var app:Main
 var problem:=""
 var order:=-1
 
-func present(parent):
+func present(parent:Main):
 	app=parent
 	order=app.controls.placing
 	show()

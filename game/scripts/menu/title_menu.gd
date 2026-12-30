@@ -6,7 +6,8 @@ const SECRETS:=["F1 F1 F1 F10","F3 F2 F3 F10","F2 F3 F3 F10","F4 F1 F1 F10","F4 
 const CODES:=SECRETS+["F3 F3 F4 F10"]
 var sequence:=PackedStringArray()
 const CREDITS:=preload("res://assets/textures/CREDITS.png")
-var app
+const Main=preload("../main.gd")
+var app:Main
 @onready var dialog=$SlotDialog
 @onready var report=$Report
 @onready var victory=$Victory
@@ -26,7 +27,7 @@ var from_pause:=false
 const MenuCanvas=preload("menu_canvas.gd")
 @onready var active_view:Control=home
 
-func setup(parent):
+func setup(parent:Main):
 	app=parent
 	resized.connect(refresh)
 	defeat.sound_requested.connect(app.audio.play_sound)

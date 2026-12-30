@@ -2,7 +2,8 @@ extends Node
 # Full scene test. Send input in logical viewport coordinates, advance game time
 # without waiting on the wall clock, and save images only in the temp directory.
 const Fx=preload("res://scripts/fx.gd")
-var app
+const Main=preload("res://scripts/main.gd")
+var app:Main
 var failed := false
 
 # A player may run on while its bus is muted.
@@ -134,6 +135,18 @@ const KEYS:={
 	"stop":[KEY_X,KEY_H],"next_hint":[KEY_F],"pause":[KEY_ESCAPE],
 	"toggle_sound":[KEY_M],"cycle_speed":[KEY_F5],"toggle_effects":[KEY_F9],"toggle_music":[KEY_F10],"toggle_fullscreen":[KEY_F11],
 }
+
+# The editor shows the interface only if the scene holds it, and checks names
+# only if the variables have types.
+func check_main_scene():
+	check(app.scene_file_path==ProjectSettings.get_setting("application/run/main_scene"),"test runs the main scene")
+	var state:SceneState=load(app.scene_file_path).get_state()
+	var saved:=range(state.get_node_count()).map(func(i): return str(state.get_node_path(i)))
+	for node in [app.hud,app.menu,app.controls.cursor]:
+		check("./"+str(app.get_path_to(node)) in saved,"%s is saved in the main scene"%node.name)
+	for row in [[app,"menu"],[app.session,"app"],[app.audio,"app"],[app.controls,"app"],[app.hud,"app"],[app.menu,"app"],[app.hud.placement,"app"]]:
+		var typed:bool=row[0].get_property_list().any(func(p): return p.name==row[1] and p.type==TYPE_OBJECT)
+		check(typed,"%s of %s has a type"%[row[1],row[0].name])
 
 func check_input_map(m):
 	var wrong:=[]
@@ -1050,6 +1063,7 @@ func run(scene):
 	check_confined_pointer()
 	await check_edge_scroll()
 	check_race_buttons(m)
+	check_main_scene()
 	check_input_map(m)
 	check_trackpad()
 	check_double_click(m)
@@ -1266,6 +1280,10 @@ func run(scene):
 	await step(1)
 	await snap("order")
 	await step(125)
+	# The flight and the lessons take 112 to 129 seconds, depending on the rolls.
+	for extra in 40:
+		if m.terran.treaty: break
+		await step(1)
 	check(m.terran.treaty,"academy")
 	check(app.hud.top_bar.seconds==int(m.time) and app.hud.top_bar.branch.treaty,"top bar time and treaty after training")
 	key(KEY_F)

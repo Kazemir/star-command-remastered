@@ -1,7 +1,8 @@
 extends Node
 
 const Sim=preload("mission.gd")
-var app
+const Main=preload("main.gd")
+var app:Main
 var sim := Sim.new()
 var basic:=sim
 const Campaign=preload("campaign.gd")
@@ -20,7 +21,7 @@ var started:=false
 var basic_focus:Vector2
 var basic_zoom:float
 
-func setup(host,testing:bool):
+func setup(host:Main,testing:bool):
 	app=host
 	basic_focus=app.focus
 	basic_zoom=app.camera.preferred_zoom

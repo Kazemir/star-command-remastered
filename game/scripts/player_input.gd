@@ -1,7 +1,8 @@
 extends Node
 
 const Sim=preload("mission.gd")
-var app
+const Main=preload("main.gd")
+var app:Main
 const Hud=preload("hud.gd")
 var hud:Hud
 var sim:Sim:
@@ -24,7 +25,7 @@ var can_confine:=not OS.has_feature("web")
 var free_until:=0
 var edge_time:=0.0
 var glide:=Vector2.ZERO
-var cursor:=Sprite2D.new()
+var cursor:Sprite2D
 var cursor_phase:=0.0
 var press := Vector2.ZERO
 var holding := false
@@ -48,20 +49,14 @@ var placing:=-1:
 		else: return
 		app.update_camera()
 
-func setup(host,ui:CanvasLayer):
+func setup(host:Main,sprite:Sprite2D):
 	app=host
 	hud=app.hud
 	hud.minimap.camera_requested.connect(pan_map)
 	hud.minimap.order_requested.connect(func(point:Vector2,shift:bool): sim.commands.order(point,shift))
 	hud.minimap.galaxy_requested.connect(func(): app.session.show_menu("campaign",true))
 	get_window().focus_exited.connect(cancel_drag)
-	ui.add_child(cursor)
-	cursor.texture=preload("res://assets/textures/cursors.png")
-	cursor.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	cursor.hframes=5
-	cursor.vframes=3
-	cursor.centered=false
-	cursor.scale=Vector2(2,2)
+	cursor=sprite
 	pointer=get_viewport().get_mouse_position()
 	get_window().focus_exited.connect(release_camera)
 	get_window().focus_exited.connect(func(): window_active=false)

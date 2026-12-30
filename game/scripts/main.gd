@@ -1,10 +1,13 @@
 extends Node
 
 const Sim = preload("mission.gd")
-const Field=preload("res://scenes/world/sector.tscn")
 const FieldCamera=preload("world/field_camera.gd")
 const Sector = preload("sector.gd")
 const Hud = preload("hud.gd")
+const TitleMenu=preload("menu/title_menu.gd")
+# Preloading the sector scene here would close a loading loop through the HUD.
+@export var field_scene:PackedScene
+# The test arena. Its script is not exported, so it has no type here.
 var test_view
 const Session=preload("game_session.gd")
 const Controls=preload("player_input.gd")
@@ -15,10 +18,10 @@ const Audio=preload("game_audio.gd")
 var sim:Sim:
 	get: return session.sim
 var sector:Sector
-var hud:Hud=preload("res://scenes/hud/hud.tscn").instantiate()
+@onready var hud:Hud=$Interface/HUD
 @onready var camera:FieldCamera=$FieldCamera
 var prefs:=preload("preferences.gd").new()
-var menu=preload("res://scenes/menu/title_menu.tscn").instantiate()
+@onready var menu:TitleMenu=$Interface/Menu
 var zoom:float:
 	get: return camera.magnification
 	set(value): camera.magnification=value
@@ -33,13 +36,9 @@ func _ready():
 	prefs.read()
 	audio.setup(self)
 	replace_field()
-	var ui:=CanvasLayer.new()
-	add_child(ui)
-	ui.add_child(hud)
 	hud.setup(self)
-	ui.add_child(menu)
 	menu.setup(self)
-	controls.setup(self,ui)
+	controls.setup(self,$Interface/Cursor)
 	get_viewport().size_changed.connect(update_camera)
 	update_camera()
 	sim.notice.connect(hud.toast)
@@ -53,7 +52,7 @@ func replace_field():
 	if sector:
 		sector.hide()
 		sector.queue_free()
-	sector=Field.instantiate()
+	sector=field_scene.instantiate()
 	add_child(sector)
 	sector.setup(sim)
 	sector.units.flagship_model=get_tree().get_meta("flagship_model",0)

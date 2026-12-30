@@ -15,7 +15,7 @@ func _initialize():
 func run():
 	if DisplayServer.get_name()!="headless":
 		Engine.max_fps=60
-		app=load("res://training.tscn").instantiate()
+		app=load("res://main.tscn").instantiate()
 		app.prefs.path=""
 		root.add_child(app)
 		app.set_physics_process(false)

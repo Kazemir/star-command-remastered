@@ -5,7 +5,7 @@ func _initialize():
 	call_deferred("demonstrate")
 
 func demonstrate():
-	var app=load("res://training.tscn").instantiate()
+	var app=load("res://main.tscn").instantiate()
 	root.add_child(app)
 	app.session.enter_training()
 	var sim=app.sim

@@ -1,6 +1,8 @@
 @tool
 extends "menu_canvas.gd"
 
+const Main=preload("../main.gd")
+
 @onready var keys:=row_keys($Panel)
 const SHORTCUTS:={"sound":"M","effects":"F9","music":"F10","speed":"F5","fullscreen":"F11"}
 const SPEEDS:=["Медленно","Обычно","Быстро"]
@@ -61,7 +63,7 @@ func _draw():
 	if save_error: hint="Не удалось записать настройки на диск."
 	label(hint,p+Vector2(40,567),16,MUTED)
 
-func change(app,key:String,direction:int):
+func change(app:Main,key:String,direction:int):
 	var value=app.prefs.values[key]
 	match key:
 		"speed": value=posmod(int(value)+direction,3)
@@ -70,12 +72,12 @@ func change(app,key:String,direction:int):
 		_: value=clampi(value+5*direction,0,100)
 	app.set_preference(key,value)
 
-func slide(app,x:float):
+func slide(app:Main,x:float):
 	var track:Rect2=tracks[drag]
 	var k:=clampf((x-track.position.x)/track.size.x,0,1)
 	app.set_preference(drag,roundi(50+k*150) if drag=="camera" else roundi(k*100),false)
 
-func press(app,key:String,point:Vector2):
+func press(app:Main,key:String,point:Vector2):
 	if not tracks.has(key):
 		return false
 	var track:Rect2=tracks[key]
@@ -89,13 +91,13 @@ func press(app,key:String,point:Vector2):
 		slide(app,point.x)
 	return true
 
-func finish_drag(app):
+func finish_drag(app:Main):
 	if drag:
 		app.prefs.save()
 		drag=""
 		queue_redraw()
 
-func handle_drag(app,e:InputEventMouse):
+func handle_drag(app:Main,e:InputEventMouse):
 	if e is InputEventMouseMotion: slide(app,e.position.x)
 	if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 		finish_drag(app)

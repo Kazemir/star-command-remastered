@@ -20,7 +20,8 @@ var traits:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/d
 @onready var selection_card=get_node_or_null("Layout/SelectionCard")
 @onready var build_card=get_node_or_null("Layout/BuildCard")
 @onready var production=get_node_or_null("Layout/Production")
-var app
+const Main=preload("main.gd")
+var app:Main
 var sim: Sim
 var regular: Font
 var bold: FontVariation
@@ -36,7 +37,7 @@ var card:Rect2:
 	get: return mission_hint.get_global_rect() if mission_hint.visible else Rect2()
 var mouse:=Vector2.ZERO
 
-func setup(parent):
+func setup(parent:Main):
 	app=parent
 	sim=app.sim
 	regular=ThemeDB.fallback_font
