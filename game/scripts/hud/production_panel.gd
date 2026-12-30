@@ -25,6 +25,7 @@ var cooldown:=0.0
 var period:=0.0
 var unlocked:=0xffff
 var available:=0xffff
+var open_races:=0xf
 var bold:=FontVariation.new()
 
 func _ready():
@@ -54,6 +55,8 @@ func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 		box.position+=position
 		buttons["race"+str(i)]=box
 		if box.has_point(pointer): race_hover=i
+	open_races=0
+	for i in 4: open_races|=int(sim.construction.unlocked(i*16))<<i
 	unlocked=0
 	available=0
 	for slot in 16:
@@ -71,6 +74,11 @@ func caption(value:String,area:Rect2,px:int,color:Color):
 	var baseline:=Vector2(area.position.x,area.get_center().y+px*.34)
 	draw_string(bold,baseline,value,HORIZONTAL_ALIGNMENT_CENTER,area.size.x,px,color)
 
+# CD 0x6071..0x60EB: the chosen race is bright, a race whose base may be
+# built is coloured, a closed one is grey.
+func race_look(i:int) -> int:
+	return 2 if i==faction else open_races>>i&1
+
 func _draw():
 	if not is_node_ready(): return
 	var frame:=Rect2((charge%4)*100,448+floori(charge/4.0)*100,100,100)
@@ -79,7 +87,7 @@ func _draw():
 	caption("ГОТОВО" if ready else "%.1f с"%cooldown,$Cooldown.get_rect(),14,Hud.CYAN if ready else Hud.AMBER)
 	for i in races.size():
 		var box:Rect2=races[i].get_rect()
-		var state:=2 if i==faction else (1 if i==race_hover else 0)
+		var state:=race_look(i)
 		draw_texture_rect_region(INDUSTRY,box,Rect2(state*36,i*32,36,32))
 		if i==race_hover: draw_rect(box,Hud.CYAN,false,2)
 	caption(Hud.FACTION_NAMES[faction],$FactionName.get_rect(),13,Hud.WHITE)

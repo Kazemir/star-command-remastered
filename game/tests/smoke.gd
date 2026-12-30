@@ -231,6 +231,25 @@ func check_edge_scroll():
 	move_pointer(old_pointer)
 	await step(0)
 
+# CD 0x6071..0x60EB: grey until the first slot of the race, its base, opens.
+func check_race_buttons(m):
+	var panel=app.hud.production
+	var branches:Dictionary=m.research
+	var kept:Array=[]
+	for race in 4: kept.append(branches[58+race].slots.duplicate())
+	var look:=func(race:int,mouse:Vector2) -> Array:
+		panel.update_state(m,race,-1,mouse)
+		return range(4).map(func(i): return panel.race_look(i))
+	for race in 4: branches[58+race].slots.assign([0] if race==3 else [])
+	check(look.call(3,Vector2.ZERO)==[0,0,0,2],"closed races are grey")
+	branches[58].slots.assign([0])
+	branches[59].slots.assign([5])
+	check(look.call(3,Vector2.ZERO)==[1,0,0,2],"an open base colours its race")
+	check(look.call(0,Vector2.ZERO)==[2,0,0,1],"the chosen race is bright")
+	check(look.call(3,panel.buttons.race2.get_center())==[1,0,0,2],"the pointer does not colour a closed race")
+	for race in 4: branches[58+race].slots.assign(kept[race])
+	panel.update_state(m,app.controls.faction,app.controls.placing,app.controls.pointer)
+
 func check_trackpad():
 	var controls=app.controls
 	var old_focus:Vector2=app.focus
@@ -902,6 +921,7 @@ func run(scene):
 	await check_top_bar(m)
 	check_confined_pointer()
 	await check_edge_scroll()
+	check_race_buttons(m)
 	check_trackpad()
 	check_double_click(m)
 	check_distant_sound()
