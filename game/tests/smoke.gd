@@ -249,14 +249,23 @@ func check_race_buttons(m):
 	check(look.call(3,panel.buttons.race2.get_center())==[1,0,0,2],"the pointer does not colour a closed race")
 	# The buttons must sit in the sockets of the CD console art.
 	var unit:float=panel.size.x/617
-	var fits:=absf(panel.size.y-96*unit)<.1
+	var fits:=absf(panel.size.y-94*unit)<.1
 	for i in 4:
-		var socket:Vector2=[Vector2(118,19),Vector2(155,19),Vector2(155,52),Vector2(118,52)][i]
+		var socket:Vector2=[Vector2(118,17),Vector2(155,17),Vector2(155,50),Vector2(118,50)][i]
 		fits=fits and panel.races[i].position.distance_to(socket*unit)<.1 and panel.races[i].size.distance_to(Vector2(36,32)*unit)<.1
 	for slot in 16:
 		var rect:Rect2=panel.order_rect(slot)
-		fits=fits and rect.position.distance_to(Vector2(207+51*(slot%8),9+41*(slot>>3))*unit)<.1 and rect.size.distance_to(Vector2(50,40)*unit)<.1
-	check(fits and panel.CONSOLE.get_size()==Vector2(617,96),"lamp, races and orders fit the CD console")
+		fits=fits and rect.position.distance_to(Vector2(207+51*(slot%8),7+41*(slot>>3))*unit)<.1 and rect.size.distance_to(Vector2(50,40)*unit)<.1
+	check(fits and panel.CONSOLE.get_size()==Vector2(617,94),"lamp, races and orders fit the CD console")
+	var stored:int=m.production
+	m.production=7
+	look.call(3,panel.position+panel.get_node("Charge").get_rect().get_center())
+	check(panel.charge_hover and panel.charge_text().contains("7 / 15") and panel.charge_text().contains("%.1f с"%m.construction.cooldown()),"lamp tip tells the time left")
+	check(panel.bold.get_string_size("Заряд   14 / 15   ·   готовность через 88.8 с   ·   +1 за 8.88 с",HORIZONTAL_ALIGNMENT_LEFT,-1,16).x<panel.get_node("ChargeTip").size.x-16,"lamp tip fits its frame")
+	m.production=15
+	look.call(3,Vector2.ZERO)
+	check(not panel.charge_hover and panel.charge_text().contains("готов к строительству"),"lamp tip tells when it is ready")
+	m.production=stored
 	# 0x2F1C9..0x2F250: a closed race cannot be opened, not even with a click tone.
 	var ui=app.audio.ui_sound
 	app.controls.faction=3

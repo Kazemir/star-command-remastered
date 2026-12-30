@@ -4,7 +4,7 @@ extends Control
 const Hud=preload("../hud.gd")
 const Sim=preload("../mission.gd")
 const INDUSTRY=Hud.INDUSTRY
-# Battle screen art of the CD, columns 0..616 and rows 384..479.
+# Battle screen art of the CD, columns 0..616 and rows 386..479.
 const CONSOLE:=preload("res://assets/textures/console.png")
 
 @export_enum("Компьютроны","Кочевники","Триум","Земляне") var faction:=3:
@@ -83,9 +83,8 @@ func update_state(sim:Sim,race:int,order:int,pointer:Vector2):
 			if sim.construction.restriction(id).is_empty(): available|=1<<slot
 	queue_redraw()
 
-func caption(value:String,area:Rect2,px:int,color:Color,outline:=0):
+func caption(value:String,area:Rect2,px:int,color:Color):
 	var baseline:=Vector2(area.position.x,area.get_center().y+px*.34)
-	if outline: draw_string_outline(bold,baseline,value,HORIZONTAL_ALIGNMENT_CENTER,area.size.x,px,outline,Color("08131f"))
 	draw_string(bold,baseline,value,HORIZONTAL_ALIGNMENT_CENTER,area.size.x,px,color)
 
 # CD 0x6071..0x60EB: the chosen race is bright, a race whose base may be
@@ -96,13 +95,9 @@ func race_look(i:int) -> int:
 func _draw():
 	if not is_node_ready(): return
 	draw_texture_rect(CONSOLE,Rect2(Vector2.ZERO,size),false)
-	# The top four rows of the lamp frame lie under the gauges on the CD.
-	var frame:=Rect2((charge%4)*100,452+floori(charge/4.0)*100,100,96)
+	# The first rows of the lamp frame lie under the gauges on the CD.
+	var frame:=Rect2((charge%4)*100,454+floori(charge/4.0)*100,100,94)
 	draw_texture_rect_region(INDUSTRY,$Charge.get_rect(),frame)
-	# Close the edge that continues into those gauges in the original art.
-	draw_line(Vector2(size.x*.03,.6),Vector2(size.x*.22,.6),Color("c4c4c4"),1.2)
-	var ready:=charge==Sim.CAPACITY
-	caption("ГОТОВО" if ready else "%.1f с"%cooldown,$Cooldown.get_rect(),15,Hud.WHITE,5)
 	for i in races.size():
 		var box:Rect2=races[i].get_rect()
 		draw_texture_rect_region(INDUSTRY,box,Rect2(race_look(i)*36,i*32,36,32))
@@ -122,7 +117,11 @@ func _draw():
 	if race_hover>=0:
 		draw_tip($FactionTip.get_rect(),Hud.FACTION_NAMES[race_hover])
 	elif charge_hover:
-		draw_tip($ChargeTip.get_rect(),"Производство   %d / 15     +1 за %.2f с"%[charge,period])
+		draw_tip($ChargeTip.get_rect(),charge_text())
+
+func charge_text() -> String:
+	if charge==Sim.CAPACITY: return "Заряд   15 / 15   ·   готов к строительству"
+	return "Заряд   %d / 15   ·   готовность через %.1f с   ·   +1 за %.2f с"%[charge,cooldown,period]
 
 func draw_tip(area:Rect2,value:String):
 	draw_rect(area,Hud.BG)

@@ -4,7 +4,7 @@
 
 [node name="ProductionPanel" type="Control"]
 offset_right = 754.0
-offset_bottom = 117.32
+offset_bottom = 114.87
 mouse_filter = 2
 script = ExtResource("1")
 
@@ -15,17 +15,7 @@ anchor_right = 0
 offset_left = 0
 offset_top = 0
 offset_right = 122.2
-offset_bottom = 117.32
-mouse_filter = 2
-
-[node name="Cooldown" type="Control" parent="."]
-layout_mode = 1
-anchor_left = 0
-anchor_right = 0
-offset_left = 22
-offset_top = 31.77
-offset_right = 119.76
-offset_bottom = 51.33
+offset_bottom = 114.87
 mouse_filter = 2
 
 [node name="Race0" type="Control" parent="."]
@@ -33,9 +23,9 @@ layout_mode = 1
 anchor_left = 0
 anchor_right = 0
 offset_left = 144.2
-offset_top = 23.22
+offset_top = 20.77
 offset_right = 188.19
-offset_bottom = 62.32
+offset_bottom = 59.88
 mouse_filter = 2
 
 [node name="Race1" type="Control" parent="."]
@@ -43,9 +33,9 @@ layout_mode = 1
 anchor_left = 0
 anchor_right = 0
 offset_left = 189.42
-offset_top = 23.22
+offset_top = 20.77
 offset_right = 233.41
-offset_bottom = 62.32
+offset_bottom = 59.88
 mouse_filter = 2
 
 [node name="Race3" type="Control" parent="."]
@@ -53,9 +43,9 @@ layout_mode = 1
 anchor_left = 0
 anchor_right = 0
 offset_left = 144.2
-offset_top = 63.55
+offset_top = 61.1
 offset_right = 188.19
-offset_bottom = 102.65
+offset_bottom = 100.21
 mouse_filter = 2
 
 [node name="Race2" type="Control" parent="."]
@@ -63,9 +53,9 @@ layout_mode = 1
 anchor_left = 0
 anchor_right = 0
 offset_left = 189.42
-offset_top = 63.55
+offset_top = 61.1
 offset_right = 233.41
-offset_bottom = 102.65
+offset_bottom = 100.21
 mouse_filter = 2
 
 [node name="Orders" type="Control" parent="."]
@@ -73,9 +63,9 @@ layout_mode = 1
 anchor_left = 0
 anchor_right = 0
 offset_left = 252.96
-offset_top = 11
+offset_top = 8.55
 offset_right = 750.33
-offset_bottom = 109.98
+offset_bottom = 107.54
 mouse_filter = 2
 
 [node name="Slot00" type="Control" parent="Orders"]
@@ -258,6 +248,6 @@ anchor_right = 0
 anchor_bottom = 0
 offset_left = -55.0
 offset_top = -105.0
-offset_right = 287.0
+offset_right = 445.0
 offset_bottom = -63.0
 mouse_filter = 2

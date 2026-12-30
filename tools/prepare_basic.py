@@ -182,9 +182,9 @@ def screen_pixels(name):
 
 def console_sheet():
     # The production corner of the battle screen: lamp, race buttons and 16
-    # slots. Rows 380..383 above it belong to the resource gauges.
+    # slots. The rows above 386 join it to the resource gauges.
     screen = screen_pixels('MAINB.PCX')
-    write_atlas("console.png",[bytes(screen[y*640:y*640+617]) for y in range(384,480)],(CD/'palette.rgb').read_bytes())
+    write_atlas("console.png",[bytes(screen[y*640:y*640+617]) for y in range(386,480)],(CD/'palette.rgb').read_bytes())
 
 def flagship_sheet():
     # CD 0x2C3DA: two columns per model, eight 23x46 halves per column.
