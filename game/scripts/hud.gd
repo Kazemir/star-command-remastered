@@ -51,8 +51,6 @@ func setup(parent):
 func layout_hud():
 	var viewport_size:=get_viewport_rect().size
 	$Layout.size=viewport_size
-	production.offset_left=-minf(810,viewport_size.x-686)-16
-	command_bar.offset_left=production.offset_left
 
 func toast(value:String,duration:=3.0):
 	notification.notify_player(value,duration)

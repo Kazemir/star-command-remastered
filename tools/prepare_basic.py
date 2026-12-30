@@ -166,10 +166,8 @@ def write_atlas(name,pixels,palette):
            +chunk(b'tRNS',b'\0')+chunk(b'IDAT',body)+chunk(b'IEND',b''))
     output(name).write_bytes(png)
 
-def flagship_sheet():
-    # CD 0x2C3DA: two columns per model, eight 23x46 halves per column.
-    data = CD/'cd/STARCOM/DATA'
-    pcx = (data/'MOTHER1.PCX').read_bytes()
+def screen_pixels(name):
+    pcx = (CD/'cd/STARCOM/DATA'/name).read_bytes()
     assert pcx[:4] == bytes([10,5,1,8]) and pcx[65:68] == bytes([1,128,2])
     assert pcx[-769] == 12 and pcx[-768:] == (CD/'palette.rgb').read_bytes()
     stream = iter(pcx[128:-769])
@@ -180,6 +178,18 @@ def flagship_sheet():
         else:
             screen.append(code)
     assert len(screen) == 640*480
+    return screen
+
+def console_sheet():
+    # The production corner of the battle screen: lamp, race buttons and 16
+    # slots. Rows 380..383 above it belong to the resource gauges.
+    screen = screen_pixels('MAINB.PCX')
+    write_atlas("console.png",[bytes(screen[y*640:y*640+617]) for y in range(384,480)],(CD/'palette.rgb').read_bytes())
+
+def flagship_sheet():
+    # CD 0x2C3DA: two columns per model, eight 23x46 halves per column.
+    data = CD/'cd/STARCOM/DATA'
+    screen = screen_pixels('MOTHER1.PCX')
 
     def half(model, frame, y):
         start = (frame%8*47+y)*640 + (model*2+frame//8)*24
@@ -198,7 +208,7 @@ def flagship_sheet():
         row = bytes(pad) + b''.join(bytes([v]) * scale for v in left + left[::-1]) + bytes(pad)
         icon.extend([row] * scale)
     icon.extend([bytes(1024)] * pad)
-    write_atlas("icon.png", icon, pcx[-768:])
+    write_atlas("icon.png", icon, (CD/'palette.rgb').read_bytes())
 
     pixels = []
     for model in range(1,7):
@@ -208,7 +218,7 @@ def flagship_sheet():
                 left = half(model,frame,y)
                 line.extend(left+left[::-1])
             pixels.append(line)
-    write_atlas("secret-flagships.png",pixels,pcx[-768:])
+    write_atlas("secret-flagships.png",pixels,(CD/'palette.rgb').read_bytes())
 
 def turret_sheet():
     for kind in range(50,54):
@@ -366,6 +376,7 @@ flagship_sheet()
 facility_sheet()
 turret_sheet()
 production_sheet()
+console_sheet()
 station_sheet()
 carrier_sheet()
 swivel_sheet()

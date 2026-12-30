@@ -247,6 +247,16 @@ func check_race_buttons(m):
 	check(look.call(3,Vector2.ZERO)==[1,0,0,2],"an open base colours its race")
 	check(look.call(0,Vector2.ZERO)==[2,0,0,1],"the chosen race is bright")
 	check(look.call(3,panel.buttons.race2.get_center())==[1,0,0,2],"the pointer does not colour a closed race")
+	# The buttons must sit in the sockets of the CD console art.
+	var unit:float=panel.size.x/617
+	var fits:=absf(panel.size.y-96*unit)<.1
+	for i in 4:
+		var socket:Vector2=[Vector2(118,19),Vector2(155,19),Vector2(155,52),Vector2(118,52)][i]
+		fits=fits and panel.races[i].position.distance_to(socket*unit)<.1 and panel.races[i].size.distance_to(Vector2(36,32)*unit)<.1
+	for slot in 16:
+		var rect:Rect2=panel.order_rect(slot)
+		fits=fits and rect.position.distance_to(Vector2(207+51*(slot%8),9+41*(slot>>3))*unit)<.1 and rect.size.distance_to(Vector2(50,40)*unit)<.1
+	check(fits and panel.CONSOLE.get_size()==Vector2(617,96),"lamp, races and orders fit the CD console")
 	# 0x2F1C9..0x2F250: a closed race cannot be opened, not even with a click tone.
 	var ui=app.audio.ui_sound
 	app.controls.faction=3
@@ -1173,7 +1183,7 @@ func run(scene):
 		var aligned:bool=app.controls.faction==index and production.buttons.size()==20
 		for slot in 16:
 			var rect:Rect2=app.hud.buttons["make"+str(index*16+slot)]
-			aligned=aligned and panel_rect.encloses(rect) and rect==production.orders.get_child(slot).get_global_rect()
+			aligned=aligned and panel_rect.encloses(rect) and rect.is_equal_approx(production.orders.get_child(slot).get_global_rect())
 		check(aligned,"all slots aligned in faction %d"%index)
 	await step(0)
 	check(app.controls.faction==0 and app.hud.buttons.has("make0"),"Computron panel")
