@@ -140,6 +140,7 @@ const KEYS:={
 # its sides falls between the pixels of a scaled window.
 func check_portrait_frame(m):
 	var selection=app.hud.selection_card
+	check(selection.get_node("Portrait").global_position.y==app.hud.minimap.global_position.y,"portrait and map share the top edge")
 	var kept:Array=m.selected.duplicate()
 	var pack=m.units.filter(func(u): return u.kind==app.Sim.Kind.PACK)[0]
 	var cases:={"nothing":[],"ship":[m.mother],"group":m.explorers.slice(0,2),"solinite":[pack]}
