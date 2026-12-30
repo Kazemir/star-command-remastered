@@ -62,6 +62,8 @@ uv run --no-project --with unicorn==2.1.4 python tools/cd_arena.py battle
 
 [probe_combat.py](../tools/probe_combat.py) запускает отдельные процедуры `STARCOM.EXE`, [cd_arena.py](../tools/cd_arena.py) сравнивает целые бои, [cd_sound.py](../tools/cd_sound.py) — громкость.
 
+[Справочник кораблей](ships.md) пересоздаёт `python3 tools/ship_reference.py`.
+
 ## Сборки
 
 Шаблоны экспорта ставятся один раз: в редакторе Godot «Редактор → Управление шаблонами экспорта», версия 4.8. Профили macOS и Web лежат в `game/export_presets.cfg`.
