@@ -1,5 +1,7 @@
 extends SceneTree
 const Duel=preload("res://tests/duel.gd")
+const Shots=preload("res://scripts/combat/shots.gd")
+const Sim=preload("res://scripts/mission.gd")
 var failures:=0
 func check(ok:bool,what:String):
 	if ok: print("OK  ",what)
@@ -10,6 +12,64 @@ func check(ok:bool,what:String):
 class FlightProbe extends Duel.Combat:
 	var draw:=0
 	func turn_draw() -> int: return draw
+
+# CD 0x1220C and 0x12254 give whole pixels, so a round cannot circle a point
+# at the distance of 10.5 that the blast radius of 10 never reaches.
+func test_no_endless_rounds():
+	var sim:=Duel.new().sim
+	sim.units.clear()
+	var foe:=sim.spawn(33,2,Vector2(1000,1000),"")
+	for sample in [[33,Vector2.ZERO],[43,Vector2(-.5,.5)],[7,Vector2(1,0)],[58,Vector2(0,-1)],[66,Vector2(1,-1)],[73,Vector2(-1,1)]]:
+		var hull:=sim.spawn(sample[0],2,Vector2(300,300),"")
+		check(hull.aim-hull.pos==sample[1],"CD aim point of type %d"%sample[0])
+		sim.units.erase(hull)
+	var droid:=sim.spawn(43,2,Vector2(1100.5,1000.5),"")
+	var carrier:=sim.spawn(7,0,Vector2(400,400),"")
+	var gun:=sim.spawn(20,0,Vector2(600.5,600.5),"")
+	var stuck:=0
+	var fractions:=0
+	var rolls:=RandomNumberGenerator.new()
+	rolls.seed=11
+	for n in 3000:
+		sim.battle.shots.clear()
+		var victim:Sim.Unit=foe if n%2 else droid
+		if n%3:
+			var craft:=Shots.Fighter.new()
+			craft.source=carrier
+			craft.target=victim
+			craft.pos=Vector2(1000+rolls.randi_range(-99,99),1000+rolls.randi_range(-99,99))+Vector2(.5,.5)
+			craft.primary=sim.battle.sector(victim.pos-craft.pos)
+			sim.battle.hangar.fighter_volley(craft)
+		else:
+			gun.pos=victim.pos.floor()+Vector2(rolls.randi_range(-99,99),rolls.randi_range(-99,99))+Vector2(.5,.5)
+			gun.facing=rolls.randi_range(0,15)
+			sim.battle.guided_volley(gun,victim)
+		for i in 300:
+			if sim.battle.shots.all(func(s): return s.arrived): break
+			sim.battle.fly()
+		for s in sim.battle.shots:
+			stuck+=int(not s.arrived)
+			fractions+=int(s.pos!=s.pos.round() or s.endpoint!=s.endpoint.round())
+	# Every start inside the 50 pixels where turns stop being random.
+	for x in range(-49,49):
+		for y in range(-49,49):
+			sim.battle.shots.clear()
+			var craft:=Shots.Fighter.new()
+			craft.source=carrier
+			craft.target=foe
+			craft.pos=foe.pos+Vector2(x+.5,y+.5)
+			craft.primary=sim.battle.sector(foe.pos-craft.pos)
+			sim.battle.hangar.fighter_volley(craft)
+			for s in sim.battle.shots: s.endpoint=foe.aim
+			for i in 80:
+				if sim.battle.shots.all(func(s): return s.arrived): break
+				sim.battle.fly()
+			for s in sim.battle.shots: stuck+=int(not s.arrived)
+	check(stuck==0,"%d rounds circle for ever"%stuck)
+	check(fractions==0,"%d rounds off the CD pixel grid"%fractions)
+	var station:=sim.spawn(68,0,Vector2(700,700),"")
+	sim.battle.launch_station_charge(station,Vector2(812.37,655.81))
+	check(sim.battle.repairs.back().endpoint==Vector2(812,656),"a charge flies to a whole pixel")
 
 func test_carrier_flight():
 	for kind in [7,18,29,40,56]:
@@ -721,7 +781,7 @@ func test_projectile_loss():
 				battle.launch_station_charge(gun,aim)
 				s=battle.repairs[0]
 			elif r[2] and r[3]:
-				if kind in [9,20,31,42]: gun.pos=Vector2(100,200)
+				if kind in [9,20,31,42]: gun.pos=Vector2(100.5,199.5) # CD corner (100, 200)
 				battle.launch(gun,victim)
 				s=battle.shots[0]
 				battle.shots.resize(1)
@@ -783,7 +843,7 @@ func test_long_flight():
 	sim.units.clear()
 	var battle:=FlightProbe.new(sim)
 	sim.battle=battle
-	var gun:=sim.spawn(9,0,Vector2(700,200),"")
+	var gun:=sim.spawn(9,0,Vector2(700.5,199.5),"")
 	var victim:=sim.spawn(33,2,Vector2(772,188),"")
 	gun.facing=battle.sector(victim.pos-gun.pos) # type 9 fires along its hull
 	battle.guided_volley(gun,victim)
@@ -813,6 +873,7 @@ func _initialize():
 	test_repairer_holds()
 	test_laser_wastes_charge()
 	test_after_death()
+	test_no_endless_rounds()
 	test_carrier_flight()
 	test_targets()
 	test_retarget_after_hit()

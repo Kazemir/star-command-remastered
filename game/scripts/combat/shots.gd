@@ -47,6 +47,10 @@ class Shot extends Sim.Guided:
 	func mirrored() -> bool:
 		return primary>8 and model not in [1,4,7,11,12,15,17,22,28,29,31,34]
 
+# A craft keeps the centre of its 23 pixel sprite. Rounds use whole pixels.
+static func on_grid(f:Fighter) -> Vector2:
+	return f.pos if f.source.kind==Sim.OMNI else f.pos+Vector2(-.5,.5)
+
 class Fighter extends Shot:
 	var row:=0
 	var pad:Sim.Pad

@@ -351,6 +351,10 @@ func swept(u:Sim.Unit,v:Sim.Unit) -> bool:
 	if not sim.sector_id and v.kind==54 and v.owner!=0: return false # exit portal of BASIC
 	return scan_distance(u,v)<u.stats[10]+radius(v)
 
+# Droids fire from their corner, larger hulls from the centre.
+func muzzle(u:Sim.Unit) -> Vector2:
+	return u.aim if u.frame.size.x==23 else u.pos
+
 func fixed_count(u:Sim.Unit) -> int:
 	# CD 0x10A81 adds one Mass Driver round. The Obliteroid always
 	# fires the last round, skipping the first pair or adding a fourth.
@@ -363,7 +367,7 @@ func fixed_count(u:Sim.Unit) -> int:
 # CD 0x108FD: mode 0, fixed destination and burst pauses.
 func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if u.cooling or not u.spend_charge(): return
-	var origin:=u.pos
+	var origin:=muzzle(u)
 	if u.kind==66: origin+=Vector2(-12,-24)
 	elif u.frame.size.x!=23: origin.y-=8
 	# 0xD165 singles out Target before the hostile sweep.
@@ -381,12 +385,12 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind],u.pos)
 
 func aim_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
-	if u.kind==66: return v.pos
+	if u.kind==66: return v.aim
 	# Fighter dispatch uses +0x184 for both axes, including curved shots.
 	var width:=u.stats[5] if u.kind in Sim.PADS else u.stats[4]
 	var dy:=int(sim.rng.randi()%u.stats[5])-(u.stats[5]>>1)
 	var dx:=int(sim.rng.randi()%width)-(width>>1)
-	return v.pos+Vector2(dx,dy)
+	return v.aim+Vector2(dx,dy)
 
 func fixed_shot(u:Sim.Unit,v:Sim.Unit,origin:Vector2,speed:int,index:=0):
 	var s:=Shot.new()
@@ -481,7 +485,7 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 		s.source=u
 		s.target=v
 		# Only these models get a destination before the first tracking pass.
-		if u.stats[11] in [24,27,30,34,37]: s.endpoint=v.pos
+		if u.stats[11] in [24,27,30,34,37]: s.endpoint=v.aim
 		s.speed=3 if u.kind==0 else u.stats[6]
 		s.model=u.stats[11]
 		s.primary=u.facing if u.kind in UNALIGNED else sector(v.pos-u.pos)
@@ -496,7 +500,7 @@ func guided_volley(u:Sim.Unit,v:Sim.Unit):
 			offset=-4 if i==0 else 4
 		s.secondary=posmod(s.primary+offset,16)
 		s.direction=step_vector(s.primary)
-		s.pos=u.pos
+		s.pos=muzzle(u)
 		if u.kind in [6,37,50,BASE]: s.pos.y-=8
 		if u.kind!=EXPLORER or i==count-1: s.pos+=s.direction*s.speed
 		shots.append(s)
@@ -515,8 +519,8 @@ func resolve_area(origin:Vector2,extra:int,source:Sim.Unit,model:=-1):
 	elif model==114: center+=Vector2(23,-23)
 	for v:Sim.Unit in victims:
 		if not v.alive or (not sim.sector_id and v.kind==54 and v.owner!=0): continue
-		var distance:=(center-v.pos).abs()
-		if origin!=v.pos and maxf(distance.x,distance.y)>=extra+radius(v): continue
+		var distance:=(center-v.aim).abs()
+		if origin!=v.aim and maxf(distance.x,distance.y)>=extra+radius(v): continue
 		# 0x15CC5 credits the shooter for any hull in reach, its own included.
 		# Only then does the model decide whether the impact does anything.
 		if model==DOCKING or (v==source and v.kind!=55): sim.credit(source)
@@ -638,7 +642,7 @@ func launch_station_charge(station:Sim.Unit,point:Vector2):
 	s.extra_radius=50
 	s.model=station.stats[11]
 	s.pos=station.pos+Vector2(23,-47)
-	s.endpoint=point
+	s.endpoint=point.round()
 	s.speed=3
 	s.turn_period=3
 	repairs.append(s)
@@ -808,7 +812,7 @@ func steer(n:int,goal:int,period:int,source:RandomNumberGenerator=null) -> int:
 # Guided mode 1, 0x1E8BD. Both headings contribute to the displacement.
 func guide(s:Shot) -> bool:
 	# 0x1E8C6 keeps the last sampled point when tracking is lost.
-	if s.target: s.endpoint=s.target.pos
+	if s.target: s.endpoint=s.target.aim
 	return guide_to(s,s.endpoint,null,s.turn_period)
 
 func guide_to(s:Sim.Guided,destination:Vector2,source:RandomNumberGenerator=null,secondary_period:=4) -> bool:
@@ -854,7 +858,7 @@ func land():
 	var landing:=(shots+repairs).filter(func(s): return s.arrived)
 	for f in hangar.landed:
 		f.model=DOCKING
-		f.pos+=Vector2(-11.5,11.5) # The pass measures from the sprite corner.
+		f.pos=Shots.on_grid(f)
 		landing.append(f)
 	hangar.landed.clear()
 	landing.sort_custom(Shot.earlier)

@@ -67,7 +67,7 @@ func fighter_volley(f:Shots.Fighter):
 			s.source=f.source
 			# The CD supplies a point and a null tracking target.
 			s.endpoint=battle.aim_point(f.source,f.target)
-			s.pos=f.pos
+			s.pos=Shots.on_grid(f)
 			s.speed=3
 			s.primary=f.primary
 			s.secondary=posmod(f.primary+offset,16)
@@ -75,7 +75,7 @@ func fighter_volley(f:Shots.Fighter):
 			s.model=f.source.stats[11]
 			battle.shots.append(s)
 	else:
-		battle.fixed_shot(f.source,f.target,f.pos,12)
+		battle.fixed_shot(f.source,f.target,Shots.on_grid(f),12)
 	f.ammo-=1
 	f.cooldown=FIGHTER_INTERVAL[kind]
 	sim.sound.emit(FIGHTER_SOUND[kind],f.pos)
@@ -92,7 +92,7 @@ func fly():
 		if not battle.hostile(f.source,f.target): f.ammo=0
 		var omni:=f.source.kind==Sim.OMNI
 		var returning:=f.ammo==0
-		var destination:=f.source.pos+f.pad.offset if returning else f.target.pos
+		var destination:=f.source.pos+f.pad.offset if returning else f.target.aim+f.pos-Shots.on_grid(f)
 		var delta:Vector2=(destination-f.pos).abs()
 		var distance:=maxf(delta.x,delta.y)
 		# 0x1E199: track the moving pad and brake inside 30 pixels.

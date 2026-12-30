@@ -190,6 +190,11 @@ class Unit extends "res://scripts/ship_state.gd":
 	var frame: Rect2
 	var bounds: Rect2:
 		get: return Rect2(pos-frame.size*0.5,frame.size)
+	# Where rounds are sent, on the whole pixel grid of the CD. The centre of
+	# a 23 pixel hull lies between pixels, and a round half a pixel off can
+	# circle its point for ever. Rounds are drawn 11 pixels off their corner.
+	var aim: Vector2:
+		get: return aim_anchor()+Vector2(11,-11)
 
 signal pulse(pos:Vector2, color:Color)
 signal notice(msg:String)
