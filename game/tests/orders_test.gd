@@ -18,7 +18,7 @@ func field() -> Sim:
 	sim.units.clear()
 	sim.selected.clear()
 	sim.terrain_solid.clear()
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	sim.rng.seed=31
 	sim.battle.order_rng.seed=31
 	return sim
@@ -65,7 +65,7 @@ func test_group_orders():
 		for r in spec.rocks:
 			for x in range(r[0],r[2]+1):
 				for y in range(r[1],r[3]+1): sim.terrain_solid[Vector2i(x,y)]=true
-		sim.movement.rebuild_paths()
+		sim.paths.rebuild()
 		var fleet:Array[Sim.Unit]=[]
 		for at in spec.ships+spec.idle:
 			fleet.append(sim.spawn(33,0,Vector2(at[0]*24+23,at[1]*24),"Explorer"))
@@ -73,7 +73,7 @@ func test_group_orders():
 		var tile:=Vector2(spec.goal[0],spec.goal[1])
 		if close:
 			sim.spawn(53,2,tile*24+Vector2(23,0),"Missile Base")
-			sim.movement.rebuild_paths()
+			sim.paths.rebuild()
 		sim.commands.order(tile*24+Vector2(12,12),close)
 		for k in spec.ships.size(): fleet[k].attack_delay=2+k%15 if close else 1+k%4
 		var steps:=[]
@@ -152,7 +152,7 @@ func test_turn_back():
 				for y in ([48,51] if x<53 else [48,49,50,51]): sim.terrain_solid[Vector2i(x,y)]=true
 			var ship:=sim.spawn(33,0,Vector2(45*24+23,50*24),"Explorer")
 			var base:=sim.spawn(70,2,Vector2(20*24+72,50*24-49),"Base")
-			sim.movement.rebuild_paths()
+			sim.paths.rebuild()
 			sim.selected.assign([ship])
 			sim.commands.order(Vector2(51*24+12,50*24+12))
 			for i in 200: sim.tick(Sim.STEP_DT)
@@ -267,16 +267,16 @@ func test_route_cache():
 	var sim:=field()
 	var ship:=sim.spawn(14,2,ORIGIN,"Spreadfire")
 	var tower:=sim.spawn(53,2,ORIGIN+Vector2(480,0),"Tower")
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	var cell:=sim.cell_at(tower.pos)
-	sim.movement.region_for(sim.cell_at(ship.pos))
+	sim.paths.region_for(sim.cell_at(ship.pos))
 	sim.resolve_effect(ship,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
-	check(not ship.alive and not sim.movement.regions.is_empty(),"ship loss keeps cached regions")
+	check(not ship.alive and not sim.paths.regions.is_empty(),"ship loss keeps cached regions")
 	check(sim.nav.is_point_solid(cell),"tower blocks its cell")
 	sim.resolve_effect(tower,PackedInt32Array([0,0,0,0,0,0,200,0]),0); sim.settle_units()
-	check(tower.owner==0 and not sim.movement.regions.is_empty(),"capture keeps cached regions")
+	check(tower.owner==0 and not sim.paths.regions.is_empty(),"capture keeps cached regions")
 	sim.resolve_effect(tower,PackedInt32Array([200,0,0,0,0,0,0,0]),0); sim.settle_units()
-	check(not tower.alive and sim.movement.regions.is_empty() and not sim.nav.is_point_solid(cell),"destroyed tower opens its cells")
+	check(not tower.alive and sim.paths.regions.is_empty() and not sim.nav.is_point_solid(cell),"destroyed tower opens its cells")
 
 # The shared map of parked ships must equal one marked from scratch, whatever
 # moves, stops, dies, changes sides or gets built in between.
@@ -300,7 +300,7 @@ func test_crowd():
 			sim.movement.head_for(u,sim.movement.on_tile(u,Vector2i(dice.randi_range(10,60),dice.randi_range(10,60))))
 		if tick%40==20: sim.resolve_effect(u,PackedInt32Array([200,0,0,0,0,0,0,0]),0)
 		if tick%40==30: u.owner=2-u.owner
-		if tick==100: sim.spawn(53,2,Vector2(80*24+23,80*24),"Tower"); sim.movement.rebuild_paths()
+		if tick==100: sim.spawn(53,2,Vector2(80*24+23,80*24),"Tower"); sim.paths.rebuild()
 		sim.settle_units()
 		# Stop halfway through a step, while the map relies on move_ship alone.
 		sim.movement.begin_step()
@@ -311,10 +311,10 @@ func test_crowd():
 		var planner:=fleet[dice.randi()%fleet.size()]
 		var raid:=tick%2==0
 		var size:Vector2=[planner.frame.size,Vector2(23,23)][tick%4/2]
-		var shared:=sim.movement.crowded_grid(planner,size,raid)
-		var fresh:=sim.movement.hull_grid(size,raid)
+		var shared:=sim.paths.crowded_grid(planner,size,raid)
+		var fresh:=sim.paths.hull_grid(size,raid)
 		for v in sim.units:
-			if v!=planner and v.kind<44 and not v.moving and not (raid and v.owner==0): sim.movement.mask_hull(fresh,size,v.bounds)
+			if v!=planner and v.kind<44 and not v.moving and not (raid and v.owner==0): sim.paths.mask_hull(fresh,size,v.bounds)
 		var equal:=true
 		for x in range(5,90):
 			for y in range(5,90):
@@ -333,7 +333,7 @@ func test_visible_bend():
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=5
 	for i in 1500: sim.terrain_solid[Vector2i(rng.randi_range(0,159),rng.randi_range(0,119))]=true
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	var agree:=true
 	var bends:=0
 	for attempt in 40:
@@ -342,8 +342,8 @@ func test_visible_bend():
 		var cells:=sim.nav.get_id_path(start,goal)
 		for i in cells.size()-1:
 			var expected:=cells.size()-1
-			while expected>i+1 and not sim.movement.line_clear(sim.nav,cells[i],cells[expected]): expected-=1
-			agree=agree and sim.movement.farthest_visible(sim.nav,cells,i)==expected
+			while expected>i+1 and not sim.paths.line_clear(sim.nav,cells[i],cells[expected]): expected-=1
+			agree=agree and sim.paths.farthest_visible(sim.nav,cells,i)==expected
 			bends+=int(expected<cells.size()-1)
 	check(agree and bends>100,"ray cache matches a full walk")
 
@@ -354,7 +354,7 @@ func test_swap_waits(mover:int):
 	var other:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
 	actor.readiness=Sim.State.READY
 	var ship:Sim.Unit=[actor,other][mover]
-	sim.movement.move_order([ship],ship.pos+Vector2(0,240),false,{})
+	sim.formation.move_order([ship],ship.pos+Vector2(0,240),false,{})
 	ship.attack_delay=1
 	sim.step_units()
 	var cell:=ship.committed_pos
@@ -375,7 +375,7 @@ func test_swap_cancel():
 	var actor:=sim.spawn(35,0,ORIGIN,"Switcher")
 	var other:=sim.spawn(33,0,ORIGIN+Vector2(96,0),"Explorer")
 	actor.readiness=Sim.State.READY
-	sim.movement.move_order([other],other.pos+Vector2(0,240),false,{})
+	sim.formation.move_order([other],other.pos+Vector2(0,240),false,{})
 	other.attack_delay=1
 	sim.step_units()
 	sim.commands.switch_places(actor,other)
@@ -451,7 +451,7 @@ func covers(cell:Vector2i,goal:Vector2i) -> bool:
 func click_route(sim:Sim,start:Vector2i,goal:Vector2i) -> Array[Vector2i]:
 	sim.units.assign(sim.units.filter(func(u): return u.kind>=44))
 	var ship:=sim.spawn(14,0,sim.nav.get_point_position(start),"Spreadfire")
-	sim.movement.route([ship],sim.nav.get_point_position(goal),{},Sim.Movement.Route.CLICK)
+	sim.formation.route([ship],sim.nav.get_point_position(goal),{},Sim.Formation.Route.CLICK)
 	var cells:Array[Vector2i]=[start]
 	for point in ship.course: cells.append(sim.cell_at(point))
 	return cells

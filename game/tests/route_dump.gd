@@ -11,7 +11,7 @@ func _initialize():
 	for key in galaxy:
 		var id:=int(key)
 		var sim:=Sim.new(id)
-		var nav=sim.movement.nav
+		var nav=sim.paths.nav
 		var solid:=[]
 		for y in Sim.GRID.y:
 			for x in Sim.GRID.x:
@@ -37,7 +37,7 @@ func _initialize():
 			var ok:=true
 			for bends in [false,true]:
 				var cells:=[]
-				for p in sim.movement.grid_route(nav,s,g,false,bends):
+				for p in sim.paths.grid_route(nav,s,g,false,bends):
 					var c:=Vector2i(((p-nav.offset)/Sim.CELL).round())
 					cells.append([c.x,c.y])
 				if cells.is_empty(): ok=false

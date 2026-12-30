@@ -204,7 +204,7 @@ func restore() -> Sim:
 		sim.discoveries=field.fog.duplicate()
 		sim.explored.fill(0)
 		for index in sim.discoveries: sim.explored[index]=1
-		sim.movement.rebuild_paths()
+		sim.paths.rebuild()
 	# A station or a parked ship can occupy the normal entry on a return trip.
 	var start:=sim.cell_at(sim.mother.pos)
 	var blocked:Array[Rect2]=[]

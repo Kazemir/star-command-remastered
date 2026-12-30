@@ -78,7 +78,7 @@ func measure_reorder():
 	var m:=sector(31)
 	m.production=Sim.CAPACITY
 	m.stock[103]+=2
-	if not deploy(m) or m.movement.regions.is_empty() or not build_tower(m) or not m.movement.regions.is_empty():
+	if not deploy(m) or m.paths.regions.is_empty() or not build_tower(m) or not m.paths.regions.is_empty():
 		push_error("Expected tower to invalidate cached regions")
 		failed=true
 		return
@@ -89,7 +89,7 @@ func measure_reorder():
 		var accepted:=m.commands.order(target,true)
 		var elapsed:=Time.get_ticks_usec()-before
 		var paths:=m.selected.map(func(u): return u.course.duplicate())
-		if not accepted or paths.size()!=48 or m.movement.regions.is_empty() or (i==1 and paths!=routes):
+		if not accepted or paths.size()!=48 or m.paths.regions.is_empty() or (i==1 and paths!=routes):
 			push_error("Different routes after rebuilding regions")
 			failed=true
 		routes=paths

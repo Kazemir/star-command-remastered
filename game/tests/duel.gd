@@ -38,7 +38,7 @@ func _init(size:=1, mobile_enemy:=false, stations:=false):
 		sim.spawn(55,0,Vector2(423,192),"Bomb")
 		sim.spawn(68,0,Vector2(71,312),"Repair Matrix").readiness=Sim.State.READY
 	sim.selected.assign(sim.explorers)
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 
 func start():
 	if ended: return

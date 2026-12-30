@@ -32,7 +32,7 @@ func droid_exit(factory:Sim.Unit) -> Vector2:
 	return factory_exit(factory,Vector2(23,23))
 
 func factory_exit(factory:Sim.Unit,size:Vector2) -> Vector2:
-	var grid:=sim.movement.pursuit_grid(size)
+	var grid:=sim.paths.pursuit_grid(size)
 	var doors:=DOORS if size.x==23 else (carrier_doors if size.x==92 else ship_doors)
 	# CD offsets use the lower left cell. A 144 px base starts one
 	# pixel above the first occupied row. The path grid uses top left.
@@ -152,7 +152,7 @@ func site_issue(area:Rect2) -> String:
 
 func berth(station:Sim.Unit,size:=Sim.SHIP) -> Vector2:
 	if size!=Sim.SHIP:
-		var grid:=sim.movement.pursuit_grid(size)
+		var grid:=sim.paths.pursuit_grid(size)
 		var center:=Vector2i(((station.pos-grid.offset)/Sim.CELL).round())
 		var reach:=Vector2i(((station.frame.size+size)/(2*Sim.CELL)).ceil())
 		for y in range(-reach.y,reach.y+1):

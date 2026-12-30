@@ -59,7 +59,7 @@ func fight(sc:Dictionary,n:int,marks:Array) -> Array:
 		u.pos+=Vector2(u.frame.size.x*0.5,23-u.frame.size.y*0.5)
 		u.home=u.pos
 		us.append(u)
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	var got:=[]
 	for t in range(1,int(marks[-1])+1):
 		sim.step_mission()

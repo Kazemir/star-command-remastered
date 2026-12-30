@@ -38,7 +38,7 @@ python3 tools/prepare_basic.py
 ## Тесты
 
 ```sh
-for t in orders mission duel campaign; do
+for t in orders mission movement combat fleet economy duel campaign; do
   "$GODOT" --headless --audio-driver Dummy --path game --script res://tests/${t}_test.gd
 done
 "$GODOT" --headless --audio-driver Dummy --path game --script res://tests/campaign_route_test.gd
@@ -47,7 +47,7 @@ done
 
 | Проверка | Что делает |
 |---|---|
-| `orders_test`, `mission_test`, `duel_test`, `campaign_test` | Правила модели без окна |
+| `orders_test`, `mission_test`, `movement_test`, `combat_test`, `fleet_test`, `economy_test`, `duel_test`, `campaign_test` | Правила модели без окна |
 | `campaign_route_test` | Проходит маршруты кампании через оба гиперзамка |
 | `--smoke-test` | Управляет игрой в окне событиями мыши и клавиатуры, сохраняет снимки во временную папку. Сохранения игрока не трогает |
 | `--smoke-test --test-audio-toggle` | То же с проверкой звука |

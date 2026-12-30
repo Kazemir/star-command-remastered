@@ -132,7 +132,7 @@ func launcher_order(launcher:Sim.Unit,point:Vector2,droid:Sim.Unit) -> bool:
 		launcher.payload=droid
 	else:
 		var cargo:=launcher.payload
-		var grid:=sim.movement.pursuit_grid(cargo.frame.size)
+		var grid:=sim.paths.pursuit_grid(cargo.frame.size)
 		var dest:=grid.get_point_position(Vector2i(((point-grid.offset)/Sim.CELL).round()).clamp(Vector2i.ZERO,Sim.GRID-Vector2i.ONE))
 		var area:=Rect2(dest-cargo.frame.size/2,cargo.frame.size)
 		if sim.occupied(area):
@@ -194,7 +194,7 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 			attack=false
 			group_units=sim.selected
 	if not attack:
-		return sim.movement.move_order(group_units,point,shift,destinations)
+		return sim.formation.move_order(group_units,point,shift,destinations)
 	# Keep ships already in range on their current cell. Otherwise the first
 	# movement tick reserves a new cell before combat can stop them.
 	var approach:Array[Sim.Unit]=[]
@@ -216,7 +216,7 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 	# Preserve the target even when the closest reachable point is the
 	# current cell. A shot may cross the wall or the target may move.
 	if not approach.is_empty():
-		sim.movement.route(approach,enemy.pos,destinations,Sim.Movement.Route.ATTACK)
+		sim.formation.route(approach,enemy.pos,destinations,Sim.Formation.Route.ATTACK)
 	sim.pulse.emit(enemy.pos,Color("65ffe1"))
 	return true
 

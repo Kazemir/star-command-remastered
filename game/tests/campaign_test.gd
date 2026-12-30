@@ -169,7 +169,7 @@ func test_campaign_specialists():
 	var field:=Sim.new(32)
 	field.units.clear()
 	field.terrain_solid.clear()
-	field.movement.rebuild_paths()
+	field.paths.rebuild()
 	var scout:=field.spawn(33,0,Vector2(983,480),"Scout")
 	var actor:=field.spawn(35,3,Vector2(503,480),"Alien")
 	actor.readiness=10
@@ -491,7 +491,7 @@ func test_raid_battle(turn_first:bool):
 		u.readiness=Sim.State.READY
 		u.heading=0.0 if turn_first else PI/2
 	var fleet:=sim.units.duplicate()
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	var trace:={}
 	for line in FileAccess.get_file_as_string("res://tests/nomad_raid.txt").split("\n",false):
 		var row:=line.split_floats(" ")
@@ -556,7 +556,7 @@ func test_crossing_fire():
 		var tower:=sim.spawn(53,0,start-Vector2(96,0),"Missile Base")
 		var lead:=sim.spawn(33,0,start,"Explorer")
 		var trail:=sim.spawn(33,row[3],start-Vector2(0,48),"Explorer") if row[3]>=0 else null
-		sim.movement.rebuild_paths()
+		sim.paths.rebuild()
 		for u:Sim.Unit in [lead,trail]:
 			if not u: continue
 			u.computer_pilot=u.owner!=0
@@ -582,7 +582,7 @@ func test_campaign_orders():
 	var sim:=Sim.new(31)
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	var ai=sim.enemy_ai
 	var raider:=sim.spawn(14,2,Vector2(503,480),"Spreadfire")
 	var flagship:=sim.spawn(6,0,Vector2(1463,480),"Flagship")
@@ -691,7 +691,7 @@ func spreadfire_steps() -> Dictionary[int,Vector2i]:
 func test_isolated_spreadfire():
 	var sim:=Sim.new(31,Vector2i(155,37),31)
 	var steps:=spreadfire_steps()
-	var tiles:=sim.movement.pursuit_grid(Vector2(23,23))
+	var tiles:=sim.paths.pursuit_grid(Vector2(23,23))
 	var mask:=PackedByteArray()
 	for x in Sim.GRID.x:
 		for y in Sim.GRID.y: mask.append(int(tiles.is_point_solid(Vector2i(x,y))))
@@ -973,7 +973,7 @@ func test_defence():
 	var sim:=Sim.new(37)
 	sim.units.clear()
 	sim.terrain_solid.clear()
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	sim.rng.seed=1234
 	var flagship:=sim.spawn(6,2,Vector2(503,480),"")
 	var scout:=sim.spawn(33,0,Vector2(803,480),"")
@@ -993,7 +993,7 @@ func test_defence():
 		var tower:=sim.units.back() as Sim.Unit
 		check(tower.kind in [50,51,52,53] and tower.owner==2 and flagship.readiness==-250 and flagship.towers_built==i+1,"defensive tower %d"%(i+1))
 		sim.units.erase(tower)
-		sim.movement.rebuild_paths()
+		sim.paths.rebuild()
 		for tick in 259: sim.settle_units()
 		defend(sim)
 		check(sim.units.size()==2 and flagship.readiness==9,"defence waits 260 ticks")
@@ -1094,7 +1094,7 @@ func test_enemy_harvest():
 	sim.units.assign([sim.mother,flagship])
 	sim.resources.clear()
 	sim.terrain_solid.clear()
-	sim.movement.rebuild_paths()
+	sim.paths.rebuild()
 	flagship.home=Vector2(263,240)
 	flagship.pos=Vector2(383,264)
 	sim.time=5001.0/Sim.STEP_HZ

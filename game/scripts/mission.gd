@@ -202,7 +202,7 @@ signal sound(fx:int,at:Vector2)
 signal voice(fx:int)
 
 var nav:AStarGrid2D:
-	get: return movement.nav
+	get: return paths.nav
 var terrain_solid := {}
 var explored:=PackedByteArray()
 # Append only, at most GRID.x * GRID.y entries. Lets each view catch up
@@ -211,13 +211,17 @@ var discoveries:=PackedInt32Array()
 var fog_enabled:=true
 const FOG_EDGES:=[0,4,5,6,2,4,7,6,3,9,3,9,8,9,8,9]
 
+const Paths=preload("simulation/paths.gd")
 const Movement=preload("simulation/movement.gd")
+const Formation=preload("simulation/formation.gd")
 const Construction=preload("simulation/construction.gd")
 const Commands=preload("simulation/commands.gd")
 const Training=preload("simulation/training.gd")
 const Mining=preload("simulation/mining.gd")
 
-var movement:=Movement.new(self)
+var paths:=Paths.new(self)
+var movement:=Movement.new(self,paths)
+var formation:=Formation.new(self,paths)
 var construction:=Construction.new(self)
 var commands:=Commands.new(self)
 var training:=Training.new(self)
@@ -368,7 +372,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 	for i in MATERIALS.size(): stock[MATERIALS[i]]=int(data.initial[i])
 	production=int(data.initial[5])
 	explored.resize(GRID.x*GRID.y)
-	movement.setup_grid()
+	paths.setup_grid()
 	mining.seed_deposits()
 	for o in data.objects:
 		var kind:=int(o.type)
@@ -383,7 +387,7 @@ func _init(number:=0,entry:=Vector2i(-1,-1),seed_value:=0):
 			if entry.x>=0: mother.pos=Vector2(entry)*CELL+nav.offset
 		if u.kind == Kind.ACADEMY: academy = u
 		if u.kind in Kind.SCOUTS and u.owner==0: explorers.append(u)
-	movement.rebuild_paths()
+	paths.rebuild()
 	update_exploration()
 	selected.assign([mother])
 	battle=Combat.new(self)
@@ -657,7 +661,7 @@ func remove_unit(victim:Unit):
 		selected.clear()
 		sound.emit(Fx.FLAGSHIP_LOST,victim.pos)
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
-	if not victim.is_ship: movement.rebuild_paths()
+	if not victim.is_ship: paths.rebuild()
 	if victim.kind==Kind.BOMB_DROID and victim.hp[State.System.TECH]>0: battle.droid_blast(victim)
 
 func step_units():
