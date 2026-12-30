@@ -1002,8 +1002,21 @@ func test_defence():
 	flagship.pos.x+=120
 	sim.battle.respond(flagship)
 	check(flagship.nav_goal==home,"hit flagship returns home")
-	flagship.full_shield=97
-	check(Campaign.hull(flagship).get("full_shield")==97,"sector record keeps the undamaged shield")
+	flagship.full=PackedInt32Array([97,98,99,100])
+	flagship.maximum=PackedInt32Array([90,80,70,60])
+	var record:=Campaign.hull(flagship)
+	var copy:=sim.spawn(6,2,Vector2(300,300),"")
+	Campaign.apply_hull(sim,copy,record)
+	check(copy.full==flagship.full and copy.lost(3)==40,"sector record keeps the undamaged systems")
+	record.erase("full")
+	record.full_shield=95
+	Campaign.apply_hull(sim,copy,record)
+	check(copy.full==PackedInt32Array([95,80,70,60]),"record of the first shield bar version")
+	record.erase("full_shield")
+	Campaign.apply_hull(sim,copy,record)
+	check(copy.full==copy.maximum,"old record starts from the current maximum")
+	sim.units.erase(copy)
+	flagship.maximum=flagship.full.duplicate()
 	var state:=Campaign.hull(flagship)
 	sim.units.erase(flagship)
 	flagship=Campaign.restore_unit(sim,state)

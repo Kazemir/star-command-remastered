@@ -1131,6 +1131,12 @@ func run(scene):
 	await step(2)
 	await snap("shuttle")
 	var selection=app.hud.selection_card
+	# The longest row: name, damaged value and loss side by side.
+	var row:=0.0
+	for title in selection.SYSTEMS: row=maxf(row,ThemeDB.fallback_font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,selection.NAME_SIZE).x)
+	for part in selection.values_for(88,88,100): row+=selection.bold.get_string_size(part,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+	check(selection.values_for(25,50,100)==["25/50"," −50"] and selection.values_for(0,0,50)==["0/0"," −50"] and selection.values_for(30,50,50)==["30/50",""],"gauge shows the lost maximum")
+	check(row+6<selection.gauges[2].size.x,"loss fits beside the system name")
 	var bounds:Rect2=selection.get_global_rect()
 	check(bounds.position.x>app.hud.minimap.radar.get_global_rect().end.x and bounds.end.x<app.hud.production.position.x and bounds.end.y==get_viewport().get_visible_rect().end.y,"selection card fits between radar and orders")
 	var previous_pointer:Vector2=app.controls.pointer

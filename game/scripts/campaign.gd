@@ -63,7 +63,7 @@ static func hull(u:Sim.Unit) -> Dictionary:
 	return {"objective":u.objective,"campaign_tag":u.campaign_tag,"rally":u.rally,"kind":u.kind,"owner":u.owner,"pos":u.committed_pos,"title":u.title,"hp":u.hp.duplicate(),
 		"home":u.home,"towers_built":u.towers_built,"retreat_issued":u.retreat_issued,
 		"home_pending":u.home_pending or (u.owner>1 and u.destination==u.home and u.pos!=u.home),
-		"maximum":u.maximum.duplicate(),"full_shield":u.full_shield,"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
+		"maximum":u.maximum.duplicate(),"full":u.full.duplicate(),"stats":u.stats.duplicate(),"level":u.level,"xp":u.xp,
 		"heading":u.heading,"payload":hull(u.payload) if u.payload else {}}
 
 static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
@@ -84,7 +84,10 @@ static func apply_hull(sim:Sim,u:Sim.Unit,state:Dictionary):
 				break
 	u.hp=state.hp.duplicate()
 	u.maximum=state.maximum.duplicate()
-	u.full_shield=state.get("full_shield",clampi(u.maximum[0],1,100))
+	u.remember_limits()
+	# Older records keep the shield alone, or nothing.
+	u.full[0]=state.get("full_shield",u.full[0])
+	if state.has("full"): u.full=state.full.duplicate()
 	u.stats=state.stats.duplicate()
 	u.level=state.level
 	u.xp=state.xp

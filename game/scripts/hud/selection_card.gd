@@ -2,6 +2,8 @@
 extends "card_canvas.gd"
 
 const SYSTEMS:=["Щит","Двигатель","Технологии","Управление"]
+# The longest name leaves room for a value and its loss, like 88/88 −12.
+const NAME_SIZE:=11
 @onready var gauges:=[$Shield,$Engine,$Technology,$Control]
 var sim:Sim
 var sector:Hud.Units
@@ -46,17 +48,28 @@ func draw_portrait(unit, box:Rect2):
 	sector.draw_head(self,sheet,unit.kind,unit.head_dir,src,dest)
 	sector.draw_deck(self,unit,dest)
 
-func meter(p:Vector2,w:float,k:float,col:Color):
-	draw_rect(Rect2(p,Vector2(w,5)),Color("243849"))
+# The dark red end beyond the limit is the part that ordinary repairs miss.
+func meter(p:Vector2,w:float,k:float,col:Color,limit:=1.0):
+	draw_rect(Rect2(p,Vector2(w,5)),Hud.Units.LOST)
+	draw_rect(Rect2(p,Vector2(w*clampf(limit,0,1),5)),Color("243849"))
 	draw_rect(Rect2(p,Vector2(w*clampf(k,0,1),5)),col)
 
-func draw_gauges(hp,maximum):
+func values_for(now:int,limit:int,whole:int) -> Array:
+	return ["%d/%d"%[now,limit]," −%d"%(whole-limit) if whole>limit else ""]
+
+func draw_gauges(hp,maximum,full):
 	for i in gauges.size():
 		var box:Rect2=gauges[i].get_rect()
 		var p:=box.position+Vector2(0,15)
-		text(SYSTEMS[i],p,12,Hud.DIM)
-		text("%d/%d"%[hp[i],maximum[i]],p+Vector2(79,0),12,Hud.WHITE,true,box.size.x-79,HORIZONTAL_ALIGNMENT_RIGHT)
-		meter(p+Vector2(0,6),box.size.x,float(hp[i])/maxi(1,maximum[i]),Hud.TINTS[i])
+		text(SYSTEMS[i],p,NAME_SIZE,Hud.DIM)
+		var parts:=values_for(hp[i],maximum[i],full[i])
+		var right:=box.size.x
+		for part in [1,0]:
+			var width:=bold.get_string_size(parts[part],HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+			right-=width
+			text(parts[part],p+Vector2(right,0),12,Color("ff6865") if part else Hud.WHITE,true)
+		var whole:=float(maxi(1,full[i]))
+		meter(p+Vector2(0,6),box.size.x,hp[i]/whole,Hud.TINTS[i],maximum[i]/whole if full[i] else 1.0)
 
 func tooltip(u:Sim.Unit,i:int) -> String:
 	var tips:=["При нуле корабль погибает.",
@@ -141,7 +154,7 @@ func _draw():
 		if preview_stats.is_empty(): return
 		draw_texture_rect_region(preload("res://assets/textures/basic-units.png"),pic.grow(-11),preview_frame)
 		draw_single(Sim.NAMES[6],"На позиции","",unit_traits(6,1))
-		draw_gauges(preview_stats,preview_stats)
+		draw_gauges(preview_stats,preview_stats,preview_stats)
 		return
 	if sim.selected.is_empty():
 		var p:=pic.get_center()
@@ -165,7 +178,7 @@ func _draw():
 		var lines:=unit_traits(u.kind,u.level)
 		if u.armed_flagship: lines=lines+["Две самонаводящиеся ракеты"]
 		draw_single(display_title(u),status_for(u),rank_for(u),lines)
-		draw_gauges(u.hp,u.maximum)
+		draw_gauges(u.hp,u.maximum,u.full)
 		if hovered_system>=0:
 			var area:Rect2=$Tooltip.get_rect()
 			draw_rect(area,Hud.BG)

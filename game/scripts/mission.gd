@@ -350,6 +350,7 @@ func regenerate():
 		if id not in completed: continue
 		var system:int=REGEN_SECTORS[id]
 		mother.maximum[system]=mini(100,mother.maximum[system]+1)
+		mother.full[system]=maxi(mother.full[system],mother.maximum[system])
 		mother.hp[system]=mini(mother.maximum[system],mother.hp[system]+1)
 	if 10 in completed: mother.readiness=mini(State.READY,mother.readiness+1)
 

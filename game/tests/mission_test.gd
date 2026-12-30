@@ -1836,12 +1836,12 @@ func test_shield_bar():
 	var foe:=sim.spawn(33,1,Vector2(560,500),"")
 	var top:int=ship.maximum[0]
 	sim.battle.targets[ship]=foe
-	check(ship.shield_bar()==Vector2.ONE and not ship.shows_bar(),"a whole ship that aims has no bar")
+	check(ship.share(0)==Vector2.ONE and not ship.shows_bar(),"a whole ship that aims has no bar")
 	sim.resolve_effect(ship,PackedInt32Array([5,0,0,0,0,0,0,0]),1)
-	check(ship.shows_bar() and is_equal_approx(ship.shield_bar().x,(top-5.0)/top) and ship.shield_bar().y==1,"a hit shortens the bar")
+	check(ship.shows_bar() and is_equal_approx(ship.share(0).x,(top-5.0)/top) and ship.share(0).y==1,"a hit shortens the bar")
 	sim.resolve_effect(ship,PackedInt32Array([0,10,0,0,0,0,0,0]),1)
 	var cut:=float(top-10)/top
-	check(ship.hp[0]==ship.maximum[0] and ship.shows_bar() and ship.shield_bar().is_equal_approx(Vector2(cut,cut)),"a lost maximum stays visible at full shield")
+	check(ship.hp[0]==ship.maximum[0] and ship.shows_bar() and ship.share(0).is_equal_approx(Vector2(cut,cut)),"a lost maximum stays visible at full shield")
 	sim.resolve_effect(ship,PackedInt32Array([-100,-10,0,0,0,0,0,0]),0)
 	check(not ship.shows_bar(),"a full repair hides the bar")
 	ship.maximum[0]=110
@@ -1850,10 +1850,26 @@ func test_shield_bar():
 	ship.maximum[0]=top
 	ship.hp[0]=top
 	for i in ship.threshold: sim.credit(ship)
-	check(ship.level==2 and ship.shield_bar().y==1,"a promotion raises the whole bar")
+	check(ship.level==2 and ship.share(0).y==1,"a promotion raises the whole bar")
+	var before:=ship.full.duplicate()
+	check(before==ship.maximum and range(4).all(func(i): return ship.lost(i)==0),"a whole ship has lost nothing")
+	sim.resolve_effect(ship,PackedInt32Array([0,0,3,4,0,before[2],0,0]),1)
+	check(ship.lost(1)==4 and ship.share(1).is_equal_approx(Vector2(before[1]-4,before[1]-4)/before[1]),"lost engine maximum is remembered")
+	check(ship.lost(2)==before[2] and ship.share(2)==Vector2.ZERO and ship.lost(3)==0,"a destroyed system is fully lost")
+	sim.resolve_effect(ship,PackedInt32Array([0,0,0,-2,0,0,0,0]),0)
+	check(ship.lost(1)==2,"a repaired maximum is no longer lost")
+	sim.completed=[30]
+	sim.mother.maximum[1]=60
+	sim.mother.full[1]=60
+	sim.regenerate()
+	sim.mother.maximum[1]-=5
+	check(sim.mother.lost(1)==5,"a loss counts from the maximum raised by a reward")
+	sim.completed=[]
 	var driver:=sim.spawn(51,1,Vector2(700,500),"")
 	driver.configure(51,1,driver.rows,[1,51,29,20,50,50,100,100,100,100,100,100]+Array(driver.stats.slice(4)))
 	check(driver.maximum[0]==50 and not driver.shows_bar(),"a sector ship with its own maximum starts whole")
+	driver.configure(51,1,driver.rows,[1,51,29,20,50,50,0,0,100,100,100,100]+Array(driver.stats.slice(4)))
+	check(driver.lost(1)==0,"a hull without an engine has not lost it")
 
 # CD 0x2E906..0x2F172. Only ships need the main base.
 func test_order_rules():

@@ -133,7 +133,7 @@ func _draw():
 # A port addition, the CD shows shields in the side panel only. The dark red
 # end is the maximum lost to permanent damage.
 func draw_bar(u:Sim.Unit):
-	var share:=u.shield_bar()
+	var share:=u.share(Sim.State.System.SHIELD)
 	var bar:=Rect2(u.bounds.position+Vector2(2,-5),Vector2(u.frame.size.x-4,3))
 	draw_rect(bar,LOST)
 	draw_rect(Rect2(bar.position,Vector2(bar.size.x*share.y,3)),Color("101728"))
