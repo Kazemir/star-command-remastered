@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Sim=preload("../mission.gd")
+const Fx=preload("../fx.gd")
 
 # The mission owns its components. A strong back reference would keep
 # every visited sector and its navigation grids alive after a jump.

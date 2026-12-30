@@ -5,8 +5,8 @@ extends RefCounted
 const Sim=preload("../mission.gd")
 const Combat=preload("../combat.gd")
 const Shots=preload("shots.gd")
-const HANGAR_SOUND:=26
-const FIGHTER_SOUND:={7:39,18:20,29:40,40:35,56:25}
+const Fx=preload("../fx.gd")
+const FIGHTER_SOUND:={7:6,18:19,29:29,40:41,56:33}
 const FIGHTER_INTERVAL:={7:15,18:3,29:10,40:10,56:10}
 
 var battle_ref:WeakRef
@@ -55,7 +55,7 @@ func sortie(u:Sim.Unit,v:Sim.Unit):
 		f.row=sim.data.wings[str(u.kind)][u.owner][2]
 		fighters.append(f)
 		if not omni: u.readiness=-150
-		sim.sound.emit(HANGAR_SOUND,u.pos)
+		sim.sound.emit(Fx.LAUNCH_CRAFT,u.pos)
 
 # 0x1E10C dispatches by fighter model. The two guided variants fire
 # from the craft but credit the parent ship like the fixed shots.

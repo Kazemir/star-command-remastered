@@ -63,3 +63,5 @@ layout_mode = 1
 visible = false
 mouse_filter = 2
 expand = true
+volume_db = -6.0
+bus = &"Effects"

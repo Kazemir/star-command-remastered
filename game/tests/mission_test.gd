@@ -1,5 +1,6 @@
 extends SceneTree
 const Mission=preload("res://scripts/mission.gd")
+const Fx=preload("res://scripts/fx.gd")
 var m=Mission.new()
 var failures:=0
 var clipped:=false
@@ -826,7 +827,7 @@ func test_navigation_cd():
 func test_harvest():
 	var sim:=Mission.new()
 	var sounds:Array[int]=[]
-	var academy:=[Mission.LEARN_SOUND,Mission.LEVEL_SOUND]+Mission.TECH_SOUND.values()
+	var academy:=[Fx.LEARN,Fx.LEVEL]+Fx.TECH
 	sim.sound.connect(func(index,_at): if index not in academy: sounds.append(index))
 	sim.mineral_rng.seed=1234
 	for code in range(102,107):
@@ -931,8 +932,8 @@ func test_all_panels():
 			var before:=sim.stock.duplicate()
 			sounds.clear()
 			check(sim.construction.build(id,point),"order %d"%id)
-			var expected:=Mission.UNIT_BUILT_SOUND if kind<44 else Mission.STATION_BUILT_SOUND
-			if slot==15: expected=Mission.ABILITY_SOUNDS[race]
+			var expected:=Fx.UNIT_BUILT if kind<44 else Fx.STATION_BUILT
+			if slot==15: expected=Fx.ABILITY[race]
 			check(sounds==[expected] and places.back()==Vector2.INF,"single production sound %d"%id)
 			var cost:Array=sim.data.costs[id]
 			for i in Mission.MATERIALS.size(): before[Mission.MATERIALS[i]]-=int(cost[i])
@@ -968,7 +969,7 @@ func test_radio():
 	sim.commands.select_unit(sim.academy)
 	sim.commands.select_unit(sim.find_type(71))
 	sim.commands.select_unit(null)
-	check(effects==[0,0] and spoken.is_empty() and sim.commands.reply_count==0,"friendly facilities click, enemies and empty space are silent")
+	check(effects==[61,61] and spoken.is_empty() and sim.commands.reply_count==0,"friendly facilities click, enemies and empty space are silent")
 	sim.units.clear()
 	sim.terrain_solid.clear()
 	sim.movement.rebuild_paths()
@@ -1209,7 +1210,7 @@ func test_level_sound():
 		var u:=sim.spawn(33,owner,Vector2(500,500),"")
 		sounds.clear()
 		for i in u.threshold: sim.credit(u)
-		check(u.level==2 and sounds==([Mission.LEVEL_SOUND] if owner==0 else []),"promotion sound for owner %d"%owner)
+		check(u.level==2 and sounds==([Fx.LEVEL] if owner==0 else []),"promotion sound for owner %d"%owner)
 
 func test_academy():
 	var sim:=Mission.new()
@@ -1228,10 +1229,10 @@ func test_academy():
 		if wave==16: check(scout.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==0,"only mother learning")
 		if wave==45: check(sim.terran.slots.size()==16 and sim.computron.slots.is_empty(),"all Terran buttons before treaty")
 	check(thresholds and sim.terran.treaty and sim.computron.slots==[0],"every fifth wave and treaty at 50")
-	check(events.count(Mission.LEARN_SOUND)==50 and events.count(Mission.LEVEL_SOUND)==3 and events.count(Mission.TECH_SOUND[61])==10,"shared sound and thresholds")
+	check(events.count(Fx.LEARN)==50 and events.count(Fx.LEVEL)==3 and events.count(Fx.TECH[3])==10,"shared sound and thresholds")
 	events.clear()
 	sim.tick(2.5)
-	check(sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and not events.has(Mission.LEARN_SOUND),"silent at cap")
+	check(sim.mother.wave_frame(Mission.Wave.GREEN,sim.time)==-1 and not events.has(Fx.LEARN),"silent at cap")
 	var other=Mission.new()
 	other.spawn(58,0,other.mother.pos-Vector2(48,0),"")
 	for school in other.schools: other.training.teach(school)
@@ -2315,7 +2316,7 @@ func test_weapon_dispatch():
 				check(battle.shots.size()==2 and gun.readiness==reset and not gun.follow_up,"second round resets %d"%kind)
 			if kind in [0,33]:
 				var model:=0 if kind==0 else 16
-				check(places.back()==gun.pos and sounds.back()==(63 if kind==0 else 11) and battle.shots.all(func(s): return s.model==model),"CD scout sound and model %d level %d"%[kind,level])
+				check(places.back()==gun.pos and sounds.back()==(0 if kind==0 else 35) and battle.shots.all(func(s): return s.model==model),"CD scout sound and model %d level %d"%[kind,level])
 			if kind==11 and level==7:
 				check(battle.shots[0].secondary==8 and battle.shots[1].secondary==8,"parallel Scout salvo")
 			if kind==37 and level==7:

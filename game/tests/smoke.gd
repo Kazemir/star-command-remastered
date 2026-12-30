@@ -1,11 +1,19 @@
 extends Node
 # Full scene test. Send input in logical viewport coordinates, advance game time
 # without waiting on the wall clock, and save images only in the temp directory.
+const Fx=preload("res://scripts/fx.gd")
 var app
 var failed := false
 
+# A player may run on while its bus is muted.
+func heard(player) -> bool:
+	return player.playing and not player.stream_paused and not AudioServer.is_bus_mute(0) and not AudioServer.is_bus_mute(AudioServer.get_bus_index(player.bus))
+
+func audible(fx:int) -> bool:
+	return app.audio.players.has(fx) and heard(app.audio.players[fx])
+
 func open_duel():
-	for player in app.audio.sounds: player.stop()
+	app.audio.stop_effects()
 	app.test_view=preload("duel_view.gd").new()
 	app.hud.get_parent().add_child(app.test_view)
 	app.test_view.open(app)
@@ -370,29 +378,49 @@ func check_distant_sound():
 	var audio=app.audio
 	var was_on:bool=app.prefs.values.sound
 	app.prefs.values.sound=true
+	audio.apply_audio()
 	audio.stop_effects()
 	var near:Vector2=app.focus
 	var far:=near+Vector2(2000,0)
 	var active:=func(): return audio.channels.filter(func(c): return c.playing)
-	audio.play_sound(17,near)
-	audio.play_sound(18,far)
+	audio.play_sound(21,near)
+	audio.play_sound(17,far)
 	var on:Array=active.call()
 	check(on.size()==2 and is_equal_approx(on[0].volume_db-on[1].volume_db,linear_to_db(8.8)),"distant shot is quieter")
-	audio.play_sound(18,near)
+	audio.play_sound(17,near)
 	check(active.call().size()==2 and is_equal_approx(on[0].volume_db,on[1].volume_db),"same effect in one frame keeps the nearest source")
-	for n in range(20,30): audio.play_sound(n,near)
+	for n in range(36,46): audio.play_sound(n,near)
 	check(active.call().size()==8,"eight channels for the field")
-	audio.play_sound(1)
-	check(audio.sounds[1].playing,"interface has its own channel")
-	var before:float=on[0].volume_db
+	audio.play_sound(62)
+	check(audible(62),"interface has its own channel")
+	check(on.all(func(c): return c.bus==&"Effects") and audio.radio.bus==&"Voices" and audio.score.bus==&"Music" and app.session.movie.bus==&"Effects","every player has its bus")
+	var bus:=AudioServer.get_bus_index("Effects")
+	audio.apply_audio()
+	var before:=AudioServer.get_bus_volume_db(bus)
+	var near_level:float=on[0].volume_db
 	var effects:int=app.prefs.values.effects
 	app.prefs.values.effects=effects/2
 	audio.apply_audio()
-	check(is_equal_approx(before-on[0].volume_db,linear_to_db(2)),"volume setting keeps the distance level")
+	check(is_equal_approx(before-AudioServer.get_bus_volume_db(bus),linear_to_db(2)) and on[0].volume_db==near_level,"volume setting keeps the distance level")
+	app.prefs.values.effects=0
+	audio.apply_audio()
+	check(AudioServer.is_bus_mute(bus) and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Voices")) and not AudioServer.is_bus_mute(0),"zero effects mute one bus")
 	app.prefs.values.effects=effects
+	app.prefs.values.sound=false
+	audio.apply_audio()
+	check(AudioServer.is_bus_mute(0) and not audible(62),"sound off mutes everything")
+	app.prefs.values.sound=true
+	audio.play_voice(Fx.VOICE)
+	audio.button_sound()
+	var held:Array=active.call()+[audio.radio]
+	app.session.paused=true
+	audio.apply_audio()
+	check(held.size()>1 and held.all(func(c): return c.stream_paused) and heard(audio.ui_sound),"pause holds the field, not the buttons")
+	app.session.paused=false
+	audio.apply_audio()
 	var old_zoom:float=app.zoom
 	app.zoom=.6
-	check(audio.level_at(app.focus+Vector2(1100,0),17)>audio.loudness(1.0),"fights inside a zoomed out view stay audible")
+	check(audio.level_at(app.focus+Vector2(1100,0),21)>audio.loudness(1.0),"fights inside a zoomed out view stay audible")
 	app.zoom=old_zoom
 	app.prefs.values.sound=was_on
 	audio.stop_effects()
@@ -485,7 +513,7 @@ func check_descriptions():
 	card.hide()
 
 func check_startup():
-	check(app.session.movie_id=="logo" and app.session.movie.is_playing() and app.session.movie.volume_db<=-80,"CD logo starts muted")
+	check(app.session.movie_id=="logo" and app.session.movie.is_playing() and AudioServer.is_bus_mute(0),"CD logo starts muted")
 	check(app.session.talk_for_tick(70001)=="" and app.session.talk_for_tick(70000) in ["talk1","talk2","talk3","talk4","talk5"],"TALK depends on BIOS ticks modulo seven")
 	var full:bool="--test-full-intro" in OS.get_cmdline_user_args()
 	if full:
@@ -512,7 +540,7 @@ func check_startup():
 	if "--test-audio-toggle" in OS.get_cmdline_user_args():
 		app.session.play_movie("intro")
 		key(KEY_M)
-		check(app.session.movie.volume_db>-80 and not app.audio.score.playing,"intro audio without menu music")
+		check(not AudioServer.is_bus_mute(0) and not app.audio.score.playing,"intro audio without menu music")
 		key(KEY_SPACE)
 		if app.menu.page=="movie": key(KEY_SPACE)
 		check(app.menu.page=="home" and app.audio.score.playing and not app.audio.score.stream_paused,"menu music starts after the last movie")
@@ -774,7 +802,7 @@ func check_title():
 	await snap("jump")
 	if audio:
 		check(app.audio.score.stream==score and app.audio.score.playing and not app.audio.score.stream_paused and app.audio.score.get_playback_position()>=144.0,"CD music across jump")
-		check(app.audio.sounds.all(func(player): return not player.playing),"no unrelated effect at hyperspace entry")
+		check(app.audio.players.values().all(func(player): return not player.playing),"no unrelated effect at hyperspace entry")
 		key(KEY_F10)
 		check(app.audio.score.stream_paused,"music toggle on report")
 		key(KEY_F10)
@@ -868,26 +896,26 @@ func check_defeat(slot:int,sector:int,mouse:bool):
 	var audio:bool="--test-audio-toggle" in OS.get_cmdline_user_args()
 	var clips:Array=menu.defeat.SOUNDS
 	for i in 3:
-		check(app.audio.sounds[clips[i]].stream.resource_path.ends_with("fx-%d.wav"%(114+i)),"defeat CD clip %d"%i)
+		check(clips[i]==114+i and app.audio.clips[clips[i]].resource_path.ends_with("fx-%d.wav"%(114+i)),"defeat CD clip %d"%i)
 	var audible:=audio and mouse
 	if audible: key(KEY_M)
 	var lost=app.sim
 	lost.resolve_effect(lost.mother,PackedInt32Array([10000,0,0,0,0,0,0,0]),3); lost.settle_units()
 	app._physics_process(.05)
-	check(lost.finished and not menu.visible and not app.audio.sounds[clips[0]].playing,"finish flagship destruction without duplicate FX-114")
+	check(lost.finished and not menu.visible and not audible(clips[0]),"finish flagship destruction without duplicate FX-114")
 	app._physics_process(3.0)
 	check(menu.visible and menu.defeat.visible and menu.page=="defeat" and menu.defeat.sound_index==1,"CAMPLOSE opens once with first effect")
 	key(KEY_ENTER)
 	check(menu.page=="defeat","ignore early confirmation")
 	for i in 3:
-		check(app.audio.sounds[clips[i]].playing==audible and menu.defeat.sound_index==i+1,"defeat sample %d respects mute"%i)
+		check(self.audible(clips[i])==audible and menu.defeat.sound_index==i+1,"defeat sample %d respects mute"%i)
 		app._physics_process(.1)
 	app._physics_process(.5)
 	check(menu.defeat.sound_index==3 and menu.page=="defeat","wait for input after three effects")
 	if mouse:
 		await snap("defeat")
 		click(app.view_center())
-		if audible: check(app.audio.ui_sound.playing and app.audio.ui_sound.stream==app.audio.sounds[1].stream,"defeat confirmation FX-62")
+		if audible: check(app.audio.ui_sound.playing and app.audio.ui_sound.stream==app.audio.clips[62],"defeat confirmation FX-62")
 	else: key(KEY_ESCAPE)
 	await step(0)
 	check(menu.page=="campaign" and menu.galaxy.slot==slot and menu.galaxy.selected==sector and menu.buttons.has("launch"),"defeat returns to lost campaign slot")
@@ -916,9 +944,9 @@ func check_finale():
 	await get_tree().create_timer(.4).timeout
 	check(menu.page=="movie" and menu.visible and app.session.movie.is_playing(),"Narvek movie starts")
 	if audio:
-		check(app.audio.score.stream_paused and app.session.movie.volume_db>-80,"movie replaces campaign music")
+		check(app.audio.score.stream_paused and not AudioServer.is_bus_mute(0),"movie replaces campaign music")
 		key(KEY_M)
-	check(app.session.movie.volume_db<=-80 and (not app.audio.score.playing or app.audio.score.stream_paused),"mute covers ending and music")
+	check(AudioServer.is_bus_mute(0) and (not app.audio.score.playing or app.audio.score.stream_paused),"mute covers ending and music")
 	await snap("narvek")
 	if audio: key(KEY_ESCAPE)
 	var deadline:=Time.get_ticks_msec()+16000
@@ -990,14 +1018,14 @@ func run(scene):
 		check(not app.audio.muted and not app.hud.top_bar.muted and app.audio.score.playing,"enable score from top bar")
 		key(KEY_F9)
 		app.audio.button_sound()
-		check(not app.audio.ui_sound.playing and app.audio.score.playing,"F9 silences effects independently")
+		check(not heard(app.audio.ui_sound) and app.audio.score.playing,"F9 silences effects independently")
 		key(KEY_F9)
 		key(KEY_F10)
 		check(app.audio.score.stream_paused and app.prefs.values.effects==80,"F10 silences music independently")
 		key(KEY_F10)
 		var ui=app.audio.ui_sound
-		var ok=app.audio.sounds[1].stream
-		var denied=app.audio.sounds[2].stream
+		var ok=app.audio.clips[62]
+		var denied=app.audio.clips[117]
 		check(ok.resource_path.ends_with("fx-062.wav") and denied.resource_path.ends_with("fx-117.wav"),"CD button clips")
 		ui.stop()
 		var closed:Array=m.research[58].slots.duplicate()
@@ -1025,14 +1053,12 @@ func run(scene):
 		app.controls.update_cursor(0.0,false)
 		check(app.controls.cursor.visible and app.controls.cursor.frame_coords.y==0 and app.controls.cursor.position==app.view_center().round()+Vector2(0,2),"right click restores arrow at CD offset")
 		m.production=prev
-		for i in 5:
-			var path:String=app.audio.sounds[m.UNIT_BUILT_SOUND+i].stream.resource_path
-			check(path.ends_with("fx-%03d.wav"%[60,66,22,34,46][i]),"production clip %d"%i)
-		check(app.audio.voices.size()==40 and app.audio.voices.values().all(func(clip): return clip and clip.get_length()>0),"40 original radio clips")
+		check([Fx.UNIT_BUILT]+Fx.ABILITY==[60,66,22,34,46],"production clips")
+		check(range(69,112).filter(func(n): return (n-69)%11<10).all(func(n): return app.audio.clips[n].get_length()>0),"40 original radio clips")
 		m.commands.group(false)
-		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.voices[102],app.audio.voices[103],app.audio.voices[104]],"flagship selection voice")
+		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.clips[102],app.audio.clips[103],app.audio.clips[104]],"flagship selection voice")
 		m.commands.halt()
-		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.voices[106],app.audio.voices[107],app.audio.voices[108]],"command replaces selection voice")
+		check(app.audio.radio.playing and app.audio.radio.stream in [app.audio.clips[106],app.audio.clips[107],app.audio.clips[108]],"command replaces selection voice")
 		ui.stop()
 		click(app.hud.buttons["pause"].get_center())
 		check(app.audio.radio.stream_paused and ui.playing and not ui.stream_paused,"pause radio but hear button")
@@ -1042,11 +1068,11 @@ func run(scene):
 		check(not app.session.paused and ui.playing,"resume click")
 		await step(0)
 		key(KEY_M)
-		check(app.audio.muted and app.audio.score.stream_paused and not app.audio.radio.playing,"mute again")
+		check(app.audio.muted and app.audio.score.stream_paused and not heard(app.audio.radio),"mute again")
 		m.commands.select_unit(m.explorers[0])
-		check(not app.audio.radio.playing,"selection stays muted")
+		check(not heard(app.audio.radio),"selection stays muted")
 		click(app.hud.buttons["race3"].get_center())
-		check(not ui.playing,"buttons stay muted")
+		check(not heard(ui),"buttons stay muted")
 		m.selected.clear()
 	check_sprites(m)
 	check_descriptions()

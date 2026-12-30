@@ -6,27 +6,23 @@ const Shot=Shots.Shot
 const Fighter=Shots.Fighter
 const Effects=preload("combat/effects.gd")
 const Hangar=preload("combat/hangar.gd")
+const Fx=preload("fx.gd")
 const EXPLORER:=33
 const PURSUERS:=[0,2,3,4,5,7,9,10,11,14,15,18,20,21,22,24,25,26,27,29,31,32,EXPLORER,36,37,38,40,42,43]
 const BASE:=53
 const DRIVER:=51
 const LASER:=16
-const FIXED:={2:42,3:43,4:44,5:27,10:29,14:3,15:18,21:21,24:51,25:52,26:53,27:54,
-	32:23,36:32,38:34,43:38,DRIVER:17,52:24,66:46}
-const GUIDED:={0:63,9:28,11:47,20:20,22:49,31:22,EXPLORER:11,37:33,42:37,50:45,BASE:12}
+# Effects by their CD number, see fx.gd.
+const FIXED:={2:2,3:3,4:4,5:5,10:8,14:16,15:17,21:20,24:25,25:26,26:27,27:28,
+	32:31,36:38,38:40,43:44,DRIVER:21,52:32,66:11}
+const GUIDED:={0:0,9:7,11:13,20:19,22:23,31:30,EXPLORER:35,37:39,42:43,50:9,BASE:45}
 # Homing rounds that leave along the hull without waiting for it to turn
 # (0xDEE7, 0xEAA2, 0xF911, 0x104E8).
 const UNALIGNED:=[9,20,31,42]
-const INTERCEPT_SOUND:=19
-const ALIEN_GUN_SOUND:=52 # fx-026, CD 0xF1C2
 # 0x16833 maps missile IDs to MISC.HRM effects, independently of the shooter.
 const IMPACT:={0:10,1:0,2:1,3:2,4:27,5:3,6:10,7:7,8:8,9:8,10:10,11:13,12:14,13:15,14:16,15:26,16:10,17:20,18:28,19:21,20:22,21:4,22:5,23:6,
 	24:10,25:11,26:12,27:17,28:18,29:19,30:23,31:24,32:25,34:2,35:8,36:16,37:21,38:42,
 	114:84,115:85,116:86,117:87}
-const HIT_SOUND:=13
-const LOSS_SOUND:=16 # fx-115
-const SMALL_LOSS_SOUND:=61 # fx-114
-const LARGE_LOSS_SOUND:=62 # fx-116
 
 static var missile_stats:Array=JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/missile_stats.json"))
 var repairs:Array[Shot]=[]
@@ -382,7 +378,7 @@ func fire_driver(u:Sim.Unit,v:Sim.Unit):
 	if u.kind in [DRIVER,14]:
 		u.heat+=5
 		if u.heat>50: u.cooling=true
-	sim.sound.emit(ALIEN_GUN_SOUND if armed_switcher(u) else FIXED[u.kind],u.pos)
+	sim.sound.emit(Fx.ALIEN_GUN if armed_switcher(u) else FIXED[u.kind],u.pos)
 
 func aim_point(u:Sim.Unit,v:Sim.Unit) -> Vector2:
 	if u.kind==66: return v.aim
@@ -451,7 +447,7 @@ func intercept(u:Sim.Unit):
 			if maxf(d.x,d.y)<u.stats[10]: first=s
 	if not first: return
 	fx.laser(u.pos,first)
-	if sim.rng.randi()%6==0: sim.sound.emit(INTERCEPT_SOUND,u.pos)
+	if sim.rng.randi()%6==0: sim.sound.emit(Fx.INTERCEPT,u.pos)
 	first.durability-=2+int(u.level>=4)+int(u.level>=7)
 	if first.durability>0: return
 	# 0xE935: the round explodes on this tick's impact pass.
@@ -460,7 +456,7 @@ func intercept(u:Sim.Unit):
 	u.spend_charge()
 	if u.gain_credit():
 		u.start_wave(Sim.Wave.LEVEL,sim.time)
-		if u.owner==0: sim.sound.emit(Sim.LEVEL_SOUND,u.pos)
+		if u.owner==0: sim.sound.emit(Fx.LEVEL,u.pos)
 
 # CD 0xDD48: no hull alignment required. Both projectiles leave the
 # flagship with model 37 and the same +/- quarter-turn as a Missile Base.
@@ -541,7 +537,7 @@ func apply_area_hit(v:Sim.Unit,source:Sim.Unit,origin:Vector2,model:int):
 	if v.alive:
 		if v.owner!=previous: respond_after_capture(v,previous,locked)
 		elif source or v.kind==6: respond(v)
-		sim.sound.emit(HIT_SOUND+sim.rng.randi_range(0,2),v.pos)
+		sim.sound.emit(Fx.HITS[sim.rng.randi_range(0,2)],v.pos)
 	contacts+=1
 
 # CD 0x16134 runs before 0x16289. The original AI owner cancels a
@@ -632,7 +628,7 @@ func auto_repair(u:Sim.Unit):
 	s.secondary=goal
 	s.pos=u.pos+Vector2(0,-8)+step_vector(goal)*s.speed
 	repairs.append(s)
-	sim.sound.emit({1:41,12:48,23:50,34:30}[u.kind],u.pos)
+	sim.sound.emit({1:1,12:14,23:24,34:36}[u.kind],u.pos)
 
 # Three station orders use the same launch at 0x17FC8. A 46px projectile
 # starts at (+46,-70) relative to the 92px station's lower-left corner.
@@ -660,11 +656,11 @@ func loss_feedback(v:Sim.Unit):
 	# The campaign loss screen plays FX-114 as its first sample.
 	if v.kind==Sim.PACK or (sim.sector_id and v==sim.mother): return
 	if v.is_flagship or v.frame.size.x==23:
-		sim.sound.emit(SMALL_LOSS_SOUND,v.pos)
+		sim.sound.emit(Fx.SMALL_LOSS,v.pos)
 	elif v.kind>=66 or v.kind in [7,18,29,40]:
-		sim.sound.emit(LARGE_LOSS_SOUND,v.pos)
+		sim.sound.emit(Fx.LARGE_LOSS,v.pos)
 	else:
-		sim.sound.emit(LOSS_SOUND,v.pos)
+		sim.sound.emit(Fx.LOSS,v.pos)
 
 # CD 0xBCC3..0xBD99: a turn consumes the tick, even on arrival.
 func idle_turn(u:Sim.Unit):

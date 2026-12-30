@@ -31,6 +31,6 @@ func save():
 	save_error=file.save(path)!=OK
 	if save_error: push_warning("Не удалось сохранить настройки")
 
-func volume(channel:String,base_db:float) -> float:
-	var amount:int=values[channel]
-	return base_db+linear_to_db(amount/80.0) if amount else -80.0
+# 80 is the level of the original mix.
+func volume(channel:String) -> float:
+	return linear_to_db(values[channel]/80.0)

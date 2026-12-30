@@ -1,56 +1,46 @@
 extends Node
 
+# Volume and mute live on the buses of default_bus_layout.tres. Players only
+# hold the mix: the level of each source at the default setting.
 const Sim=preload("mission.gd")
-var app
+const Fx=preload("fx.gd")
 const Preferences=preload("preferences.gd")
+const BUSES:={"music":&"Music","effects":&"Effects","voices":&"Voices"}
+const EFFECTS_DB:=-13.0
+# These start over. Other interface effects first play to the end.
+const RESTARTED:=[Fx.SELECT,Fx.DENIED]+Fx.TECH
+var app
 var prefs:Preferences
 var muted:bool:
 	get: return not prefs.values.sound
 var remembered:={"music":80,"effects":80}
-var sounds:Array[AudioStreamPlayer] = []
+var clips:Dictionary[int,AudioStream]={}
+# Interface effects may overlap, so each one gets a player on first use.
+var players:Dictionary[int,AudioStreamPlayer]={}
+# UI feedback stays audible while gameplay audio is paused.
 @onready var ui_sound:AudioStreamPlayer=$Interface
+# One voice, so a command following a selection stays intelligible.
 @onready var radio:AudioStreamPlayer=$Radio
-var voices:Dictionary[int,AudioStream]={}
 @onready var score:AudioStreamPlayer=$Score
+# CD 0x3656C plays field effects on eight channels and drops the ninth.
+@onready var channels:Array=$Field.get_children()
 var model:Sim
 var last_sound_frame:Dictionary={}
-# CD 0x3656C plays field effects on eight channels and drops the ninth.
-const CHANNELS:=8
 # World pixels from the screen center to the end of the first CD zone.
 const REACH:=500.0
-var channels:Array[AudioStreamPlayer]=[]
-var levels:Array[float]=[]
-# Effects started in this frame, by index: [frame, channel].
+# Effects started in this frame, by number: [frame, channel].
 var started:Dictionary={}
 
 func setup(host):
 	app=host
 	prefs=app.prefs
-	for key in ["061","062","117","016","064","067","059","101","068","079","090","035","045","047","048","049","115","021","017","018","019","020","030","031","032","033","065","005","007","008","036","037","038","039","040","041","042","043","044","006","029","001","002","003","004","009","011","013","014","023","024","025","026","027","028","015","060","066","022","034","046","114","116","000"]:
-		var player:=AudioStreamPlayer.new()
-		player.stream=load("res://assets/sounds/fx-"+key+".wav")
-		player.volume_db=-13
-		add_child(player)
-		sounds.append(player)
-	for i in CHANNELS:
-		var player:=AudioStreamPlayer.new()
-		add_child(player)
-		channels.append(player)
-		levels.append(1.0)
-	# UI feedback stays audible while gameplay audio is paused.
-	ui_sound.volume_db=-13
-	# Keep speech intelligible when a second command follows a selection.
-	for race in 4:
-		for variant in 10:
-			var fx:=69+race*11+variant
-			voices[fx]=load("res://assets/sounds/fx-%03d.wav"%fx)
-	radio.volume_db=-9
-	sounds.append(radio)
+	for fx in Fx.COUNT:
+		var path:="res://assets/sounds/fx-%03d.wav"%fx
+		if ResourceLoader.exists(path): clips[fx]=load(path)
 	# CD 0x36AFE always goes back to track 02, including in campaign.
 	var track:AudioStreamOggVorbis=load("res://assets/music/score.ogg")
 	track.loop=true
 	score.stream=track
-	score.volume_db=-19
 
 func bind(field:Sim):
 	if model:
@@ -63,9 +53,11 @@ func bind(field:Sim):
 	model.voice.connect(play_voice)
 	model.sound.connect(play_sound)
 
+func field_players() -> Array:
+	return channels+players.values()+[radio]
+
 func stop_effects():
-	for player in sounds: player.stop()
-	for player in channels: player.stop()
+	for player in field_players(): player.stop()
 
 func stop_audio():
 	score.stop()
@@ -73,20 +65,15 @@ func stop_audio():
 	stop_effects()
 
 func apply_audio():
-	ui_sound.volume_db=prefs.volume("effects",-13)
-	if muted or not prefs.values.effects: ui_sound.stop()
-	for player in sounds:
-		var channel:="voices" if player==radio else "effects"
-		player.volume_db=prefs.volume(channel,-9 if player==radio else -13)
-		if muted or not prefs.values[channel]: player.stop()
-		player.stream_paused=app.session.paused and not app.test_view
-	for i in CHANNELS:
-		channels[i].volume_db=prefs.volume("effects",-13)+linear_to_db(levels[i])
-		if muted or not prefs.values.effects: channels[i].stop()
-		channels[i].stream_paused=app.session.paused and not app.test_view
-	score.volume_db=prefs.volume("music",-19)
-	app.session.movie.volume_db=-80.0 if muted else prefs.volume("effects",-6)
-	var silent:bool=(app.menu.visible and app.menu.page=="movie") or muted or not prefs.values.music or (app.session.paused and not app.menu.visible and not app.test_view)
+	AudioServer.set_bus_mute(0,muted)
+	for key in BUSES:
+		var bus:=AudioServer.get_bus_index(BUSES[key])
+		AudioServer.set_bus_mute(bus,prefs.values[key]==0)
+		if prefs.values[key]: AudioServer.set_bus_volume_db(bus,prefs.volume(key))
+	var paused:bool=app.session.paused and not app.test_view
+	for player in field_players(): player.stream_paused=paused
+	# Music that nobody hears waits at its place.
+	var silent:bool=(app.menu.visible and app.menu.page=="movie") or muted or not prefs.values.music or (paused and not app.menu.visible)
 	score.stream_paused=silent
 	if not silent and not score.playing and DisplayServer.get_name()!="headless": score.play()
 
@@ -101,8 +88,8 @@ func audio_channel(key:String):
 	app.hud.toast(app.menu.LABELS[key]+"  ·  "+state+("    M — включить звук" if muted else ""))
 
 func play_voice(fx:int):
-	if muted or not prefs.values.voices or (app.session.paused and not app.test_view): return
-	radio.stream=voices[fx]
+	if app.session.paused and not app.test_view: return
+	radio.stream=clips[fx]
 	radio.play()
 
 # Distance 1 ends the first CD zone, 2 the second. The levels are the CD's,
@@ -116,42 +103,48 @@ func level_at(at:Vector2,n:int) -> float:
 	# A zoomed out view shows more than the CD screen, so the zones grow.
 	var view:Vector2=app.world_rect().size
 	var away:Vector2=(at-app.focus).abs()
-	return loudness(maxf(away.x,away.y)/maxf(REACH,maxf(view.x,view.y)*.5),n==Sim.LEARN_SOUND)
+	return loudness(maxf(away.x,away.y)/maxf(REACH,maxf(view.x,view.y)*.5),n==Fx.LEARN)
 
-func play_at(n:int,at:Vector2):
+func play_at(fx:int,at:Vector2):
 	var frame:=Engine.get_process_frames()
-	var level:=level_at(at,n)
-	var latest:Array=started.get(n,[-1,0])
+	var level:=EFFECTS_DB+linear_to_db(level_at(at,fx))
+	var latest:Array=started.get(fx,[-1,0])
 	var i:int=latest[1]
 	if latest[0]==frame:
 		# A volley is one sample. Copies in step would only add up and clip.
-		if level<=levels[i]: return
+		if level<=channels[i].volume_db: return
 	else:
 		i=channels.find_custom(func(player): return not player.playing)
 		if i<0: return
-		started[n]=[frame,i]
-		channels[i].stream=sounds[n].stream
+		started[fx]=[frame,i]
+		channels[i].stream=clips[fx]
 		channels[i].play()
-	levels[i]=level
-	channels[i].volume_db=prefs.volume("effects",-13)+linear_to_db(level)
+	channels[i].volume_db=level
 
-func play_sound(n:int,at:=Vector2.INF):
+func play_sound(fx:int,at:=Vector2.INF):
 	if at!=Vector2.INF:
-		if not muted and prefs.values.effects: play_at(n,at)
+		play_at(fx,at)
 		return
 	var frame:=Engine.get_process_frames()
-	if muted or not prefs.values.effects or last_sound_frame.get(n,-1)==frame: return
-	last_sound_frame[n]=frame
-	if n>=11 and sounds[n].playing: return
-	sounds[n].play()
+	if last_sound_frame.get(fx,-1)==frame: return
+	last_sound_frame[fx]=frame
+	if not players.has(fx):
+		var player:=AudioStreamPlayer.new()
+		player.stream=clips[fx]
+		player.volume_db=EFFECTS_DB
+		player.bus=BUSES.effects
+		add_child(player)
+		players[fx]=player
+	if players[fx].playing and fx not in RESTARTED: return
+	players[fx].play()
+
+func play_interface(fx:int):
+	ui_sound.stream=clips[fx]
+	ui_sound.play()
 
 func flagship_sound():
-	if muted or not prefs.values.effects: return
-	ui_sound.stream=sounds[Sim.UNIT_BUILT_SOUND].stream
-	ui_sound.play()
+	play_interface(Fx.UNIT_BUILT)
 
+# CD 0x2F395 and 0x2E9E6. A rejected action replaces the normal click.
 func button_sound(accepted:=true):
-	if muted or not prefs.values.effects: return
-	# CD 0x2F395 and 0x2E9E6. A rejected action replaces the normal click.
-	ui_sound.stream=sounds[1 if accepted else 2].stream
-	ui_sound.play()
+	play_interface(Fx.CLICK if accepted else Fx.DENIED)

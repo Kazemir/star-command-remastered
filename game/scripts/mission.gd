@@ -199,7 +199,7 @@ class Unit extends "res://scripts/ship_state.gd":
 signal pulse(pos:Vector2, color:Color)
 signal notice(msg:String)
 # A field effect names its place. Interface effects pass Vector2.INF.
-signal sound(index:int,at:Vector2)
+signal sound(fx:int,at:Vector2)
 signal voice(fx:int)
 
 var nav:AStarGrid2D:
@@ -251,17 +251,11 @@ var resources:Dictionary[Vector2,Deposit]={}
 var mineral_rng:=RandomNumberGenerator.new()
 var time := 0.0
 const Research = preload("research.gd")
+const Fx=preload("fx.gd")
 const SCHOOL_CAP := State.SCHOOL_CAP
 var ship_stats:Array
 var step_fraction:=0.0
 var rng:=RandomNumberGenerator.new()
-# Mixer indices. CD 0x179CC plays FX-060 for units and FX-066 for buildings.
-const UNIT_BUILT_SOUND:=56
-const STATION_BUILT_SOUND:=57
-const ABILITY_SOUNDS:=[STATION_BUILT_SOUND,58,59,60]
-const LEARN_SOUND := 5
-const LEVEL_SOUND := 6
-const TECH_SOUND := {61:7,58:8,59:9,60:10}
 var research := {}
 var terran:Research:
 	get: return research[Research.TERRAN]
@@ -569,7 +563,7 @@ func credit(source:Unit):
 	if source.is_flagship and not source.armed_flagship: return
 	if source.gain_credit():
 		source.start_wave(Wave.LEVEL,time)
-		if source.owner==0: sound.emit(LEVEL_SOUND,source.pos) # 0x142FF
+		if source.owner==0: sound.emit(Fx.LEVEL,source.pos) # 0x142FF
 
 func contact(source:Unit, victim:Unit, effect:=PackedInt32Array(),point:=Vector2.INF):
 	if finished or source not in units or victim not in units: return
@@ -662,7 +656,7 @@ func remove_unit(victim:Unit):
 	if victim==mother:
 		shuttles.clear()
 		selected.clear()
-		sound.emit(3,victim.pos)
+		sound.emit(Fx.FLAGSHIP_LOST,victim.pos)
 	# Grids hold buildings and solinite only. Ships and captures leave them intact.
 	if victim.kind>=PACK: movement.rebuild_paths()
 	if victim.kind==21 and victim.hp[State.System.TECH]>0: battle.droid_blast(victim)

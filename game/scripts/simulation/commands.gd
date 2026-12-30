@@ -27,11 +27,11 @@ func respond_to_player(action:Reply):
 	var speaker:=sim.selected[0]
 	if speaker.owner!=0 or not speaker.alive or speaker.kind==Sim.PACK: return
 	if speaker.kind>=58:
-		if action==Reply.SELECT: sim.sound.emit(0,Vector2.INF) # fx-061
+		if action==Reply.SELECT: sim.sound.emit(Fx.SELECT,Vector2.INF)
 		return
 	var race:=floori(speaker.kind/11.0) if speaker.kind<44 else (speaker.kind-50)%4
 	if speaker.kind==6: race=3 # BASIC starting race, independent of production tab
-	var fx:=69+11*race
+	var fx:=Fx.VOICE+11*race
 	reply_count=(reply_count+1)%11
 	if action==Reply.SELECT:
 		fx+=3 if reply_count==0 else voice_rng.randi_range(0,2)
@@ -142,7 +142,7 @@ func launcher_order(launcher:Sim.Unit,point:Vector2,droid:Sim.Unit) -> bool:
 		cargo.pos=dest
 		sim.units.append(cargo)
 		sim.battle.fx.show_droid(launcher,cargo)
-	sim.sound.emit(55,launcher.pos)
+	sim.sound.emit(Fx.DROP_DROID,launcher.pos)
 	return true
 
 func order(point:Vector2, shift:=false, destinations:Dictionary={}) -> bool:
@@ -166,7 +166,7 @@ func issue_order(point:Vector2,shift:bool,destinations:Dictionary,enemy:Sim.Unit
 			sim.construction.pay(47)
 		elif not station.spend_charge(): return false # The duel has no economy.
 		sim.battle.launch_station_charge(station,point)
-		sim.sound.emit(Sim.ABILITY_SOUNDS[2],Vector2.INF)
+		sim.sound.emit(Fx.ABILITY[2],Vector2.INF)
 		return true
 	if sim.selected.is_empty() or not sim.selected[0].mobile:
 		sim.notice.emit("Выбери корабль или группу")
@@ -255,7 +255,7 @@ func try_swap(actor:Sim.Unit):
 		if sim.battle.pursuit[hunter] in [actor,other]: sim.battle.clear_pursuit(hunter)
 	for u in [actor,other]: sim.battle.forget(u)
 	if other.kind>=50: sim.movement.update_routes(other)
-	sim.sound.emit(31,actor.pos)
+	sim.sound.emit(Fx.SWAP,actor.pos)
 
 func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:
 	if not u or not u.mobile: return false
@@ -275,5 +275,5 @@ func transfer(portal:Sim.Unit,u:Sim.Unit) -> bool:
 	var departure:=u.bounds
 	u.pos=dest
 	sim.battle.fx.show_transfer(departure,u.bounds)
-	sim.sound.emit(2,Vector2.INF)
+	sim.sound.emit(Fx.DENIED,Vector2.INF)
 	return true

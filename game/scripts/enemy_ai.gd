@@ -3,6 +3,7 @@ extends RefCounted
 # CD 0x1AAA0. Each computer has its own program counter and production
 # meter. Only the counters are mutable, so saves need no copies of CAMP.
 const Sim=preload("res://scripts/mission.gd")
+const Fx=preload("fx.gd")
 # CD 0x7F26, in registration order. Equal distances keep the earlier slot.
 const OBJECTIVES:=[70,71,72,73,62,63,64,65,66,67,68,69,6]
 var sides:Dictionary={}
@@ -112,7 +113,7 @@ func execute(sim:Sim,owner:int,buildings:Dictionary,side:Dictionary,row:Array):
 				var target:=station_target(sim,station)
 				if target:
 					sim.battle.launch_station_charge(station,aim_point(target))
-					sim.sound.emit(Sim.ABILITY_SOUNDS[race],Vector2.INF)
+					sim.sound.emit(Fx.ABILITY[race],Vector2.INF)
 					spend(sim,side,race*16+op)
 		1,2,3,4,5,6,7,12,13:
 			var factory:Sim.Unit=buildings.get((62 if op>=12 else 70)+race)

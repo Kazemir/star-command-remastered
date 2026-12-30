@@ -19,10 +19,50 @@ script = ExtResource("3")
 script = ExtResource("4")
 
 [node name="Interface" type="AudioStreamPlayer" parent="Audio"]
+volume_db = -13.0
+bus = &"Effects"
 
 [node name="Radio" type="AudioStreamPlayer" parent="Audio"]
+volume_db = -9.0
+bus = &"Voices"
 
 [node name="Score" type="AudioStreamPlayer" parent="Audio"]
+volume_db = -19.0
+bus = &"Music"
+
+[node name="Field" type="Node" parent="Audio"]
+
+[node name="Channel1" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel2" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel3" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel4" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel5" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel6" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel7" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
+
+[node name="Channel8" type="AudioStreamPlayer" parent="Audio/Field"]
+volume_db = -13.0
+bus = &"Effects"
 
 [node name="PlayerInput" type="Node" parent="."]
 script = ExtResource("5")

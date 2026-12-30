@@ -1,10 +1,10 @@
 extends Control
 
-signal sound_requested(clip:int)
+signal sound_requested(fx:int)
 signal confirmed
 
-const Combat=preload("../combat.gd")
-const SOUNDS:=[Combat.SMALL_LOSS_SOUND,Combat.LOSS_SOUND,Combat.LARGE_LOSS_SOUND]
+const Fx=preload("../fx.gd")
+const SOUNDS:=[Fx.SMALL_LOSS,Fx.LOSS,Fx.LARGE_LOSS]
 var elapsed:=0.0
 var sound_index:=0
 
